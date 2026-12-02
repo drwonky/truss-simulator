@@ -7,6 +7,8 @@ import { DEFAULT_SKETCH_STYLE, LAYER, renderFrame } from '@/render/sketch';
 import type { DrawCommand } from '@/viz';
 import { addPaperBackground, drawCommands, TextPool, type PaperBackground } from '@/render/phaserAdapter';
 import { ensureFontsLoaded } from '@/render/fonts';
+import { CollapseAnimation } from '@/render/collapse/animation';
+import { defaultFailureMembers, type CollapseFailure } from '@/render/collapse';
 
 /** What the app asks the scene to show; set as game.registry 'view'. */
 export interface SceneView {
@@ -26,6 +28,16 @@ export interface FitInsets {
 /** What the scene reports back after each draw; set as game.registry 'frameInfo'. */
 export interface FrameInfo {
   frame: VizFrame;
+}
+
+/** Test hook, `window.__truss`: forces a joint failure at half load so a collapse can be tested before real bolt checks fail. */
+export interface TrussDebug {
+  /** Make `node` fail at load factor 0.5 (members released default to all but one at that joint); `null` clears. */
+  forceFailure(node: string | null, members?: string[]): void;
+  /** Nodes of the frame being shown. */
+  nodes(): string[];
+  /** True while a collapse is showing. */
+  collapsed(): boolean;
 }
 
 const MIN_ZOOM = 0.05;
@@ -56,6 +68,14 @@ export class MainScene extends Phaser.Scene {
   private insets: FitInsets = { top: 0, right: 0, bottom: 0, left: 0 };
   /** The user has panned or zoomed since the last automatic fit. */
   private userMoved = false;
+  private collapse: CollapseAnimation | null = null;
+  /** Load factor and view key (everything but the load factor) of the previous show(). */
+  private prevLoad: number | null = null;
+  private viewKey = '';
+  private forced: { node: string; members?: string[] } | null = null;
+  private lastFrame: VizFrame | null = null;
+  /** Load factor at which the running collapse started. */
+  private collapseAt: number | null = null;
 
   constructor() {
     super('MainScene');
@@ -66,7 +86,21 @@ export class MainScene extends Phaser.Scene {
     this.paper = addPaperBackground(this, { paper: DEFAULT_SKETCH_STYLE.paper });
     this.gfx = this.add.graphics();
     this.texts = new TextPool(this);
+    this.collapse = new CollapseAnimation(this, this.gfx, this.texts);
     this.ready = true;
+    (window as unknown as { __truss?: TrussDebug }).__truss = {
+      forceFailure: (node, members) => {
+        this.forced = node ? { node, ...(members ? { members } : {}) } : null;
+        this.viewKey = ''; // restore the intact drawing; the next load ramp passing 0.5 collapses it
+        if (this.view) this.show(this.view);
+      },
+      nodes: () => this.lastFrame?.joints.map((j) => j.node) ?? [],
+      collapsed: () => this.collapse?.active ?? false,
+    };
+    this.events.once('shutdown', () => {
+      this.collapse?.destroy();
+      delete (window as unknown as { __truss?: TrussDebug }).__truss;
+    });
     // The app publishes what to show in the game registry; it may do so before this scene starts.
     const view = this.registry.get('view') as SceneView | undefined;
     if (view) this.show(view);
@@ -97,15 +131,30 @@ export class MainScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-F', () => this.fitToView());
   }
 
-  update(): void {
+  update(_time: number, delta: number): void {
     this.paper?.update();
+    this.collapse?.update(delta);
   }
 
   private show(v: SceneView): void {
+    const prevView = this.view;
     this.view = v;
     if (!this.ready) return;
+    // Any change but the load ramp (new model, results, view settings), or the load dropping back
+    // below the failure point (Replay, scrubbing), puts the intact truss back.
+    const { loadFactor, ...rest } = v.settings;
+    const key = JSON.stringify(rest);
+    const changed = !prevView || prevView.truss !== v.truss || prevView.run !== v.run || key !== this.viewKey;
+    this.viewKey = key;
+    const before = this.prevLoad;
+    this.prevLoad = loadFactor;
+    if (this.collapse?.active && (changed || (this.collapseAt !== null && loadFactor < this.collapseAt))) this.restoreIntact();
     const drawn = this.draw();
     const frame = drawn?.frame ?? null;
+    if (frame && before !== null && !this.collapse?.active) {
+      const failure = this.failureOf(frame);
+      if (failure && before < failure.atLoadFactor && failure.atLoadFactor <= loadFactor) this.startCollapse(frame, failure);
+    }
     // Re-fit whenever the geometry's extent changes (new template, span, pitch, overhang...), but
     // not for load, view or selection changes, so the user's own pan/zoom is kept.
     const nodes = v.truss?.nodes ?? [];
@@ -121,15 +170,46 @@ export class MainScene extends Phaser.Scene {
     }
   }
 
+  /** The failure to animate for this frame: the forced one (test hook) or the frame's own. */
+  private failureOf(frame: VizFrame): CollapseFailure | null {
+    const f = this.forced;
+    if (f) {
+      if (!frame.joints.some((j) => j.node === f.node)) return null;
+      return { node: f.node, members: f.members ?? defaultFailureMembers(frame, f.node), atLoadFactor: 0.5 };
+    }
+    return frame.failure ?? null;
+  }
+
+  private startCollapse(frame: VizFrame, failure: CollapseFailure): void {
+    const c = this.collapse;
+    if (!c) return;
+    c.start(shownFrame(frame, this.view?.settings), failure);
+    this.collapseAt = failure.atLoadFactor;
+    // Make sure the floor is on screen (the intact fit only covers the truss).
+    const floor = c.floorTop;
+    const cam = this.cameras.main;
+    if (!this.userMoved && floor !== null && cam.worldView.bottom < floor + 6) {
+      this.fitToView({ ...this.bounds, y1: Math.max(this.bounds.y1, floor + 6) });
+      this.userMoved = false;
+    }
+  }
+
+  /** Back to the intact drawing: drop the pieces and refit the view to the truss. */
+  private restoreIntact(): void {
+    this.collapse?.clear();
+    this.collapseAt = null;
+    if (!this.userMoved) this.fitToView();
+  }
+
   private draw(): { frame: VizFrame; extent: Extent | null } | null {
     const g = this.gfx;
     const v = this.view;
     if (!g || !this.texts || !v) return null;
     const frame = buildVizFrame(v.run, v.truss, v.settings);
+    this.lastFrame = frame;
     this.registry.set('frameInfo', { frame } satisfies FrameInfo);
-    const shown: VizFrame = v.settings.showUndeformedGhost
-      ? frame
-      : { ...frame, members: frame.members.map((m) => ({ ...m, undeformed: [] })) };
+    if (this.collapse?.active) return { frame, extent: null }; // the pieces are showing
+    const shown = shownFrame(frame, v.settings);
     g.clear();
     const commands = renderFrame(shown, DEFAULT_SKETCH_STYLE);
     drawCommands(g, this.texts, commands);
@@ -137,9 +217,9 @@ export class MainScene extends Phaser.Scene {
   }
 
   /** Fit the drawing (with margin) into the viewport. */
-  fitToView(): void {
+  fitToView(bounds: Extent = this.bounds): void {
     const cam = this.cameras.main;
-    const { x0, x1, y0, y1 } = this.bounds;
+    const { x0, x1, y0, y1 } = bounds;
     const w = Math.max(x1 - x0, 1);
     const h = Math.max(y1 - y0, 1);
     // Fit into the part of the canvas not covered by overlays (keep at least half of it).
@@ -201,6 +281,13 @@ export class MainScene extends Phaser.Scene {
       this.lastTapY = p.y;
     }
   }
+}
+
+/** The frame as drawn: the undeformed ghost only when it is switched on. */
+function shownFrame(frame: VizFrame, settings: VizSettings | undefined): VizFrame {
+  return settings?.showUndeformedGhost === false
+    ? { ...frame, members: frame.members.map((m) => ({ ...m, undeformed: [] })) }
+    : frame;
 }
 
 interface Extent {
