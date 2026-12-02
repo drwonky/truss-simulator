@@ -1,0 +1,105 @@
+import type { ParamSchema, TemplateParams, ParamValue } from '@/templates/types';
+import { el, nextId } from './dom';
+import { createQuantityField, type QuantityField } from './fields';
+
+export interface SchemaForm {
+  getValues(): TemplateParams;
+  /** Update some or all values (does not fire onChange). Clears errors on the touched fields. */
+  setValues(values: Partial<TemplateParams>): void;
+  /** Current validation errors by key (empty when all fields are valid). */
+  getErrors(): Record<string, string>;
+  destroy(): void;
+}
+
+/**
+ * Generate a form from a template / load-type parameter schema. onChange fires with the full
+ * value set whenever a field changes to a valid value.
+ */
+export function createSchemaForm(
+  container: HTMLElement,
+  schema: ParamSchema,
+  values: Partial<TemplateParams>,
+  onChange: (values: TemplateParams) => void,
+): SchemaForm {
+  const current: TemplateParams = {};
+  const form = el('div', { class: 'ui-form' });
+  const numeric = new Map<string, QuantityField>();
+  const setters = new Map<string, (v: ParamValue) => void>();
+
+  for (const [key, spec] of Object.entries(schema.properties)) {
+    const init = values[key] ?? spec.default;
+    current[key] = init;
+    const fire = (v: ParamValue): void => {
+      current[key] = v;
+      onChange({ ...current });
+    };
+    if (spec.type === 'number' || spec.type === 'integer') {
+      const f = createQuantityField({
+        label: spec.title,
+        kind: spec.unit,
+        value: init as number,
+        integer: spec.type === 'integer',
+        minimum: spec.minimum,
+        maximum: spec.maximum,
+        step: spec.step,
+        description: spec.description,
+        stepper: true,
+        onValue: fire,
+      });
+      numeric.set(key, f);
+      form.append(f.el);
+    } else if (spec.type === 'string') {
+      const id = nextId('ui-sel');
+      const wrap = el('div', { class: 'ui-field' });
+      const select = el('select', { id, class: 'ui-input' });
+      spec.enum.forEach((opt, i) => {
+        const o = el('option', { value: opt }, spec.enumLabels?.[i] ?? opt);
+        select.append(o);
+      });
+      select.value = String(init);
+      select.addEventListener('change', () => fire(select.value));
+      wrap.append(el('label', { for: id, class: 'ui-label' }, spec.title), select);
+      if (spec.description) wrap.append(el('div', { class: 'ui-hint' }, spec.description));
+      setters.set(key, (v) => {
+        select.value = String(v);
+      });
+      form.append(wrap);
+    } else {
+      const id = nextId('ui-chk');
+      const wrap = el('div', { class: 'ui-field ui-check' });
+      const box = el('input', { id, type: 'checkbox', class: 'ui-checkbox' });
+      box.checked = Boolean(init);
+      box.addEventListener('change', () => fire(box.checked));
+      wrap.append(box, el('label', { for: id, class: 'ui-label' }, spec.title));
+      setters.set(key, (v) => {
+        box.checked = Boolean(v);
+      });
+      form.append(wrap);
+    }
+  }
+  container.append(form);
+
+  return {
+    getValues: () => ({ ...current }),
+    setValues(next) {
+      for (const [key, v] of Object.entries(next)) {
+        if (v === undefined || !(key in schema.properties)) continue;
+        current[key] = v;
+        const f = numeric.get(key);
+        if (f) f.set(v as number);
+        else setters.get(key)?.(v);
+      }
+    },
+    getErrors() {
+      const out: Record<string, string> = {};
+      for (const [k, f] of numeric) {
+        const e = f.error();
+        if (e) out[k] = e;
+      }
+      return out;
+    },
+    destroy() {
+      form.remove();
+    },
+  };
+}
