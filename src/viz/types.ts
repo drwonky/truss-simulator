@@ -77,6 +77,15 @@ export interface VizJoint {
   node: NodeId;
   at: Pt;
   connection: 'plate' | 'bolted';
+  /** Bolted joints: bolt positions (model coords) and diameter, inches. */
+  bolts?: Pt[];
+  boltDiameter?: number;
+  /** Bolted joints: worst piece force / capacity in the shown view (> 1 fails). */
+  ratio?: number;
+  /** Bolted joints: label for the diagram, e.g. "6,520 psi" (max bolt shear stress). */
+  stressLabel?: string;
+  /** This joint's bolts fail (ratio > 1) in the shown view. */
+  failed?: boolean;
   /** Plate outline in model coords when known (Phase 7); otherwise the renderer draws a default. */
   plate?: Pt[];
   color?: string;
@@ -132,6 +141,12 @@ export interface VizFrame {
   bounds: { x0: number; x1: number; y0: number; y1: number };
   /** Status text when the shown combination could not be solved. */
   message?: string;
+  /**
+   * First bolted connection to fail in the shown view, if any: the joint, the members whose bolts
+   * shear off there, and the load factor (0..1 of the full load) at which it lets go (1 / ratio).
+   * The scene animates a collapse when the load ramp passes it.
+   */
+  failure?: { node: NodeId; members: MemberId[]; atLoadFactor: number };
 }
 
 /* ------------------------------------------------------------------ */
