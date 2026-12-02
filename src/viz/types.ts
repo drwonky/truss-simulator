@@ -59,7 +59,8 @@ export interface VizMember {
   centerline: Pt[];
   /** Color band per centreline segment (length = centerline.length - 1), for along-member gradients. */
   segmentColors: ColorBand[];
-  /** Undeformed centreline (for the ghost), start -> end. */
+  /** Undeformed centreline (for the ghost), start -> end, same points as centerline. The renderer
+   *  draws the ghost only when this is non-empty (callers clear it when the ghost is off). */
   undeformed: Pt[];
   selected: boolean;
   /** Utilisation-style value used for the color (0..1+), for pulse/shake effects later. */
@@ -96,7 +97,7 @@ export interface VizArrow {
 /** A distributed load drawn as a band of small arrows over a polyline. */
 export interface VizLoadBand {
   along: Pt[];
-  /** Arrow length, model units (inches), proportional to intensity. */
+  /** Arrow length, model units (inches), proportional to intensity; negative = load acts upward. */
   height: number;
   label?: string;
 }
