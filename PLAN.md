@@ -54,6 +54,31 @@ required for the input panel (plain TS + lit-html or Preact if forms grow; decid
 - Clicking a member in the canvas highlights its row in the results table, and vice versa.
 - Units: imperial by default (ft-in, lb, psf, psi), metric toggle. All internal math in a single
   consistent system (inches and pounds), converted only at the UI edge.
+- Rendering is strictly 2D (one truss in elevation). No 3D renderer is planned.
+
+### 2.1 Desktop-first, touch-capable input
+
+The app targets desktop browsers first but must be fully usable with touch (tablets, touch laptops).
+All input goes through **Pointer Events** (mouse, pen and touch share one code path; Phaser's
+multi-pointer input on the canvas).
+
+| Action | Mouse / keyboard | Touch |
+|---|---|---|
+| Pan canvas | Middle-drag or space+drag | One-finger drag on empty space |
+| Zoom | Wheel | Pinch |
+| Select member/node | Click | Tap |
+| Move node | Drag | Drag (after selection, to avoid accidental moves) |
+| Context menu (add load, set support, delete) | Right-click | Long-press (500 ms) |
+| Place/move a load or solar array | Drag from palette | Drag from palette |
+| Fine numeric change | Arrow keys, typed value | Stepper buttons, typed value |
+| Fit to view | `F` | Double-tap |
+
+Rules: hit targets at least 44 × 44 CSS px (canvas pick radius grows on touch input), snapping for
+node drags (grid, chord percentage, pitch angles), undo/redo with visible buttons (not
+keyboard-only), no hover-only information (tooltips also open on tap), numeric inputs use
+`inputmode="decimal"`. Below ~900 px width the input tabs become a horizontally scrolling tab strip
+and the split bar has a large touch handle. Playwright runs touch-emulation tests for each
+interaction.
 
 ---
 
@@ -235,7 +260,31 @@ sortable, and exportable to CSV.
   repetitive member Cr, size factor CF
 - Joint checks per 4.4
 
-Design values ship as a small JSON table for common species/grades, user-editable.
+### 6.5 Built-in lumber data
+
+The app ships with built-in design values; users choose from the list and do not enter raw
+properties. Initial set (reference design values for 2"–4" thick dimension lumber, NDS Supplement
+Tables 4A/4B/4C, psi; **transcribe and verify against the current NDS Supplement during
+Phase 7**, as values are revised between editions):
+
+| Species / grade | Fb | Ft | Fv | Fc⊥ | Fc | E | Emin |
+|---|---|---|---|---|---|---|---|
+| Spruce-Pine-Fir No. 2 | 875 | 450 | 135 | 425 | 1150 | 1,400,000 | 510,000 |
+| Douglas Fir-Larch No. 2 | 900 | 575 | 180 | 625 | 1350 | 1,600,000 | 580,000 |
+| Hem-Fir No. 2 | 850 | 525 | 150 | 405 | 1300 | 1,300,000 | 470,000 |
+| Southern Pine No. 2 (2x4) | 1100 | 675 | 175 | 565 | 1450 | 1,400,000 | 510,000 |
+| MSR 1650f-1.5E | 1650 | 1020 | — | — | 1700 | 1,500,000 | 762,000 |
+| MSR 2100f-1.8E | 2100 | 1575 | — | — | 1875 | 1,800,000 | 915,000 |
+
+Default: **SPF No. 2** for chords and webs (the most common residential truss lumber), with
+Southern Pine No. 2 as the default when a Southeast US snow region is selected. Size factor CF is
+applied per section for the visually graded species (2x4: Fb/Ft 1.5, Fc 1.15; 2x6: 1.3/1.1;
+2x8: 1.2/1.05; 2x10: 1.1/1.0; 2x12: 1.0/1.0). Southern Pine values are already size-specific
+(CF = 1.0), so each record stores per-width values rather than one number. Sections offered:
+2x3, 2x4, 2x6, 2x8, 2x10, 2x12 at actual dressed sizes.
+
+Data lives in `src/data/lumber/*.json`, one file per species group, validated by a schema at load
+time (see section 9.1 for how more species are added).
 
 ---
 
@@ -248,12 +297,42 @@ spacing.
 |---|---|---|
 | Top chord dead (TCDL) | psf, default 10 | Uniform on top chord (along slope) |
 | Bottom chord dead (BCDL) | psf, default 10 | Uniform on bottom chord |
-| **Snow** | psf, e.g. 30 (on horizontal projection); optional unbalanced case | Uniform on top chord, horizontal projection; unbalanced = windward reduced, leeward increased |
+| **Snow** | psf, e.g. 30 (on horizontal projection), or a regional preset (7.1); optional unbalanced case | Uniform on top chord, horizontal projection; unbalanced = windward reduced, leeward increased |
 | Roof live (Lr) | psf, default 20 | Uniform on top chord, horizontal projection |
 | **Person (live)** | 250–300 lb point load, position along chord | Concentrated load; animated walking (section 8) |
 | Attic / storage live | psf over a bottom chord region | Uniform on bottom chord segment |
 | **Solar panels (aux. dead)** | psf over a region, or N panels × lb each with rack attachment points | Uniform segment load, or point loads at attachment locations; panel arrays can be placed by drag |
 | Custom point / line load | magnitude, direction, location | As given |
+
+### 7.1 Snow input: one number, with US regional presets
+
+Snow stays a single **design roof snow load in psf**, applied on the horizontal projection. No
+exposure, thermal, importance or slope factors are exposed. A "Region" dropdown fills in a typical
+value, which the user can always overwrite:
+
+| Preset region (illustrative) | Default roof snow, psf |
+|---|---|
+| Gulf Coast, Florida, Southern California, Hawaii — no snow | 0 (roof live load 20 psf governs) |
+| South / Southwest lowlands | 10 |
+| Mid-Atlantic, Pacific Northwest lowlands | 20 |
+| Lower Midwest, Ohio Valley, Northeast coast | 25 |
+| Upper Midwest, interior New England, Great Lakes | 35 |
+| Northern New England, northern Great Lakes snow belts | 50 |
+| Mountain / high elevation | 70 (site-specific — prompt to check locally) |
+| Custom | user enters psf |
+
+The values are the code's simplified flat-roof relationship, roof snow ≈ 0.7 × ground snow with
+the other factors at 1.0, applied to representative ground snow loads for each region. Notes:
+
+- The UI labels these as **typical starting points, not code values for a site**; the local
+  building department's design snow load governs. ASCE 7-22 changed ground snow maps to
+  site-specific values, so a region can only ever be an approximation.
+- Snow and roof live load are not combined with each other: the load combinations take the larger
+  (section below). This is why "no snow" regions still get a 20 psf roof load.
+- The preset table is data (`src/data/snow-regions.json`): adding regions, other countries, or a
+  more detailed state/county table later is a data change, not a code change. A future version can
+  swap in a full "ground snow + factors" calculator behind the same `SnowLoadSource` interface
+  without changing the rest of the app.
 
 **Load cases and combinations.** Each load belongs to a case (D, Lr, S, L, W later). Combinations
 follow ASD (ASCE 7) by default — e.g. `D`, `D + L`, `D + (Lr or S)`, `D + 0.75L + 0.75(Lr or S)` —
@@ -341,6 +420,37 @@ Planned providers, in rough order:
 The solver also accepts **element initial strains** and **support settlements** from day one so
 thermal/moisture/settlement effects need no solver changes.
 
+### 9.1 Extensibility rules (apply to the whole codebase)
+
+Every part that is likely to grow is a **registry** of self-describing entries. Adding a new one
+means adding a file and registering it; nothing else changes.
+
+| Extension point | Registry | An entry provides |
+|---|---|---|
+| Truss templates | `templateRegistry` | id, name, thumbnail, parameter schema (drives the form automatically), `build(params)` |
+| Lumber species/grades | `lumberRegistry` (JSON) | species, grade, per-size design values, CF rules, metadata (source, edition) |
+| Snow regions | `snowRegionRegistry` (JSON) | id, label, psf, notes |
+| Load types | `loadTypeRegistry` | load case, input schema, `toElementLoads()`, glyph renderer |
+| Load providers (physics/environment) | `loadProviderRegistry` | the `LoadProvider` interface above |
+| Connection types | `connectionRegistry` | joint stiffness model, capacity check, renderer (nail plate, bolted; later screws, hangers) |
+| Design checks / code editions | `checkRegistry` | check function, applicability, code edition label |
+| Load combinations | `comboSetRegistry` | named sets (ASCE 7 ASD, LRFD, custom) |
+| Visualization modes | `vizModeRegistry` | color-map function + legend (CSI, T/C, axial, bending, deflection) |
+| Element types | `elementRegistry` | stiffness matrix, fixed-end forces, recovery (frame, truss bar, spring) |
+
+Supporting rules:
+
+- **Forms are generated from schemas** (parameter schemas on templates, loads, connections), so a
+  new entry gets its UI for free.
+- **Saved files are schema-versioned** with migration functions (`v1 → v2 → …`), so older saved
+  trusses keep opening after the model changes.
+- **Pure core, thin shell**: `model`, `geometry`, `loads`, `solver`, `checks` have no DOM, Phaser or
+  physics-engine imports. They run in Node for tests and can move to a Web Worker if needed.
+- **Adapters at the edges**: Phaser and Matter.js sit behind `Renderer` and `PhysicsWorld`
+  interfaces, so swapping either (e.g. Matter.js → Rapier) touches one adapter.
+- **Data with provenance**: every built-in table (lumber, snow, combinations) records its source
+  and edition, shown in the UI, so values can be updated when codes change.
+
 ---
 
 ## 10. Persistence and sharing
@@ -372,30 +482,35 @@ Correctness matters more than visuals; the solver gets its own test suite (Vites
 
 | Phase | Deliverable | Done when |
 |---|---|---|
-| **0. Scaffold** | Vite + TS + Phaser project, split-pane layout, CI with tests | Blank canvas + empty tabs deploy |
+| **0. Scaffold** | Vite + TS + Phaser project, split-pane layout, registries skeleton, CI with tests | Blank canvas + empty tabs deploy; pan/zoom works with mouse and touch |
 | **1. Model + geometry** | Data model, node DSL, geometry builder (pitch, span, overhang, heel, pitch break, scissor), Fink/King/Queen templates | Templates draw correctly (plain lines) at any span/pitch |
 | **2. Solver** | Frame/truss FEM, supports, releases, reactions, mechanism detection, verification suite | Tests pass against hand calcs |
-| **3. Loads + table** | TCDL/BCDL/snow/Lr/person/solar/custom, combinations, envelope, results table, CSV | 30 psf snow on a 28' Fink shows correct forces |
+| **3. Loads + table** | TCDL/BCDL/snow (with regional presets)/Lr/person/solar/custom, combinations, envelope, results table, CSV | 30 psf snow on a 28' Fink shows correct forces |
 | **4. FEA visuals** | Stress colors, deflected shape with exaggeration, overlays, canvas↔table selection | Visual matches numbers |
 | **5. Sketch style** | Stroke renderer, cel shading pipeline, paper, handwritten labels | Art direction sign-off |
 | **6. Animation + physics props** | Load ramp, snow accumulation, walking person (real-time re-solve), solar install | Smooth 60 fps on a laptop |
-| **7. Connections + checks** | Nail-plate vs bolted modelling, NDS checks, CSI, deflection limits, joint checks | Pass/fail shown per member and joint |
-| **8. Full catalog + editor polish** | Remaining templates, drag-to-edit nodes, custom templates, save/share | All catalog templates verified |
+| **7. Connections + checks** | Built-in lumber data (verified), nail-plate vs bolted modelling, NDS checks, CSI, deflection limits, joint checks | Pass/fail shown per member and joint |
+| **8. Full catalog + editor polish** | Remaining templates, drag-to-edit nodes (mouse + touch), long-press menus, undo/redo, custom templates, save/share | All catalog templates verified |
 | **9. Environment (ongoing)** | Wind first, then items in section 9 | Each provider ships with tests + visuals |
 
 Phases 4 and 5 can run in parallel with 3 once the solver output format is fixed.
 
 ---
 
-## 13. Open questions
+## 13. Decisions and open questions
 
-1. **Building code baseline** — ASCE 7-22 / NDS 2024 ASD assumed; confirm, or allow selection?
-2. **Snow input** — accept a flat roof snow load directly (simplest), or compute it from ground snow,
-   exposure, thermal and slope factors (Ce, Ct, Is, Cs)?
-3. **Lumber data** — is a built-in table of common species/grades enough, or should users enter E,
-   Fb, Fc, Ft themselves?
-4. **Nail plate modelling depth** — treat plates as pinned/semi-rigid joints with a simplified
-   capacity check, or model plate geometry (tooth area, orientation) in detail?
-5. **Target devices** — desktop-first, or must the input panel work on phones/tablets too?
-6. **3D later?** — staying 2D (one truss) keeps everything simpler; a 3D roof of many trusses with
-   load sharing would need a different renderer (Three.js/Babylon). Confirm 2D is the scope.
+Decided:
+
+- **Rendering**: 2D only (section 2).
+- **Devices**: desktop-first, touch-capable via Pointer Events (section 2.1).
+- **Lumber**: built-in species/grade table, chosen by the project (section 6.5); users pick, not
+  enter, values.
+- **Snow**: one psf value with illustrative US regional presets, no factor calculator
+  (section 7.1).
+- **Extensibility**: registry + schema-driven design throughout (section 9.1).
+
+Still open:
+
+1. **Building code baseline** — ASCE 7-22 / NDS 2024 ASD assumed.
+2. **Nail plate modelling depth** — planned as pinned/semi-rigid joints with a simplified capacity
+   check; detailed plate geometry (tooth area, orientation) can come later as a new connection type.
