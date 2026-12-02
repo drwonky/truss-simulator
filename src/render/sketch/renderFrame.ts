@@ -8,7 +8,7 @@ import type { DrawCommand, Pt, SketchStyle, VizFrame, VizJoint, VizMember } from
 import { boardOutline, padBoard } from './board';
 import { hatchPolygon, shadeBoard } from './cel';
 import { lighten, mix } from './color';
-import { LabelPlacer, type LabelCandidate } from './labels';
+import { CHAR_WIDTH, LabelPlacer, type LabelCandidate } from './labels';
 import { createRng } from './rng';
 import {
   sketchyArrow,
@@ -56,6 +56,9 @@ export interface RenderTuning {
   defaultDepth: number;
   /** Gap between arrow heads / load bands and the lumber or support they act on. */
   arrowClearance: number;
+  /** Colors of the squeeze / pull arrows on force labels (match the tension / compression scale). */
+  compressionColor: string;
+  tensionColor: string;
 }
 
 export const DEFAULT_TUNING: RenderTuning = {
@@ -80,6 +83,8 @@ export const DEFAULT_TUNING: RenderTuning = {
   defaultBoardColor: '#c9b48a',
   defaultDepth: 3.5,
   arrowClearance: 2,
+  compressionColor: '#c4561a',
+  tensionColor: '#16407a',
 };
 
 const ROLE_ORDER: Record<string, number> = { web: 0, bottomChord: 1, topChord: 2 };
@@ -153,6 +158,8 @@ interface PendingLabel {
   candidates: LabelCandidate[];
   /** Lower goes first (gets the best spot). */
   priority: number;
+  /** Axial force sense: draw squeeze (→ ←) or pull (← →) arrows either side of the text. */
+  force?: 'compression' | 'tension';
 }
 
 interface Ctx {
@@ -298,7 +305,13 @@ function drawMemberLabel(ctx: Ctx, m: VizMember, centerline: Pt[]): void {
     const off = m.depth / 2 + t.labelSize * 0.72;
     for (const side of [1, -1]) candidates.push({ at: { x: p.x + nx * off * side, y: p.y + ny * off * side }, rotation });
   }
-  ctx.labels.push({ text: m.label, color: m.overstressed ? t.overstressColor : ctx.style.ink, candidates, priority: 1 });
+  ctx.labels.push({
+    text: m.label,
+    color: m.overstressed ? t.overstressColor : ctx.style.ink,
+    candidates,
+    priority: 1,
+    ...(m.force ? { force: m.force } : {}),
+  });
 }
 
 function connectedMembers(frame: VizFrame, at: Pt): VizMember[] {
@@ -614,7 +627,10 @@ function drawLabels(ctx: Ctx): void {
   const { style, t } = ctx;
   const order = ctx.labels.map((l, i) => ({ l, i })).sort((a, b) => a.l.priority - b.l.priority || a.i - b.i);
   order.forEach(({ l }, k) => {
-    const placed = ctx.placer.place(l.text, t.labelSize, l.candidates);
+    const size = t.labelSize;
+    const arrowLen = size * 1.15;
+    const gap = size * 0.25;
+    const placed = ctx.placer.place(l.text, size, l.candidates, l.force ? arrowLen + gap : 0);
     if (!placed) return;
     // Paper backing so the text reads cleanly over the grid.
     ctx.out.push({ kind: 'fill', polygon: placed.box, color: style.paper, alpha: 0.85, layer: LAYER.labels - 1 + k * 0.0001 });
@@ -628,7 +644,48 @@ function drawLabels(ctx: Ctx): void {
       rotation: placed.candidate.rotation,
       layer: LAYER.labels,
     });
+    if (l.force) drawForceArrows(ctx, placed.candidate, l.text, l.force, arrowLen, gap, k);
   });
+}
+
+/**
+ * Two small arrows either side of a force label, along the member: pointing in at the number for
+ * compression (the member is squeezed), pointing out for tension (it is pulled apart).
+ */
+function drawForceArrows(
+  ctx: Ctx,
+  c: LabelCandidate,
+  text: string,
+  force: 'compression' | 'tension',
+  arrowLen: number,
+  gap: number,
+  k: number,
+): void {
+  const { t, style } = ctx;
+  const hw = (text.length * CHAR_WIDTH * t.labelSize) / 2 + gap;
+  const cos = Math.cos(c.rotation);
+  const sin = Math.sin(c.rotation);
+  const at = (x: number): Pt => ({ x: c.at.x + x * cos, y: c.at.y + x * sin });
+  const color = force === 'compression' ? t.compressionColor : t.tensionColor;
+  const rng = ctx.root.fork('force', k);
+  for (const side of [-1, 1]) {
+    const inner = at(side * hw);
+    const outer = at(side * (hw + arrowLen));
+    const [from, to] = force === 'compression' ? [outer, inner] : [inner, outer];
+    pushStrokes(
+      ctx,
+      sketchyArrow(from, to, { ...style, passes: 1 }, rng.fork('a', side), {
+        width: t.arrowWidth * 0.9,
+        color,
+        alpha: 1,
+        layer: LAYER.labels - 0.5,
+        headLength: arrowLen * 0.45,
+        headAngle: 0.5,
+        wobble: 0.15,
+        overshootStart: 0,
+      }),
+    );
+  }
 }
 
 function drawMessage(ctx: Ctx, frame: VizFrame, text: string): void {

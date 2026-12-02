@@ -1,5 +1,5 @@
 export * from './types';
-export { buildVizFrame, autoExaggeration, trussSpan, forceLabel } from './frame';
+export { buildVizFrame, autoExaggeration, trussSpan, forceLabel, forceSense } from './frame';
 export {
   registerVizModes,
   getVizMode,

@@ -58,10 +58,15 @@ export function autoExaggeration(maxDeflection: number, span: number): number {
 const fmtCount = (x: number): string => withThousands(trimNumber(x, 0));
 
 /** "1,409 C" / "1,260 T" (a force within rounding of zero is just "0"). */
+/** Force magnitude for a member label, e.g. "1,409". The sense is shown with arrows (forceSense). */
 export function forceLabel(axial: number): string {
-  const r = Math.round(Math.abs(axial));
-  if (r === 0) return '0';
-  return `${fmtCount(r)} ${axial > 0 ? 'T' : 'C'}`;
+  return fmtCount(Math.round(Math.abs(axial)));
+}
+
+/** Compression (squeezed) or tension (pulled); undefined when the force rounds to zero. */
+export function forceSense(axial: number): 'compression' | 'tension' | undefined {
+  if (Math.round(Math.abs(axial)) === 0) return undefined;
+  return axial > 0 ? 'tension' : 'compression';
 }
 
 function memberDepth(run: AnalysisRun | null, m: TrussMember): number {
@@ -411,7 +416,11 @@ export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null,
       selected: settings.selected === m.id,
       intensity: scale > 0 ? value / scale : 0,
     };
-    if (settings.showForceLabels && row) vm.label = forceLabel(row.axial * lf);
+    if (settings.showForceLabels && row) {
+      vm.label = forceLabel(row.axial * lf);
+      const sense = forceSense(row.axial * lf);
+      if (sense) vm.force = sense;
+    }
     members.push(vm);
   }
 

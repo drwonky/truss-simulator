@@ -8,6 +8,7 @@ import {
   autoExaggeration,
   buildVizFrame,
   forceLabel,
+  forceSense,
   getVizMode,
   registerVizModes,
   relativeLuminance,
@@ -147,15 +148,15 @@ describe('tension / compression mode', () => {
       NEUTRAL_COLOR,
       ...TENSION_BLUES,
     ]);
-    const num = (s: string) => Number(/([\d,.]+)/.exec(s.replace(/^[CT] /, ''))![1]!.replace(/,/g, ''));
+    const num = (s: string) => Number(/([\d,.]+)/.exec(s.replace(/^\S+ \S+\s+/, ''))![1]!.replace(/,/g, ''));
     const c = legend.bands.slice(0, 3).map((b) => num(b.label));
     const t = legend.bands.slice(4).map((b) => num(b.label));
     expect(c[0]!).toBeGreaterThan(c[1]!);
     expect(c[1]!).toBeGreaterThan(c[2]!);
     expect(t[0]!).toBeLessThan(t[1]!);
     expect(t[1]!).toBeLessThan(t[2]!);
-    expect(legend.bands[0]!.label).toMatch(/^C .* lb - .* lb$/);
-    expect(legend.bands[6]!.label).toMatch(/^T .* lb - .* lb$/);
+    expect(legend.bands[0]!.label).toMatch(/^→ ← .* lb - .* lb$/);
+    expect(legend.bands[6]!.label).toMatch(/^← → .* lb - .* lb$/);
   });
 });
 
@@ -474,15 +475,18 @@ describe('overlays', () => {
     expect(f.loadBands.length).toBeLessThan(fink.truss.members.length * 2);
   });
 
-  it('force labels read like "1,409 C" and "1,260 T"', () => {
-    expect(forceLabel(-1409.4)).toBe('1,409 C');
-    expect(forceLabel(1260.2)).toBe('1,260 T');
+  it('force labels show the magnitude, with compression / tension as a separate sense', () => {
+    expect(forceLabel(-1409.4)).toBe('1,409');
+    expect(forceLabel(1260.2)).toBe('1,260');
     expect(forceLabel(0.2)).toBe('0');
+    expect(forceSense(-1409.4)).toBe('compression');
+    expect(forceSense(1260.2)).toBe('tension');
+    expect(forceSense(0.2)).toBeUndefined();
     const f = buildVizFrame(fink.run, fink.truss, settings({ showForceLabels: true }));
     for (const row of fink.run.envelope) {
-      const label = member(f, row.member).label!;
-      expect(label).toMatch(/^(0|[\d,]+ [CT])$/);
-      if (Math.abs(row.axial) > 1) expect(label.endsWith(row.axial > 0 ? 'T' : 'C')).toBe(true);
+      const m = member(f, row.member);
+      expect(m.label!).toMatch(/^[\d,]+$/);
+      if (Math.abs(row.axial) > 1) expect(m.force).toBe(row.axial > 0 ? 'tension' : 'compression');
     }
     expect(buildVizFrame(fink.run, fink.truss, settings()).members[0]!.label).toBeUndefined();
   });

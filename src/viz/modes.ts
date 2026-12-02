@@ -103,18 +103,18 @@ const tensionCompression: VizMode = {
     const bands: LegendSpec['bands'] = [];
     for (let k = TC_BANDS_PER_HUE; k >= 1; k--) {
       const lo = k === 1 ? scale * ZERO_FORCE_FRACTION : edge(k - 1);
-      bands.push({ color: tcColor(TC_NEUTRAL_BAND - k), label: `C ${lb(edge(k))} - ${lb(lo)}` });
+      bands.push({ color: tcColor(TC_NEUTRAL_BAND - k), label: `→ ←  ${lb(edge(k))} - ${lb(lo)}` });
     }
     bands.push({ color: NEUTRAL_COLOR, label: 'about zero' });
     for (let k = 1; k <= TC_BANDS_PER_HUE; k++) {
       const lo = k === 1 ? scale * ZERO_FORCE_FRACTION : edge(k - 1);
-      bands.push({ color: tcColor(TC_NEUTRAL_BAND + k), label: `T ${lb(lo)} - ${lb(edge(k))}` });
+      bands.push({ color: tcColor(TC_NEUTRAL_BAND + k), label: `← →  ${lb(lo)} - ${lb(edge(k))}` });
     }
     return {
-      title: 'Axial force',
+      title: 'Force in each member',
       bands,
       units: 'lb',
-      note: 'Blue = tension, orange = compression; darker = larger force.',
+      note: '→ ← orange: squeezed (compression). ← → blue: pulled (tension). Darker = more force.',
     };
   },
 };

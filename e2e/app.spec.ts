@@ -188,11 +188,11 @@ test('view re-fits and re-centres when the truss type or size changes', async ({
 test('view toolbar changes the color mode, legend and drawing; load ramp replays', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(targets['http (vite preview)']);
-  await expect(page.locator('.ui-legend')).toContainText('Axial force');
+  await expect(page.locator('.ui-legend')).toContainText('Force in each member');
   await page.getByRole('button', { name: '⋯ View' }).click();
   const before = await page.locator('#game canvas').screenshot();
   await page.getByLabel('Color by').selectOption('bending');
-  await expect(page.locator('.ui-legend')).not.toContainText('Axial force');
+  await expect(page.locator('.ui-legend')).not.toContainText('Force in each member');
   await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
   await page.getByRole('button', { name: 'Replay' }).click();
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 5000 });

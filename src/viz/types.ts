@@ -65,8 +65,10 @@ export interface VizMember {
   selected: boolean;
   /** Utilisation-style value used for the color (0..1+), for pulse/shake effects later. */
   intensity: number;
-  /** Optional label text (e.g. "1,409 C"), placed at the middle of the member. */
+  /** Optional label text (e.g. "1,409", the force magnitude), placed at the middle of the member. */
   label?: string;
+  /** Sense of the axial force, drawn as arrows on the label: squeezed (→ ←) or pulled (← →). */
+  force?: 'compression' | 'tension';
   /** True when this member's result is over its limit (drawn with emphasis). */
   overstressed?: boolean;
 }

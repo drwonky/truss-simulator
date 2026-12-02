@@ -15,8 +15,8 @@ export interface LabelCandidate {
 }
 
 /** Corners of the box a text of `size` occupies at `c` (centre aligned), with padding. */
-export function labelBox(text: string, size: number, c: LabelCandidate, pad = 0.15): Pt[] {
-  const hw = (text.length * CHAR_WIDTH * size) / 2 + pad * size;
+export function labelBox(text: string, size: number, c: LabelCandidate, pad = 0.15, extra = 0): Pt[] {
+  const hw = (text.length * CHAR_WIDTH * size) / 2 + pad * size + extra;
   const hh = size * (0.5 + pad);
   const cos = Math.cos(c.rotation);
   const sin = Math.sin(c.rotation);
@@ -108,9 +108,9 @@ export class LabelPlacer {
   }
 
   /** First clear candidate (which then becomes an obstacle), or null when every candidate collides. */
-  place(text: string, size: number, candidates: LabelCandidate[]): { candidate: LabelCandidate; box: Pt[] } | null {
+  place(text: string, size: number, candidates: LabelCandidate[], extra = 0): { candidate: LabelCandidate; box: Pt[] } | null {
     for (const c of candidates) {
-      const box = labelBox(text, size, c);
+      const box = labelBox(text, size, c, 0.15, extra);
       if (this.isClear(box)) {
         this.addObstacle(box);
         return { candidate: c, box };
