@@ -1,0 +1,39 @@
+[
+  {
+    "id": "spf-no2",
+    "species": "Spruce-Pine-Fir",
+    "grade": "No. 1/No. 2",
+    "G": 0.42,
+    "values": {
+      "Fb": 875,
+      "Ft": 450,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1150,
+      "E": 1400000,
+      "Emin": 510000
+    },
+    "sizeFactors": {
+      "byWidth": {
+        "2-4": { "Fb": 1.5, "Ft": 1.5, "Fc": 1.15 },
+        "5": { "Fb": 1.4, "Ft": 1.4, "Fc": 1.1 },
+        "6": { "Fb": 1.3, "Ft": 1.3, "Fc": 1.1 },
+        "8": { "Fb": 1.2, "Ft": 1.2, "Fc": 1.05 },
+        "10": { "Fb": 1.1, "Ft": 1.1, "Fc": 1.0 },
+        "12": { "Fb": 1.0, "Ft": 1.0, "Fc": 1.0 }
+      },
+      "notes": [
+        "PLAN.md 6.5 labels the Fb column 'Fb (2\"-3\" thick)'. No separate 4\" thick Fb factor is given in PLAN.md, so the 2-4 row is used for 2\", 3\" and 4\" widths."
+      ]
+    },
+    "notes": [
+      "PLAN.md 6.5 lists the grade as 'No. 1/No. 2'; this record is the No. 2 row."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4A",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  }
+]

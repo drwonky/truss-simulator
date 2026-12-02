@@ -1,0 +1,97 @@
+{
+  "$id": "truss-lumber-records.schema.json",
+  "title": "Lumber species records (one file per species group)",
+  "type": "array",
+  "minItems": 1,
+  "items": { "$ref": "#/definitions/record" },
+  "definitions": {
+    "numOrNull": { "type": ["number", "null"] },
+    "valueSet": {
+      "type": "object",
+      "required": ["Fb", "Ft", "Fv", "Fc_perp", "Fc", "E", "Emin"],
+      "additionalProperties": false,
+      "properties": {
+        "Fb": { "$ref": "#/definitions/numOrNull" },
+        "Ft": { "$ref": "#/definitions/numOrNull" },
+        "Fv": { "$ref": "#/definitions/numOrNull" },
+        "Fc_perp": { "$ref": "#/definitions/numOrNull" },
+        "Fc": { "$ref": "#/definitions/numOrNull" },
+        "E": { "$ref": "#/definitions/numOrNull" },
+        "Emin": { "$ref": "#/definitions/numOrNull" }
+      }
+    },
+    "sizeFactor": {
+      "type": "object",
+      "required": ["Fb", "Ft", "Fc"],
+      "additionalProperties": false,
+      "properties": {
+        "Fb": { "type": "number", "exclusiveMinimum": 0 },
+        "Ft": { "type": "number", "exclusiveMinimum": 0 },
+        "Fc": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source", "edition", "checked"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "tables": { "type": "string", "minLength": 1 },
+        "edition": { "type": "string", "minLength": 1 },
+        "checked": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" }
+      }
+    },
+    "record": {
+      "type": "object",
+      "required": ["id", "species", "grade", "G", "provenance"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9.]+)*$" },
+        "species": { "type": "string", "minLength": 1 },
+        "grade": { "type": "string", "minLength": 1 },
+        "G": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1 },
+        "values": { "$ref": "#/definitions/valueSet" },
+        "valuesByWidth": {
+          "type": "object",
+          "required": ["2-4", "5-6", "8", "10", "12"],
+          "additionalProperties": false,
+          "properties": {
+            "2-4": { "$ref": "#/definitions/valueSet" },
+            "5-6": { "$ref": "#/definitions/valueSet" },
+            "8": { "$ref": "#/definitions/valueSet" },
+            "10": { "$ref": "#/definitions/valueSet" },
+            "12": { "$ref": "#/definitions/valueSet" }
+          }
+        },
+        "sizeFactors": {
+          "type": "object",
+          "required": ["byWidth"],
+          "additionalProperties": false,
+          "properties": {
+            "byWidth": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": false,
+              "properties": {
+                "2-4": { "$ref": "#/definitions/sizeFactor" },
+                "5-6": { "$ref": "#/definitions/sizeFactor" },
+                "5": { "$ref": "#/definitions/sizeFactor" },
+                "6": { "$ref": "#/definitions/sizeFactor" },
+                "8": { "$ref": "#/definitions/sizeFactor" },
+                "10": { "$ref": "#/definitions/sizeFactor" },
+                "12": { "$ref": "#/definitions/sizeFactor" }
+              }
+            },
+            "notes": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "notes": { "type": "array", "items": { "type": "string" } },
+        "provenance": { "$ref": "#/definitions/provenance" }
+      },
+      "oneOf": [
+        { "required": ["values"] },
+        { "required": ["valuesByWidth"] }
+      ]
+    }
+  }
+}

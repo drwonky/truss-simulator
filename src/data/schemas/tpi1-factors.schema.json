@@ -1,0 +1,84 @@
+{
+  "$id": "truss-tpi1-factors.schema.json",
+  "title": "ANSI/TPI 1 plate adjustment factors",
+  "type": "object",
+  "required": ["provenance", "CM", "Cq", "heelReduction"],
+  "additionalProperties": false,
+  "properties": {
+    "provenance": {
+      "type": "object",
+      "required": ["source", "sections"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "sections": {
+          "type": "object",
+          "required": ["heelReduction", "CM", "Cq"],
+          "additionalProperties": false,
+          "properties": {
+            "heelReduction": { "type": "string" },
+            "CM": { "type": "string" },
+            "Cq": { "type": "string" }
+          }
+        },
+        "note": { "type": "string" }
+      }
+    },
+    "CM": {
+      "type": "object",
+      "required": ["VLR"],
+      "additionalProperties": false,
+      "properties": {
+        "VLR": {
+          "type": "object",
+          "required": ["wetFactor", "wetAbovePercentMC", "dryFactor"],
+          "additionalProperties": false,
+          "properties": {
+            "wetFactor": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "wetAbovePercentMC": { "type": "number", "exclusiveMinimum": 0 },
+            "dryFactor": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "note": { "type": "string" }
+          }
+        }
+      }
+    },
+    "Cq": {
+      "type": "object",
+      "required": ["defaultTolerancePct", "default", "table"],
+      "additionalProperties": false,
+      "properties": {
+        "defaultTolerancePct": { "type": "number", "minimum": 0 },
+        "default": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "note": { "type": "string" },
+        "table": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["tolerancePct", "factor"],
+            "additionalProperties": false,
+            "properties": {
+              "tolerancePct": { "type": "number", "minimum": 0 },
+              "factor": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "heelReduction": {
+      "type": "object",
+      "required": ["base", "slopeCoef", "offset", "min", "max", "steepSlopeRise", "formula"],
+      "additionalProperties": false,
+      "properties": {
+        "base": { "type": "number" },
+        "slopeCoef": { "type": "number" },
+        "offset": { "type": "number" },
+        "min": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "max": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "steepSlopeRise": { "type": "number", "exclusiveMinimum": 0 },
+        "formula": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    }
+  }
+}

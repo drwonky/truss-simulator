@@ -1,0 +1,14 @@
+{
+  "provenance": {
+    "source": "Standard dressed (S4S) lumber sizes, 1.5 in thick, as specified for this data set. PLAN.md 6.1 confirms 2x4 = 1.5 in x 3.5 in.",
+    "note": "Only width (d) is listed. A and I are computed by the loader from b and d."
+  },
+  "sections": [
+    { "id": "2x3", "nominal": "2x3", "thicknessIn": 1.5, "widthIn": 2.5 },
+    { "id": "2x4", "nominal": "2x4", "thicknessIn": 1.5, "widthIn": 3.5 },
+    { "id": "2x6", "nominal": "2x6", "thicknessIn": 1.5, "widthIn": 5.5 },
+    { "id": "2x8", "nominal": "2x8", "thicknessIn": 1.5, "widthIn": 7.25 },
+    { "id": "2x10", "nominal": "2x10", "thicknessIn": 1.5, "widthIn": 9.25 },
+    { "id": "2x12", "nominal": "2x12", "thicknessIn": 1.5, "widthIn": 11.25 }
+  ]
+}

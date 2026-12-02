@@ -1,0 +1,90 @@
+{
+  "id": "mitek-mt20",
+  "product": "MiTek MT20",
+  "gauge": 20,
+  "thickness": {
+    "minBaseSteelIn": 0.0346,
+    "totalIn": 0.0356
+  },
+  "steelGrade": "ASTM A653 SS Grade 40",
+  "finish": "G60 galvanized",
+  "teethPerSqIn": 8,
+  "lateralResistance": {
+    "unit": "lb/in2 per plate",
+    "embedment": "hydraulic-platen (ESR-1988 Table 1)",
+    "rows": [
+      { "species": "sp", "name": "Southern Pine", "SG": 0.55, "AA": 266, "EA": 220, "AE": 183, "EE": 177 },
+      { "species": "dfl", "name": "Douglas Fir-Larch", "SG": 0.5, "AA": 242, "EA": 200, "AE": 166, "EE": 161 },
+      { "species": "hf", "name": "Hem-Fir", "SG": 0.43, "AA": 208, "EA": 172, "AE": 143, "EE": 138 },
+      { "species": "spf", "name": "Spruce-Pine-Fir", "SG": 0.42, "AA": 203, "EA": 168, "AE": 140, "EE": 135 }
+    ],
+    "notes": [
+      "AA = plate and grain both parallel to load; EA = plate perpendicular, grain parallel; AE = plate parallel, grain perpendicular; EE = both perpendicular (PLAN.md 4.5).",
+      "Values are for a single plate. ESR-1988 says to double them for plates on both faces when the area is measured on one face.",
+      "Table 1 values assume lumber moisture content of 19% or less at assembly (ESR-1988 Section 5.5). Wet-service CM is in tpi1-factors.json.",
+      "Loads at other angles to the grain use TPI 1 Section 8.3.3.2 (Hankinson-type interpolation, equations E8.3-4/E8.3-5). The exact equations are not in this data file; PLAN.md 4.5 says to check them against the standard when implementing."
+    ]
+  },
+  "tension": [
+    {
+      "id": "t0-min-net",
+      "label": "Tension @ 0 deg, minimum net section",
+      "orientation": 0,
+      "netSection": "minimum",
+      "SG": null,
+      "efficiency": 0.499,
+      "allowableLbPerInPerPair": 873
+    },
+    {
+      "id": "t90-min-net",
+      "label": "Tension @ 90 deg, minimum net section",
+      "orientation": 90,
+      "netSection": "minimum",
+      "SG": null,
+      "efficiency": 0.492,
+      "allowableLbPerInPerPair": 860
+    },
+    {
+      "id": "t0-max-net-sg0.42",
+      "label": "Tension @ 0 deg, maximum net section, SG = 0.42",
+      "orientation": 0,
+      "netSection": "maximum",
+      "SG": 0.42,
+      "efficiency": 0.629,
+      "allowableLbPerInPerPair": 1100
+    },
+    {
+      "id": "t0-max-net-sg0.50",
+      "label": "Tension @ 0 deg, maximum net section, SG = 0.50",
+      "orientation": 0,
+      "netSection": "maximum",
+      "SG": 0.5,
+      "efficiency": 0.654,
+      "allowableLbPerInPerPair": 1144
+    }
+  ],
+  "shear": [
+    { "angle": 0, "efficiency": 0.55, "allowableLbPerInPerPair": 637 },
+    { "angle": 30, "efficiency": 0.76, "allowableLbPerInPerPair": 888 },
+    { "angle": 60, "efficiency": 0.81, "allowableLbPerInPerPair": 941 },
+    { "angle": 90, "efficiency": 0.46, "allowableLbPerInPerPair": 534 },
+    { "angle": 120, "efficiency": 0.44, "allowableLbPerInPerPair": 509 },
+    { "angle": 150, "efficiency": 0.51, "allowableLbPerInPerPair": 596 }
+  ],
+  "notes": [
+    "Tension and shear are in lb per inch per pair of plates (ESR-1988 Table 2). Shear between listed angles is interpolated linearly (PLAN.md 4.5).",
+    "Minimum-net-section values are the default. Maximum-net-section values (a line through solid steel, TPI 1 Section 5.4.4.2.1) apply only when solid steel is known to cross the joint line.",
+    "Plates must be identical pairs on opposite faces of the joint (ESR-1988 Sections 4.1.1 and 4.2.1).",
+    "Values apply to hydraulic-platen or roller embedment pressed to full tooth depth in a truss plant (ESR-1988 Section 4.1).",
+    "Values are not adjusted for fire-retardant-treated or preservative-treated lumber (ESR-1988 Section 4.2.1).",
+    "Net-area distances (TPI 1 Section 8.3.2.1, Figure 8.3-1) are not in this data file. PLAN.md 4.5 notes the figure's dimension labels did not extract.",
+    "G60 galvanized plates need protection in corrosive environments per TPI 1 Section 6.5 (warning only)."
+  ],
+  "provenance": {
+    "source": "ICC-ES ESR-1988 (MiTek metal truss connector plates), Tables 1, 2 and 4; ANSI/TPI 1-2014 (free read-only copy)",
+    "reportIssued": "December 2025 (reissued)",
+    "revised": "August 2026",
+    "validThrough": "December 2027",
+    "tpiEditions": "ESR-1988 lists data under ANSI/TPI 1-2007, -2014 and -2022. The 2022 edition was not freely available, so its section numbers and any changed provisions should be checked when it can be obtained (PLAN.md 4.5)."
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "disclaimer": "These are illustrative, typical starting points for roof snow load. They are not code values for any site. The local building department's design snow load governs. ASCE 7-22 changed ground snow maps to site-specific values, so a region can only ever be an approximation. Snow and roof live load are not combined: the load combinations take the larger.",
+  "provenance": {
+    "source": "PLAN.md section 7.1 (preset table)",
+    "basis": "Roof snow is approximately 0.7 x ground snow, with other factors at 1.0, applied to representative ground snow loads for each region (PLAN.md 7.1)."
+  },
+  "regions": [
+    {
+      "id": "no-snow",
+      "label": "Gulf Coast, Florida, Southern California, Hawaii (no snow)",
+      "psf": 0,
+      "notes": "Roof live load of 20 psf governs."
+    },
+    {
+      "id": "south-southwest-lowlands",
+      "label": "South / Southwest lowlands",
+      "psf": 10,
+      "notes": "Typical starting point, not a site value."
+    },
+    {
+      "id": "mid-atlantic-pacific-nw-lowlands",
+      "label": "Mid-Atlantic, Pacific Northwest lowlands",
+      "psf": 20,
+      "notes": "Typical starting point, not a site value."
+    },
+    {
+      "id": "lower-midwest-ohio-valley-northeast-coast",
+      "label": "Lower Midwest, Ohio Valley, Northeast coast",
+      "psf": 25,
+      "notes": "Typical starting point, not a site value."
+    },
+    {
+      "id": "standard-30",
+      "label": "Standard 30 psf",
+      "psf": 30,
+      "default": true,
+      "notes": "Common residential design value; default selection."
+    },
+    {
+      "id": "upper-midwest-interior-new-england-great-lakes",
+      "label": "Upper Midwest, interior New England, Great Lakes",
+      "psf": 35,
+      "notes": "Typical starting point, not a site value."
+    },
+    {
+      "id": "northern-new-england-snow-belts",
+      "label": "Northern New England, northern Great Lakes snow belts",
+      "psf": 50,
+      "notes": "Typical starting point, not a site value."
+    },
+    {
+      "id": "mountain-high-elevation",
+      "label": "Mountain / high elevation",
+      "psf": 70,
+      "notes": "Site-specific. Prompt the user to check locally."
+    },
+    {
+      "id": "custom",
+      "label": "Custom",
+      "psf": null,
+      "notes": "User enters the psf value."
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "$id": "truss-plate.schema.json",
+  "title": "Truss connector plate product",
+  "type": "object",
+  "required": [
+    "id",
+    "product",
+    "gauge",
+    "thickness",
+    "steelGrade",
+    "finish",
+    "teethPerSqIn",
+    "lateralResistance",
+    "tension",
+    "shear",
+    "notes",
+    "provenance"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "efficiencyRow": {
+      "type": "object",
+      "required": ["efficiency", "allowableLbPerInPerPair"],
+      "additionalProperties": false,
+      "properties": {
+        "efficiency": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "allowableLbPerInPerPair": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    }
+  },
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9.]+)*$" },
+    "product": { "type": "string", "minLength": 1 },
+    "gauge": { "type": "integer", "minimum": 1, "maximum": 30 },
+    "thickness": {
+      "type": "object",
+      "required": ["minBaseSteelIn", "totalIn"],
+      "additionalProperties": false,
+      "properties": {
+        "minBaseSteelIn": { "type": "number", "exclusiveMinimum": 0 },
+        "totalIn": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "steelGrade": { "type": "string", "minLength": 1 },
+    "finish": { "type": "string", "minLength": 1 },
+    "teethPerSqIn": { "type": "number", "exclusiveMinimum": 0 },
+    "lateralResistance": {
+      "type": "object",
+      "required": ["unit", "embedment", "rows", "notes"],
+      "additionalProperties": false,
+      "properties": {
+        "unit": { "type": "string" },
+        "embedment": { "type": "string" },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["species", "name", "SG", "AA", "EA", "AE", "EE"],
+            "additionalProperties": false,
+            "properties": {
+              "species": { "type": "string", "enum": ["sp", "dfl", "hf", "spf"] },
+              "name": { "type": "string", "minLength": 1 },
+              "SG": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+              "AA": { "type": "number", "exclusiveMinimum": 0 },
+              "EA": { "type": "number", "exclusiveMinimum": 0 },
+              "AE": { "type": "number", "exclusiveMinimum": 0 },
+              "EE": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
+        },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "tension": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "orientation", "netSection", "SG", "efficiency", "allowableLbPerInPerPair"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "orientation": { "type": "number", "enum": [0, 90] },
+          "netSection": { "type": "string", "enum": ["minimum", "maximum"] },
+          "SG": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1 },
+          "efficiency": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+          "allowableLbPerInPerPair": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      }
+    },
+    "shear": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["angle", "efficiency", "allowableLbPerInPerPair"],
+        "additionalProperties": false,
+        "properties": {
+          "angle": { "type": "number", "enum": [0, 30, 60, 90, 120, 150] },
+          "efficiency": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+          "allowableLbPerInPerPair": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "provenance": {
+      "type": "object",
+      "required": ["source", "validThrough"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "reportIssued": { "type": "string" },
+        "revised": { "type": "string" },
+        "validThrough": { "type": "string", "minLength": 1 },
+        "tpiEditions": { "type": "string" }
+      }
+    }
+  }
+}

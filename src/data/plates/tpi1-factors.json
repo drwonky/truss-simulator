@@ -1,0 +1,43 @@
+{
+  "provenance": {
+    "source": "ANSI/TPI 1-2014",
+    "sections": {
+      "heelReduction": "Section 8.3.2.2, equation E8.3-1",
+      "CM": "Table 6.4-4",
+      "Cq": "Table 6.4-6"
+    },
+    "note": "Section and table references as given in PLAN.md 4.5. Not checked against the standard text."
+  },
+  "CM": {
+    "VLR": {
+      "wetFactor": 0.8,
+      "wetAbovePercentMC": 19,
+      "dryFactor": 1.0,
+      "note": "Applies to lateral resistance (VLR) only when lumber moisture content exceeds 19%."
+    }
+  },
+  "Cq": {
+    "defaultTolerancePct": 20,
+    "default": 0.8,
+    "note": "Quality-control factor, lateral resistance only. Values by fabrication tolerance are examples from PLAN.md 4.5. Never above 1.00.",
+    "table": [
+      { "tolerancePct": 0, "factor": 1.0 },
+      { "tolerancePct": 5, "factor": 0.95 },
+      { "tolerancePct": 10, "factor": 0.9 },
+      { "tolerancePct": 15, "factor": 0.85 },
+      { "tolerancePct": 20, "factor": 0.8 },
+      { "tolerancePct": 25, "factor": 0.75 },
+      { "tolerancePct": 30, "factor": 0.7 }
+    ]
+  },
+  "heelReduction": {
+    "base": 0.85,
+    "slopeCoef": 0.05,
+    "offset": 2.0,
+    "min": 0.65,
+    "max": 0.85,
+    "steepSlopeRise": 12,
+    "formula": "HR = base - slopeCoef * (riseOver12 - offset), limited to [min, max]; HR = 1.0 for riseOver12 >= steepSlopeRise, for non-heel joints, and for raised heels",
+    "note": "riseOver12 is 12 * tan(top chord angle). Applies only to the heel joints in TPI 1 Figure 8.3-2. The TPI 1-2007 commentary says it is not intended for raised heels, so those use 1.0 (PLAN.md 4.5)."
+  }
+}

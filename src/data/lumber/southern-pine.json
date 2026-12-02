@@ -1,0 +1,33 @@
+[
+  {
+    "id": "sp-no2",
+    "species": "Southern Pine",
+    "grade": "No. 2",
+    "G": 0.55,
+    "valuesByWidth": {
+      "2-4": { "Fb": 1100, "Ft": 675, "Fv": 175, "Fc_perp": 565, "Fc": 1450, "E": 1400000, "Emin": 510000 },
+      "5-6": { "Fb": 1000, "Ft": 600, "Fv": 175, "Fc_perp": 565, "Fc": 1400, "E": 1400000, "Emin": 510000 },
+      "8": { "Fb": 925, "Ft": 550, "Fv": 175, "Fc_perp": 565, "Fc": 1350, "E": 1400000, "Emin": 510000 },
+      "10": { "Fb": 800, "Ft": 475, "Fv": 175, "Fc_perp": 565, "Fc": 1300, "E": 1400000, "Emin": 510000 },
+      "12": { "Fb": 750, "Ft": 450, "Fv": 175, "Fc_perp": 565, "Fc": 1250, "E": 1400000, "Emin": 510000 }
+    },
+    "sizeFactors": {
+      "byWidth": {
+        "2-4": { "Fb": 1.0, "Ft": 1.0, "Fc": 1.0 },
+        "5-6": { "Fb": 1.0, "Ft": 1.0, "Fc": 1.0 },
+        "8": { "Fb": 1.0, "Ft": 1.0, "Fc": 1.0 },
+        "10": { "Fb": 1.0, "Ft": 1.0, "Fc": 1.0 },
+        "12": { "Fb": 1.0, "Ft": 1.0, "Fc": 1.0 }
+      },
+      "notes": [
+        "Southern Pine values are already size-specific (Table 4B), so the size factor is 1.0 up to 12\" (PLAN.md 6.5)."
+      ]
+    },
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4B",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  }
+]

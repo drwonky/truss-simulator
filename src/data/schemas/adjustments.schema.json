@@ -1,0 +1,72 @@
+{
+  "$id": "truss-lumber-adjustments.schema.json",
+  "title": "Lumber adjustment factors (Cr, wet service CM)",
+  "type": "object",
+  "required": ["provenance", "repetitiveMember", "wetService"],
+  "additionalProperties": false,
+  "definitions": {
+    "cmFactor": {
+      "type": "object",
+      "required": ["CM"],
+      "additionalProperties": false,
+      "properties": {
+        "CM": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.5 },
+        "exception": {
+          "type": "object",
+          "required": ["product", "atMost", "CM"],
+          "additionalProperties": false,
+          "properties": {
+            "product": { "type": "string", "enum": ["Fb*CF", "Fc*CF"] },
+            "atMost": { "type": "number", "exclusiveMinimum": 0 },
+            "CM": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.5 }
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "provenance": {
+      "type": "object",
+      "required": ["source", "edition", "checked"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "edition": { "type": "string", "minLength": 1 },
+        "checked": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" }
+      }
+    },
+    "repetitiveMember": {
+      "type": "object",
+      "required": ["Cr", "appliesTo"],
+      "additionalProperties": false,
+      "properties": {
+        "Cr": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.5 },
+        "appliesTo": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "note": { "type": "string" }
+      }
+    },
+    "wetService": {
+      "type": "object",
+      "required": ["thresholdMoisturePct", "factors"],
+      "additionalProperties": false,
+      "properties": {
+        "thresholdMoisturePct": { "type": "number", "exclusiveMinimum": 0 },
+        "note": { "type": "string" },
+        "factors": {
+          "type": "object",
+          "required": ["Fb", "Ft", "Fv", "Fc_perp", "Fc", "E", "Emin"],
+          "additionalProperties": false,
+          "properties": {
+            "Fb": { "$ref": "#/definitions/cmFactor" },
+            "Ft": { "$ref": "#/definitions/cmFactor" },
+            "Fv": { "$ref": "#/definitions/cmFactor" },
+            "Fc_perp": { "$ref": "#/definitions/cmFactor" },
+            "Fc": { "$ref": "#/definitions/cmFactor" },
+            "E": { "$ref": "#/definitions/cmFactor" },
+            "Emin": { "$ref": "#/definitions/cmFactor" }
+          }
+        }
+      }
+    }
+  }
+}

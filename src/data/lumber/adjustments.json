@@ -1,0 +1,31 @@
+{
+  "provenance": {
+    "source": "2024 NDS Supplement, Chapter 4 (adjustment factors as listed in PLAN.md 6.5)",
+    "edition": "2024",
+    "checked": "2026-12"
+  },
+  "repetitiveMember": {
+    "Cr": 1.15,
+    "appliesTo": ["Fb"],
+    "note": "Truss chords spaced 24 in o.c. or less qualify (PLAN.md 6.5)."
+  },
+  "wetService": {
+    "thresholdMoisturePct": 19,
+    "note": "Applies when lumber moisture content exceeds 19% (PLAN.md 6.5).",
+    "factors": {
+      "Fb": {
+        "CM": 0.85,
+        "exception": { "product": "Fb*CF", "atMost": 1150, "CM": 1.0 }
+      },
+      "Ft": { "CM": 1.0 },
+      "Fv": { "CM": 0.97 },
+      "Fc_perp": { "CM": 0.67 },
+      "Fc": {
+        "CM": 0.8,
+        "exception": { "product": "Fc*CF", "atMost": 750, "CM": 1.0 }
+      },
+      "E": { "CM": 0.9 },
+      "Emin": { "CM": 0.9 }
+    }
+  }
+}

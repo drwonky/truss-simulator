@@ -1,0 +1,35 @@
+{
+  "$id": "truss-snow-regions.schema.json",
+  "title": "Snow load preset regions",
+  "type": "object",
+  "required": ["disclaimer", "provenance", "regions"],
+  "additionalProperties": false,
+  "properties": {
+    "disclaimer": { "type": "string", "minLength": 1 },
+    "provenance": {
+      "type": "object",
+      "required": ["source", "basis"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "basis": { "type": "string", "minLength": 1 }
+      }
+    },
+    "regions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "psf", "notes"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+          "label": { "type": "string", "minLength": 1 },
+          "psf": { "type": ["number", "null"], "minimum": 0 },
+          "default": { "type": "boolean" },
+          "notes": { "type": "string" }
+        }
+      }
+    }
+  }
+}

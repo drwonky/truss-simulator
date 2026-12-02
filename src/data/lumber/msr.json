@@ -1,0 +1,50 @@
+[
+  {
+    "id": "msr-1650f-1.5e",
+    "species": "Machine stress rated (species group per Table 4C footnotes)",
+    "grade": "1650f-1.5E",
+    "G": null,
+    "values": {
+      "Fb": 1650,
+      "Ft": 1020,
+      "Fv": null,
+      "Fc_perp": null,
+      "Fc": 1700,
+      "E": 1500000,
+      "Emin": 760000
+    },
+    "notes": [
+      "Fv, Fc_perp and G for MSR lumber depend on the species group (Table 4C footnotes). They are null here because PLAN.md 6.5 gives no single value; the per-species records are not yet in the data set."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "msr-2100f-1.8e",
+    "species": "Machine stress rated (species group per Table 4C footnotes)",
+    "grade": "2100f-1.8E",
+    "G": null,
+    "values": {
+      "Fb": 2100,
+      "Ft": 1575,
+      "Fv": null,
+      "Fc_perp": null,
+      "Fc": 1875,
+      "E": 1800000,
+      "Emin": 910000
+    },
+    "notes": [
+      "Fv, Fc_perp and G for MSR lumber depend on the species group (Table 4C footnotes). They are null here because PLAN.md 6.5 gives no single value; the per-species records are not yet in the data set."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  }
+]
