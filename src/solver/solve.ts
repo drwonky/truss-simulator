@@ -316,6 +316,8 @@ export function solve(model: AnalysisModel, loads: AnalysisLoad[], options: Solv
       length: w.L,
       // `+ 0` turns −0 into 0 so released ends print as 0.
       axial: (n0 + nL) / 2 + 0,
+      axialI: n0 + 0,
+      axialJ: nL + 0,
       shearI: fe[1]! + 0,
       shearJ: -fe[4]! + 0,
       momentI: -fe[2]! + 0,

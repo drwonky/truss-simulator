@@ -224,7 +224,11 @@ export interface ElementResult {
   element: ElementId;
   member: MemberId;
   length: number;
+  /** Mean axial force over the element (average of the end values), lb. */
   axial: number;
+  /** Axial force just inside end i / end j, lb (+ tension). Differs from `axial` under loads along the member. */
+  axialI: number;
+  axialJ: number;
   shearI: number;
   shearJ: number;
   momentI: number;
