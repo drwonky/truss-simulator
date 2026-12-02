@@ -1,0 +1,42 @@
+/**
+ * Benchmark-style guard: a 61-element truss (15-panel Pratt with continuous chords, pinned webs
+ * and projected top-chord load; 32 nodes, 96 DOF) must solve in < 5 ms on average.
+ */
+import { describe, expect, it } from 'vitest';
+import { solve } from '@/solver';
+import type { AnalysisLoad } from '@/model/types';
+import { bar, expectOk, model, pin, roller, type ElemSpec, type NodeSpec } from './helpers';
+
+function pratt(n: number) {
+  const nodes: NodeSpec[] = [];
+  const els: ElemSpec[] = [];
+  const W = 24;
+  const H = 48;
+  for (let k = 0; k <= n; k++) {
+    nodes.push([`b${k}`, k * W, 0], [`t${k}`, k * W, H]);
+  }
+  for (let k = 0; k < n; k++) {
+    els.push([`bc${k}`, `b${k}`, `b${k + 1}`], [`tc${k}`, `t${k}`, `t${k + 1}`]);
+    els.push(k < n / 2 ? [`d${k}`, `t${k}`, `b${k + 1}`, bar] : [`d${k}`, `b${k}`, `t${k + 1}`, bar]);
+  }
+  for (let k = 0; k <= n; k++) els.push([`v${k}`, `b${k}`, `t${k}`, bar]);
+  const m = model(nodes, els, [pin('b0'), roller(`b${n}`)]);
+  const loads: AnalysisLoad[] = [];
+  for (let k = 0; k < n; k++) {
+    loads.push({ kind: 'distributed', element: `tc${k}`, direction: 'projected', wStart: 3, wEnd: 3 });
+  }
+  return { m, loads };
+}
+
+describe('performance', () => {
+  it('solves a 60-element model in < 5 ms on average', () => {
+    const { m, loads } = pratt(15);
+    expect(m.elements.length).toBeGreaterThanOrEqual(60);
+    for (let k = 0; k < 50; k++) expectOk(solve(m, loads)); // warm-up (JIT)
+    const runs = 200;
+    const t0 = performance.now();
+    for (let k = 0; k < runs; k++) solve(m, loads);
+    const avg = (performance.now() - t0) / runs;
+    expect(avg).toBeLessThan(5);
+  });
+});

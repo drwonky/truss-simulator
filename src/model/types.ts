@@ -119,7 +119,10 @@ export interface AnalysisSpring {
   id: string;
   i: NodeId;
   j?: NodeId;
-  /** Axial stiffness along i->j, lb/in (or kx/ky to ground). */
+  /**
+   * Axial stiffness along i->j, lb/in (requires j). kx/ky may join two nodes only if they are
+   * coincident (a semi-rigid joint); otherwise they act to ground.
+   */
   k?: number;
   kx?: number;
   ky?: number;
@@ -154,6 +157,8 @@ export interface NodalLoad {
  * - 'global': w acts in global -y (gravity) per unit length ALONG the member.
  * - 'projected': w acts in global -y per unit HORIZONTAL projection (snow, roof live).
  * - 'local': w acts perpendicular to the member (positive = toward local +y), per unit length.
+ * Sign: for 'global' and 'projected', positive w points DOWN (-y); for 'local', positive w points
+ * toward local +y.
  * a and b are distances from end i along the member, inches; defaults cover the full length.
  */
 export interface DistributedLoad {
@@ -202,6 +207,7 @@ export interface NodeDisplacement {
   rz: number;
 }
 
+/** Forces from supports (and ground springs) on the structure. */
 export interface Reaction {
   node: NodeId;
   rx: number;
@@ -232,7 +238,7 @@ export interface SolveResult {
   displacements: NodeDisplacement[];
   reactions: Reaction[];
   elements: ElementResult[];
-  /** Sum of reactions minus sum of applied loads (should be ~0). */
+  /** Sum of reactions plus sum of applied loads, moments about the origin (should be ~0). */
   equilibriumError: { fx: number; fy: number; mz: number };
 }
 
