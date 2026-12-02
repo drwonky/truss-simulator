@@ -198,41 +198,94 @@ joint's utilization is the worst of them, and the plate is colored by it in the 
 | Shear | Steel shears along the joint line | lb per inch of shear line, per pair | Angle of shear line to plate (0°–150°) |
 | Combined shear + tension | Interaction at splices and heels | Interaction equation | — |
 
-**Lateral resistance, MT20, hydraulic-platen embedment (lb/in²/plate), from the current ESR-1988 as
-returned by search (verify against the report before release; an older revision lists different
-values, e.g. Southern Pine 266/220/183/177):**
+**Source data.** The values below come from **ICC-ES ESR-1988** (MiTek metal truss connector plates;
+reissued December 2025, revised August 2026, valid through December 2027) and **ANSI/TPI 1-2014**
+(the free read-only copy published by TPI). ESR-1988 lists data in accordance with ANSI/TPI 1-2007,
+-2014 and -2022; the 2022 edition is not freely available, so its section numbers and any changed
+provisions should be checked when it can be obtained.
 
-| Species | AA | EA | AE | EE |
-|---|---|---|---|---|
-| Southern Pine | 244 | 192 | 171 | 178 |
-| Douglas Fir-Larch | 248 | 203 | 170 | 171 |
-| Spruce-Pine-Fir | 206 | 162 | 125 | 122 |
-| Hem-Fir | *to transcribe* | | | |
+**MT20 plate steel (ESR-1988 Table 4):** 20 gauge, minimum base-steel thickness 0.0346", total
+0.0356", ASTM A653 SS Grade 40, G60 galvanized, 8 teeth per square inch.
+
+**Allowable lateral resistance, MT20, hydraulic-platen embedment (ESR-1988 Table 1),
+lb/in² per plate:**
+
+| Species | SG | AA | EA | AE | EE |
+|---|---|---|---|---|---|
+| Southern Pine | 0.55 | 266 | 220 | 183 | 177 |
+| Douglas Fir-Larch | 0.50 | 242 | 200 | 166 | 161 |
+| Hem-Fir | 0.43 | 208 | 172 | 143 | 138 |
+| Spruce-Pine-Fir | 0.42 | 203 | 168 | 140 | 135 |
 
 AA = plate and grain both parallel to load; EA = plate perpendicular, grain parallel;
-AE = plate parallel, grain perpendicular; EE = both perpendicular. Values in between are
-interpolated (Hankinson-style) by angle.
+AE = plate parallel, grain perpendicular; EE = both perpendicular. The values are for a single plate:
+the report's note says to double them for plates on both faces when the area is measured on one
+face. Loads at other angles to the grain use TPI 1 Section 8.3.3.2 (Hankinson-type interpolation
+between the parallel and perpendicular values, equations E8.3-4/E8.3-5; check the exact form in the
+standard when implementing, as the equations did not extract as text).
 
-**Tension and shear steel values (lb/in per pair):** could not be read cleanly from the report
-through search. **These must be transcribed from ESR-1988 Table 2 in Phase 7.** Until then the
-data file holds them as `null` and the joint check reports "steel check unavailable" rather than
-guessing.
+**Effective tension and shear, MT20 (ESR-1988 Table 2), lb per inch per pair of plates:**
+
+| Property | Efficiency ratio | Allowable, lb/in/pair |
+|---|---|---|
+| Tension @ 0° (minimum net section over the joint) | 0.499 | 873 |
+| Tension @ 90° (minimum net section) | 0.492 | 860 |
+| Tension @ 0°, maximum net section, SG = 0.42 | 0.629 | 1,100 |
+| Tension @ 0°, maximum net section, SG = 0.50 | 0.654 | 1,144 |
+| Shear @ 0° | 0.55 | 637 |
+| Shear @ 30° | 0.76 | 888 |
+| Shear @ 60° | 0.81 | 941 |
+| Shear @ 90° | 0.46 | 534 |
+| Shear @ 120° | 0.44 | 509 |
+| Shear @ 150° | 0.51 | 596 |
+
+The minimum-net-section values (a line through a row of slots) are the default. The higher
+maximum-net-section values (a line through solid steel, TPI 1 Section 5.4.4.2.1) are used only when
+the plate's position over the joint line is known to put solid steel across it. Shear between the
+listed angles is interpolated linearly.
+
+**Adjusted lateral resistance (TPI 1-2014 Section 8.3):**
+
+```
+VLR' = VLR × CD × CM × Cq × HR          (E8.3-1 context; psi per pair)
+Required contact area per member, one face:  Ap = P / VLR'      (E8.3-2)
+```
+
+- **CD, load duration**: same factor as the lumber for the governing load combination.
+- **CM, wet service** (TPI 1 Table 6.4-4): **0.8** for VLR when lumber moisture content exceeds 19%;
+  1.0 otherwise. (ESR-1988 Section 5.5: table values assume moisture content of 19% or less at
+  assembly.)
+- **Cq, quality control factor** (TPI 1 Table 6.4-6): applies only to lateral resistance. Example
+  values by fabrication tolerance: 0% → 1.00, 5% → 0.95, 10% → 0.90, 15% → 0.85, 20% → 0.80,
+  25% → 0.75, 30% → 0.70. Default in the app: **0.80 (20% tolerance)**, editable; never above 1.00.
+- **HR, heel joint reduction** (TPI 1-2014 Section 8.3.2.2, equation E8.3-1):
+  `HR = 0.85 − 0.05 × (12 tan θ − 2.0)`, limited to **0.65 ≤ HR ≤ 0.85**, where θ is the top chord
+  slope. **HR = 1.0** for top chord slopes of 12/12 or steeper and for all non-heel joints. It applies
+  only to the heel joints shown in TPI 1 Figure 8.3-2 (top chord bearing on bottom chord). The
+  TPI 1-2007 commentary notes it is not intended for raised heels, so energy/raised heel templates
+  use 1.0 and the heel is checked as an ordinary joint. Worked values: 4/12 → 0.75, 6/12 → 0.65,
+  3/12 → 0.80, 2/12 and flatter → 0.85.
 
 **Limitations the model enforces or warns about:**
 
-- Plates must be **in identical pairs on both faces** of the joint; a one-sided plate is rejected.
-- Design values assume **lumber at ≤ 19% moisture content**; a "wet service" toggle applies
-  TPI 1 wet-service reductions.
-- **Fire-retardant-treated lumber** needs the plate maker's reduction factors; the app flags FRT as
-  "not supported" until those are added.
-- **Heel joints** at low pitch get TPI 1's heel-joint reduction factor (lower pitch, larger
-  reduction); formula to be transcribed from TPI 1 with the steel values.
-- Only plate area that is **embedded in sound wood** counts: area outside the member, over the joint
-  gap, or within the edge/end distances is excluded. The plate is drawn on the joint, and the
-  counted area per member is computed from that geometry.
-- Plates are **sized automatically** from a standard size list (e.g. 2x4, 3x5, 4x6 … in inches) to
-  the smallest that passes, or the user picks a size and gets a pass/fail.
-- Load-duration factors from the lumber checks are applied the same way to plate lateral values.
+- Plates must be **identical pairs on opposite faces** of the joint (ESR-1988 Sections 4.1.1 and
+  4.2.1); a one-sided plate is rejected.
+- Values apply to **hydraulic-platen or roller embedment** pressed to full tooth depth in a truss
+  plant (ESR-1988 Section 4.1); field-applied plates are out of scope.
+- Values are **not adjusted for fire-retardant-treated or preservative-treated lumber** (ESR-1988
+  Section 4.2.1); adjustments come from the chemical maker's evaluation report. The app flags
+  treated lumber as "not supported" until such factors are added as data.
+- **Corrosive environments**: G60 plates need protection per TPI 1 Section 6.5 (warning only).
+- Lumber must be graded per the building code (built-in species only).
+- **Net area method** (TPI 1 Section 8.3.2.1, Figure 8.3-1): plate area within the end and edge
+  distances of each member is excluded from the counted contact area; these distances do not apply
+  at heel joints. Exact distances to be taken from Figure 8.3-1 when implementing (the figure's
+  dimension labels, 1/2" and 1/4", did not extract with their meaning). As a related reference,
+  the City of Los Angeles supplement to ESR-1988 treats teeth within 1/2" of member ends as
+  ineffective.
+- Plates are **sized automatically** from a standard size list to the smallest that passes, or the
+  user picks a size and gets a pass/fail.
+- MiTek hinge plates (MTH18/SMH18, also in ESR-1988) are out of scope.
 
 **Data and extensibility:** each plate product is one JSON record in `src/data/plates/` (product,
 gauge, steel grade, lateral table by species, tension/shear tables, the report it came from, its
@@ -320,24 +373,60 @@ sortable, and exportable to CSV.
 ### 6.5 Built-in lumber data
 
 The app ships with built-in design values; users choose from the list and do not enter raw
-properties. Initial set (reference design values for 2"–4" thick dimension lumber, NDS Supplement
-Tables 4A/4B/4C, psi; **transcribe and verify against the current NDS Supplement during
-Phase 7**, as values are revised between editions):
+properties. Values below are **reference design values from the 2024 NDS Supplement, Chapter 4**
+(the AWC's free view-only edition; Tables 4A, 4B and 4C), psi, normal load duration, dry service.
+The data files record the edition and any AWC addenda checked (addenda dated March 2025 and
+September 2026 exist; they add species and revise Hem-Fir (North), which is not in this set).
 
-| Species / grade | Fb | Ft | Fv | Fc⊥ | Fc | E | Emin |
+**Visually graded, No. 2, 2"–4" thick (Table 4A; values before size factor):**
+
+| Species / grade | Fb | Ft | Fv | Fc⊥ | Fc | E | Emin | G |
+|---|---|---|---|---|---|---|---|---|
+| Spruce-Pine-Fir No. 1/No. 2 | 875 | 450 | 135 | 425 | 1,150 | 1,400,000 | 510,000 | 0.42 |
+| Douglas Fir-Larch No. 2 | 900 | 575 | 180 | 625 | 1,350 | 1,600,000 | 580,000 | 0.50 |
+| Hem-Fir No. 2 | 850 | 525 | 150 | 405 | 1,300 | 1,300,000 | 470,000 | 0.43 |
+
+**Size factor CF for these species (Table 4A adjustment factors, No. 2 and better):**
+
+| Nominal width | Fb (2"–3" thick) | Ft | Fc |
+|---|---|---|---|
+| 2", 3", 4" | 1.5 | 1.5 | 1.15 |
+| 5" | 1.4 | 1.4 | 1.1 |
+| 6" | 1.3 | 1.3 | 1.1 |
+| 8" | 1.2 | 1.2 | 1.05 |
+| 10" | 1.1 | 1.1 | 1.0 |
+| 12" | 1.0 | 1.0 | 1.0 |
+
+**Southern Pine No. 2 (Table 4B; already size-specific, so CF = 1.0 up to 12"):**
+
+| Width | Fb | Ft | Fv | Fc⊥ | Fc | E | Emin |
 |---|---|---|---|---|---|---|---|
-| Spruce-Pine-Fir No. 2 | 875 | 450 | 135 | 425 | 1150 | 1,400,000 | 510,000 |
-| Douglas Fir-Larch No. 2 | 900 | 575 | 180 | 625 | 1350 | 1,600,000 | 580,000 |
-| Hem-Fir No. 2 | 850 | 525 | 150 | 405 | 1300 | 1,300,000 | 470,000 |
-| Southern Pine No. 2 (2x4) | 1100 | 675 | 175 | 565 | 1450 | 1,400,000 | 510,000 |
-| MSR 1650f-1.5E | 1650 | 1020 | — | — | 1700 | 1,500,000 | 762,000 |
-| MSR 2100f-1.8E | 2100 | 1575 | — | — | 1875 | 1,800,000 | 915,000 |
+| 2"–4" | 1,100 | 675 | 175 | 565 | 1,450 | 1,400,000 | 510,000 |
+| 5"–6" | 1,000 | 600 | 175 | 565 | 1,400 | 1,400,000 | 510,000 |
+| 8" | 925 | 550 | 175 | 565 | 1,350 | 1,400,000 | 510,000 |
+| 10" | 800 | 475 | 175 | 565 | 1,300 | 1,400,000 | 510,000 |
+| 12" | 750 | 450 | 175 | 565 | 1,250 | 1,400,000 | 510,000 |
+
+Southern Pine G = 0.55.
+
+**Machine stress rated (Table 4C):**
+
+| Grade | Fb | Ft | Fc | E | Emin |
+|---|---|---|---|---|---|
+| MSR 1650f-1.5E | 1,650 | 1,020 | 1,700 | 1,500,000 | 760,000 |
+| MSR 2100f-1.8E | 2,100 | 1,575 | 1,875 | 1,800,000 | 910,000 |
+
+Fv, Fc⊥ and G for MSR lumber depend on the species group (Table 4C footnotes), so each MSR record
+stores them per species.
+
+**Other adjustments used:** repetitive member factor **Cr = 1.15** on Fb (truss chords spaced
+24" o.c. or less qualify); wet service factors CM for when moisture content exceeds 19%
+(Fb 0.85*, Ft 1.0, Fv 0.97, Fc⊥ 0.67, Fc 0.8**, E and Emin 0.9; *1.0 when Fb·CF ≤ 1,150 psi,
+**1.0 when Fc·CF ≤ 750 psi). The TPI 1 buckling stiffness factor CT for sheathed top chords is
+listed in TPI 1 Section 6.4.4 and added in Phase 7.
 
 Default: **SPF No. 2** for chords and webs (the most common residential truss lumber), with
-Southern Pine No. 2 as the default when a Southeast US snow region is selected. Size factor CF is
-applied per section for the visually graded species (2x4: Fb/Ft 1.5, Fc 1.15; 2x6: 1.3/1.1;
-2x8: 1.2/1.05; 2x10: 1.1/1.0; 2x12: 1.0/1.0). Southern Pine values are already size-specific
-(CF = 1.0), so each record stores per-width values rather than one number. Sections offered:
+Southern Pine No. 2 as the default when a Southeast US snow region is selected. Sections offered:
 2x3, 2x4, 2x6, 2x8, 2x10, 2x12 at actual dressed sizes.
 
 Data lives in `src/data/lumber/*.json`, one file per species group, validated by a schema at load
@@ -606,7 +695,7 @@ docs updated (section 12).
 | **4. FEA visuals** | Stress colors, deflected shape with exaggeration, overlays, canvas↔table selection | Visual matches numbers |
 | **5. Sketch style** | Stroke renderer, cel shading pipeline, paper, handwritten labels | Art direction sign-off |
 | **6. Animation + physics props** | Load ramp, snow accumulation, walking person (real-time re-solve), solar install | Smooth 60 fps on a laptop |
-| **7. Connections + checks** | Built-in lumber data (verified), truss connector plate vs bolted modelling, NDS checks, CSI, deflection limits, joint checks | Pass/fail shown per member and joint |
+| **7. Connections + checks** | Built-in lumber and MT20 plate data (from sources in 4.5 and 6.5), truss connector plate vs bolted modelling, NDS checks, CSI, deflection limits, joint checks | Pass/fail shown per member and joint |
 | **8. Full catalog + editor polish** | Remaining templates, drag-to-edit nodes (mouse + touch), long-press menus, undo/redo, custom templates, save/share | All catalog templates verified |
 | **9. Full test suite** | Fill every layer in 11.1: golden masters for all templates × load cases, property-based tests, save-file compatibility library, full E2E + touch flows, visual baselines, performance baselines, coverage floors enforced | All layers green in CI; a deliberately introduced solver or rendering change is caught by the suite |
 | **10. Documentation** | Complete every document in section 12; review the engineering reference against the code and tests; publish the docs site | A new user can model a truss from the guide alone; a new contributor can add a template by following the extension guide |
@@ -637,5 +726,8 @@ Decided:
 - **Quality**: dedicated full test suite (Phase 9) and documentation (Phase 10) phases, plus tests
   and docs in every phase's definition of done.
 
-To do before Phase 7 release: transcribe MT20 tension/shear values, the Hem-Fir lateral values and
-the TPI 1 heel-reduction formula from the source documents, and re-check the lumber table.
+Data verified against source documents (December 2026): MT20 values from ESR-1988 (revised
+August 2026), plate adjustments from ANSI/TPI 1-2014, lumber values from the 2024 NDS Supplement.
+Still to check when implementing: the Hankinson-type angle equations and net-area end/edge
+distances in TPI 1 (figures and equations that did not extract as text), and any ANSI/TPI 1-2022
+changes.
