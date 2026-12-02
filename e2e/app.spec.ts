@@ -96,7 +96,7 @@ test('heel fixity option changes the bottom chord moment', async ({ page }) => {
   };
   const pinned = await bc1();
   await page.getByRole('tab', { name: 'Material & Connections' }).click();
-  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('rigid');
+  await page.locator('.tab-panel:not([hidden])').getByLabel('Heel joint').selectOption('rigid');
   await expect.poll(bc1).not.toBe(pinned);
 });
 
@@ -229,5 +229,26 @@ test('Fink web count: 7 webs adds members to the results', async ({ page }) => {
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect.poll(() => rows.count()).toBeGreaterThan(before);
   await expect(page.locator('.ui-results tr[data-member="W7"]')).toContainText(/^W\d+-\d+/);
+  expect(errors).toEqual([]);
+});
+
+test('bolted joints: options, joint table, and undersized bolts fail', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Material & Connections' }).click();
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await panel.getByLabel('Joints').selectOption('bolted');
+  const table = panel.locator('.ui-joints');
+  await expect(table).toContainText('Bolted joints');
+  await expect(table).toContainText('All bolted joints hold');
+  await panel.getByLabel('Bolt diameter').selectOption('0.5');
+  const n = panel.getByLabel('Bolts per member', { exact: true });
+  await n.fill('1');
+  await n.press('Enter');
+  await expect(table).toContainText('FAILS');
+  await expect(table.locator('tr.fails').first()).toBeVisible();
+  // Back to truss plates: the bolted table goes away.
+  await panel.getByLabel('Joints').selectOption('plate');
+  await expect(table).toBeHidden();
   expect(errors).toEqual([]);
 });
