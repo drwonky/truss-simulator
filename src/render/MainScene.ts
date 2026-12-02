@@ -29,6 +29,8 @@ export class MainScene extends Phaser.Scene {
   private selected: string | null = null;
   private gfx: Phaser.GameObjects.Graphics | null = null;
   private ready = false;
+  /** Whether the view has been fitted to a real truss yet. */
+  private fitted = false;
 
   constructor() {
     super('MainScene');
@@ -67,17 +69,30 @@ export class MainScene extends Phaser.Scene {
 
   /** Show a truss and (optionally) its analysis. Safe to call before the scene has started. */
   setTruss(model: TrussModel | null, run: AnalysisRun | null): void {
-    const first = this.model === null;
     this.model = model;
     this.run = run;
+    // Re-fit whenever the geometry's extent changes (new template, span, pitch, overhang...), but
+    // not for load or selection changes, so the user's own pan/zoom is kept while editing loads.
+    let refit = false;
     if (model && model.nodes.length) {
       const xs = model.nodes.map((n) => n.x);
       const ys = model.nodes.map((n) => -n.y);
-      this.bounds = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+      const next = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+      const prev = this.bounds;
+      refit =
+        !this.fitted ||
+        Math.abs(next.x0 - prev.x0) > 1e-6 ||
+        Math.abs(next.x1 - prev.x1) > 1e-6 ||
+        Math.abs(next.y0 - prev.y0) > 1e-6 ||
+        Math.abs(next.y1 - prev.y1) > 1e-6;
+      this.bounds = next;
     }
     if (!this.ready) return;
     this.draw();
-    if (first) this.fitToView();
+    if (refit) {
+      this.fitToView();
+      this.fitted = true;
+    }
   }
 
   setSelected(member: string | null): void {
