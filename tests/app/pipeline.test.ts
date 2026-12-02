@@ -37,3 +37,18 @@ describe('runPipeline', () => {
     expect(runPipeline({ templateId: 'fink', params: { span: -5 }, loads: [] }).ok).toBe(false);
   });
 });
+
+describe('runPipeline heel fixity', () => {
+  const moment = (fixity: 'pinned' | 'semiRigid' | 'rigid') => {
+    const out = runPipeline({ templateId: 'fink', params: {}, loads: snow30, heelFixity: fixity });
+    if (!out.ok) throw new Error(out.error);
+    return Math.abs(out.run.envelope.find((r) => r.member === 'BC.1')!.moment);
+  };
+  it('applies the chosen heel fixity to every heel joint', () => {
+    const p = moment('pinned');
+    const s = moment('semiRigid');
+    const r = moment('rigid');
+    expect(p).toBeLessThan(s);
+    expect(s).toBeLessThan(r);
+  });
+});

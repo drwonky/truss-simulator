@@ -66,7 +66,17 @@ export interface TrussJoint {
   plate?: string;
   /** True for heel joints (top chord bearing on bottom chord at a support). */
   isHeel?: boolean;
+  /**
+   * How the bottom chord is connected to the top chord at a heel joint (heel joints only):
+   * 'pinned' (default; moment release), 'semiRigid' (rotational spring, see rotationalStiffness)
+   * or 'rigid' (fully continuous).
+   */
+  heelFixity?: HeelFixity;
+  /** Rotational stiffness for a semi-rigid heel, in-lb/rad. */
+  rotationalStiffness?: number;
 }
+
+export type HeelFixity = 'pinned' | 'semiRigid' | 'rigid';
 
 export interface TrussModel {
   schemaVersion: 1;

@@ -1,7 +1,7 @@
 import { buildAnalysisContext, runAnalysis } from '@/analysis';
 import type { AnalysisRun, LoadInput } from '@/analysis/types';
 import { asce7AsdComboSet, buildLoadCases, combineLoads } from '@/loads';
-import type { TrussModel } from '@/model/types';
+import type { HeelFixity, TrussModel } from '@/model/types';
 import { getTemplate } from '@/templates';
 import type { TemplateParams } from '@/templates';
 
@@ -9,6 +9,10 @@ export interface PipelineInput {
   templateId: string;
   params: Partial<TemplateParams>;
   loads: LoadInput[];
+  /** Heel joint fixity applied to every heel joint (default: the model's own, i.e. pinned). */
+  heelFixity?: HeelFixity;
+  /** Rotational stiffness for semi-rigid heels, in-lb/rad. */
+  heelStiffness?: number;
 }
 
 export type PipelineOutput =
@@ -24,6 +28,16 @@ export function runPipeline(input: PipelineInput): PipelineOutput {
     truss = template.build(input.params);
   } catch (e) {
     return { ok: false, error: (e as Error).message };
+  }
+  if (input.heelFixity) {
+    const fixity = input.heelFixity;
+    const kr = input.heelStiffness;
+    truss = {
+      ...truss,
+      joints: truss.joints.map((j) =>
+        j.isHeel ? { ...j, heelFixity: fixity, ...(kr !== undefined ? { rotationalStiffness: kr } : {}) } : j,
+      ),
+    };
   }
   try {
     const ctx = buildAnalysisContext(truss);

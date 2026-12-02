@@ -1,5 +1,5 @@
 export * from './types';
-export { buildAnalysisContext, elementId, subdivisionNodeId, DEFAULT_CHORD_SUBDIVISIONS, type BuildContextOptions } from './context';
+export { buildAnalysisContext, elementId, subdivisionNodeId, DEFAULT_CHORD_SUBDIVISIONS, DEFAULT_HEEL_ROTATIONAL_STIFFNESS, type BuildContextOptions } from './context';
 export {
   elementsOnChord,
   locateOnChord,

@@ -11,6 +11,7 @@ import { getLumberValues, getSection } from '@/data';
 import type {
   AnalysisElement,
   AnalysisNode,
+  AnalysisSpring,
   AnalysisSupport,
   ElementId,
   MemberId,
@@ -117,6 +118,8 @@ export function buildAnalysisContext(truss: TrussModel, opts: BuildContextOption
     };
   }
 
+  const springs = applyHeelFixity(truss, nodes, elements, elementInfo);
+
   const supports: AnalysisSupport[] = truss.supports.map((s) => {
     if (!byId.has(s.node)) throw new Error(`Support references unknown node "${s.node}"`);
     return { node: s.node, ux: s.type === 'pin', uy: true, rz: false };
@@ -149,7 +152,7 @@ export function buildAnalysisContext(truss: TrussModel, opts: BuildContextOption
 
   return {
     truss,
-    analysis: { nodes, elements, supports },
+    analysis: { nodes, elements, supports, ...(springs.length ? { springs } : {}) },
     elements: elementInfo,
     members: memberInfo,
     spacing: truss.spacing,
@@ -157,4 +160,56 @@ export function buildAnalysisContext(truss: TrussModel, opts: BuildContextOption
     xMax,
     xPeak,
   };
+}
+
+/** Default rotational stiffness for a semi-rigid heel, in-lb/rad (illustrative, user-adjustable). */
+export const DEFAULT_HEEL_ROTATIONAL_STIFFNESS = 100_000;
+/** Translational stiffness tying the split heel nodes together, lb/in (effectively rigid). */
+const HEEL_TIE_STIFFNESS = 1e9;
+
+/**
+ * Heel joints: the top chord (with its overhang tail) stays continuous through the heel, and
+ * the bottom chord end is connected to it as 'pinned' (moment release, the default),
+ * 'semiRigid' (a rotational spring between split coincident nodes) or 'rigid' (unchanged).
+ */
+function applyHeelFixity(
+  truss: TrussModel,
+  nodes: AnalysisNode[],
+  elements: AnalysisElement[],
+  info: Record<ElementId, ElementInfo>,
+): AnalysisSpring[] {
+  const springs: AnalysisSpring[] = [];
+  for (const joint of truss.joints) {
+    if (!joint.isHeel) continue;
+    const fixity = joint.heelFixity ?? 'pinned';
+    if (fixity === 'rigid') continue;
+    const bottom = elements.filter(
+      (e) => info[e.id]?.role === 'bottomChord' && (e.i === joint.node || e.j === joint.node),
+    );
+    if (bottom.length === 0) continue;
+    if (fixity === 'pinned') {
+      for (const e of bottom) {
+        if (e.i === joint.node) e.releaseI = true;
+        if (e.j === joint.node) e.releaseJ = true;
+      }
+      continue;
+    }
+    const at = nodes.find((n) => n.id === joint.node)!;
+    const dup = `${joint.node}~bc`;
+    nodes.push({ id: dup, x: at.x, y: at.y });
+    for (const e of bottom) {
+      const ei = info[e.id]!;
+      if (e.i === joint.node) e.i = ei.i = dup;
+      if (e.j === joint.node) e.j = ei.j = dup;
+    }
+    springs.push({
+      id: `heel:${joint.node}`,
+      i: joint.node,
+      j: dup,
+      kx: HEEL_TIE_STIFFNESS,
+      ky: HEEL_TIE_STIFFNESS,
+      kr: joint.rotationalStiffness ?? DEFAULT_HEEL_ROTATIONAL_STIFFNESS,
+    });
+  }
+  return springs;
 }

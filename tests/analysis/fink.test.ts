@@ -170,22 +170,26 @@ describe('Fink 28 ft, 6/12, 30 psf snow @ 24" o.c. (Phase 3 acceptance)', () => 
     // chord where the slope component of the load accumulates) within 15% (worst TCL.2, +13.7%).
     // With the top chord panel points at mid-slope the agreement is better than the old third-point
     // geometry, which needed 12% / 20%.
-    const rows: [string, number][] = [
-      ['TCL.1', hand.TC1],
-      ['TCL.2', hand.TC2],
-      ['BC.1', hand.BC1],
-      ['BC.2', hand.BC2],
-      ['W1', hand.W1],
-      ['W2', hand.W2],
+    // With the heel pinned (the default heel fixity) the top chord acts as a continuous two-span
+    // beam over the mid-slope panel point, so that panel point draws more than its tributary share
+    // (a two-span beam's middle support takes 1.25x): the webs come out ~13% above the
+    // tributary-load hand values. Chords stay within 11% on the mean.
+    const rows: [string, number, number][] = [
+      ['TCL.1', hand.TC1, 0.11],
+      ['TCL.2', hand.TC2, 0.11],
+      ['BC.1', hand.BC1, 0.11],
+      ['BC.2', hand.BC2, 0.11],
+      ['W1', hand.W1, 0.16],
+      ['W2', hand.W2, 0.16],
     ];
-    for (const [id, h] of rows) {
+    for (const [id, h, tol] of rows) {
       const els = res.outcome.ok ? res.outcome.elements.filter((e) => e.member === id) : [];
       const mean = els.reduce((a, e) => a + e.axial, 0) / els.length;
       expect(Math.sign(mean)).toBe(Math.sign(h));
-      expect(Math.abs(mean / h - 1), `${id} mean`).toBeLessThan(0.11);
+      expect(Math.abs(mean / h - 1), `${id} mean`).toBeLessThan(tol);
       const gov = mem(id).axial;
       expect(Math.abs(gov)).toBeGreaterThanOrEqual(Math.abs(mean) - 1e-9);
-      expect(Math.abs(gov / h - 1), `${id} governing`).toBeLessThan(0.15);
+      expect(Math.abs(gov / h - 1), `${id} governing`).toBeLessThan(Math.max(tol, 0.15));
     }
     // Tension/compression split is right: chords and webs by sign.
     expect(mem('BC.1').axialMin).toBeGreaterThan(-1);
@@ -195,11 +199,11 @@ describe('Fink 28 ft, 6/12, 30 psf snow @ 24" o.c. (Phase 3 acceptance)', () => 
   it('top chords carry bending from the distributed load; webs and the bottom chord barely any', () => {
     expect(Math.abs(mem('TCL.2').moment)).toBeGreaterThan(2000);
     expect(Math.abs(mem('W1').moment)).toBeLessThan(1e-6);
-    // Bottom chord middle panel: 173 lb-in against 3209 lb-in in the top chord (5.4%). The bound is 6%
-    // (it was 5%): the mid-slope panel points shorten and equalise the top chord panels, which roughly
-    // halves the top chord moment (5988 -> 3209) while the bottom chord moment, carried in through the
-    // heel joint, stays small in absolute terms.
-    expect(Math.abs(mem('BC.2').moment)).toBeLessThan(0.06 * Math.abs(mem('TCL.2').moment));
+    // With a pinned heel no moment passes from the top chord into the bottom chord there: the bottom
+    // chord moment is ~97 lb-in against ~3600 lb-in in the top chord (~3%). (A rigid heel gave
+    // ~1346 lb-in in BC.1; see the heel fixity tests.)
+    expect(Math.abs(mem('BC.1').moment)).toBeLessThan(0.05 * Math.abs(mem('TCL.2').moment));
+    expect(Math.abs(mem('BC.2').moment)).toBeLessThan(0.05 * Math.abs(mem('TCL.2').moment));
     expect(mem('TCL.2').fb).toBeCloseTo(Math.abs(mem('TCL.2').moment) / 3.0625, 6);
     expect(mem('TCL.2').fa).toBeCloseTo(mem('TCL.2').axial / 5.25, 6);
   });

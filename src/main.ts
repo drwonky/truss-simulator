@@ -6,7 +6,9 @@ import type { LoadInput } from '@/analysis/types';
 import { getSnowRegions } from '@/data';
 import { defaultLoadInputs } from '@/loads';
 import { builtInTemplates, getTemplate } from '@/templates';
-import type { TemplateParams } from '@/templates';
+import type { ParamSchema, TemplateParams } from '@/templates';
+import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
+import type { HeelFixity } from '@/model/types';
 import { createLoadsPanel, createResultsTable, createSchemaForm } from '@/ui';
 import '@/ui/ui.css';
 
@@ -60,7 +62,7 @@ function setupTabs(): Record<TabName, HTMLElement> {
     content.append(panel);
     panels[name] = panel;
   });
-  for (const name of ['Geometry', 'Webs', 'Supports', 'Material & Connections', 'Checks'] as const) {
+  for (const name of ['Geometry', 'Webs', 'Supports', 'Checks'] as const) {
     const p = document.createElement('p');
     p.textContent = `${name} controls will appear here.`;
     panels[name].append(p);
@@ -73,10 +75,18 @@ interface AppState {
   templateId: string;
   params: Partial<TemplateParams>;
   loads: LoadInput[];
+  heelFixity: HeelFixity;
+  heelStiffness: number;
 }
 
 function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: Partial<SceneView>) => void): void {
-  const state: AppState = { templateId: 'fink', params: {}, loads: defaultLoadInputs() };
+  const state: AppState = {
+    templateId: 'fink',
+    params: {},
+    loads: defaultLoadInputs(),
+    heelFixity: 'pinned',
+    heelStiffness: DEFAULT_HEEL_ROTATIONAL_STIFFNESS,
+  };
   const status = document.createElement('p');
   status.className = 'app-status';
   status.setAttribute('role', 'status');
@@ -132,6 +142,35 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: Partial<Sc
       state.loads = inputs;
       recompute();
     },
+  });
+
+  // Material & Connections tab: heel joint fixity.
+  const heelSchema: ParamSchema = {
+    type: 'object',
+    properties: {
+      heelFixity: {
+        type: 'string',
+        title: 'Heel joint',
+        description: 'How the bottom chord connects to the top chord at each heel',
+        enum: ['pinned', 'semiRigid', 'rigid'],
+        enumLabels: ['Pinned (typical plated heel)', 'Semi-rigid (rotational spring)', 'Rigid (fully continuous)'],
+        default: 'pinned',
+      },
+      heelStiffness: {
+        type: 'number',
+        title: 'Heel rotational stiffness (in-lb/rad)',
+        description: 'Used only for a semi-rigid heel. Illustrative default; real values depend on the plate and lumber.',
+        unit: 'none',
+        default: DEFAULT_HEEL_ROTATIONAL_STIFFNESS,
+        minimum: 0,
+        step: 10000,
+      },
+    },
+  };
+  createSchemaForm(panels['Material & Connections'], heelSchema, {}, (values) => {
+    state.heelFixity = values.heelFixity as HeelFixity;
+    state.heelStiffness = values.heelStiffness as number;
+    recompute();
   });
 
   recompute();
