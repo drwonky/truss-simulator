@@ -535,27 +535,86 @@ Supporting rules:
 
 ---
 
-## 11. Verification
+## 11. Testing and regression strategy
 
-Correctness matters more than visuals; the solver gets its own test suite (Vitest):
+Correctness matters more than visuals. Tests are written alongside every phase (a phase is not done
+until its tests are in CI), and Phase 9 completes the suite and closes the gaps. The goal: any
+change that alters a computed number, a saved-file format, or what the user sees is caught
+automatically before it merges.
 
-- Hand-calc cases: king post and Fink under symmetric uniform load (method of joints), compare
-  axial forces to within 0.1%.
-- Statically indeterminate cases (interior bearing, continuous chords) vs. a reference solver
-  (e.g. results generated once from an established frame analysis program and stored as fixtures).
+### 11.1 Test layers
+
+| Layer | Tool | Covers |
+|---|---|---|
+| Unit | Vitest | Units parsing/formatting, node DSL parser, geometry builder, element stiffness matrices, load conversion, each design check, registries |
+| Solver verification | Vitest | Results against hand calculations and closed-form answers (11.2) |
+| Golden-master regression | Vitest snapshots of JSON results | Every catalog template × a standard set of load cases: member forces, moments, reactions, deflections, CSI, joint checks |
+| Property-based | fast-check | Random valid trusses: equilibrium holds, symmetric trusses give symmetric results, loads scale results linearly, rigid-body moves change nothing |
+| Data validation | Vitest + JSON Schema | Every lumber, plate, snow-region and template record matches its schema; required provenance (source, edition) present |
+| Save-file compatibility | Vitest | A frozen library of saved files from each schema version opens, migrates and gives the same results |
+| Component / UI | Vitest + Testing Library | Schema-generated forms, input validation, results table sorting/CSV export, canvas↔table selection |
+| End-to-end | Playwright (desktop Chromium + touch emulation) | Pick template → edit → apply loads → read table; drag a node; pinch-zoom; long-press menus; undo/redo; save/load/share URL |
+| Visual regression | Playwright screenshots | Each template in each visualization mode, with a fixed random seed so sketch lines are repeatable; small pixel tolerance |
+| Performance | Vitest bench + Playwright traces | Solve time per template, frames per second during the walking-person animation; fail on a significant slowdown versus the stored baseline |
+| Accessibility | axe-core in Playwright | Input panel and results table |
+
+### 11.2 Solver verification cases
+
+- Hand-calc cases: king post and Fink under symmetric uniform load (method of joints), axial forces
+  within 0.1%.
+- Statically indeterminate cases (interior bearing, continuous chords) vs. a reference frame
+  analysis program, results stored as fixtures with the inputs that produced them.
 - Simple-beam and cantilever checks for frame elements (closed-form deflection/moment).
-- Equilibrium check on every solve: Σ reactions = Σ applied loads (debug assertion in the app too).
-- Mechanism detection tests (remove a web → must report instability, not NaNs).
-- Geometry builder tests: pitch break, scissor, asymmetric, overhang lengths.
-- Visual regression snapshots of the renderer for each catalog template (Playwright).
+- Equilibrium on every solve: Σ reactions = Σ applied loads (also a debug assertion in the app).
+- Mechanism detection: remove a web → instability reported, never NaNs.
+- Geometry builder: pitch break, scissor, asymmetric, overhang lengths, heel heights.
+- Design checks: worked examples for tension, compression with column stability, combined
+  bending + axial, bearing, and plate checks, each with the expected numbers written out.
+
+### 11.3 Regression rules
+
+- **CI on every push and pull request** (GitHub Actions): type check, lint, unit, verification,
+  golden-master, data validation, save-file compatibility, then E2E and visual tests.
+- **Golden-master changes are never silent**: updating a stored result needs an explicit
+  `npm run test:update-golden`, and the pull request must show the numeric diff (old vs. new per
+  member) so a reviewer can see why the numbers moved.
+- **Every bug fix adds a test** that failed before the fix.
+- **Coverage floor**: 90% lines for `model`, `geometry`, `loads`, `solver`, `checks`; 70% overall;
+  CI fails if coverage drops.
+- **Data changes are tested like code**: changing a lumber or plate value re-runs every golden
+  master that uses it and shows the effect.
 
 ---
 
-## 12. Phased delivery
+## 12. Documentation
+
+Like tests, documentation is updated in every phase, and Phase 10 completes and reviews it.
+
+| Document | Audience | Contents |
+|---|---|---|
+| **User guide** (in-app help + web pages) | Users | Getting started, choosing a template, describing a truss, node language reference, supports, connections, loads and presets, reading the results table and colors, touch and mouse controls, saving and sharing, limitations and the "not for construction" notice |
+| **Engineering reference** | Users who want to check the math | Element model, assumptions, load conversion, load combinations, every design check with its formula and code reference, plate checks, data sources and editions, verification results (generated from the test suite) |
+| **Data reference** | Maintainers | Lumber, plate and snow-region tables as published, with sources; how to update for a new code edition |
+| **Developer guide** | Contributors | Architecture, module boundaries, build/run/test commands, coding standards |
+| **Extension guides** | Contributors | Step-by-step for each registry: adding a truss template, lumber species, plate product, load type, connection type, design check, visualization mode, environmental load provider |
+| **API docs** | Contributors | Generated from TypeScript doc comments (TypeDoc) for the core modules |
+| **Saved-file format** | Integrators | JSON schema per version and the migration history |
+| **Changelog** | Everyone | Per release, including any change to computed results |
+
+Docs live in `docs/` as Markdown, built into a static site (VitePress) and deployed with the app.
+CI checks that docs build, links are valid and code samples compile; the verification tables in the
+engineering reference are generated from test results so they cannot drift from the code.
+
+---
+
+## 13. Phased delivery
+
+Every phase's definition of done includes: its tests in CI (section 11) and its user and developer
+docs updated (section 12).
 
 | Phase | Deliverable | Done when |
 |---|---|---|
-| **0. Scaffold** | Vite + TS + Phaser project, split-pane layout, registries skeleton, CI with tests | Blank canvas + empty tabs deploy; pan/zoom works with mouse and touch |
+| **0. Scaffold** | Vite + TS + Phaser project, split-pane layout, registries skeleton, CI pipeline, test and docs tooling | Blank canvas + empty tabs deploy; pan/zoom works with mouse and touch; CI runs |
 | **1. Model + geometry** | Data model, node DSL, geometry builder (pitch, span, overhang, heel, pitch break, scissor), Fink/King/Queen templates | Templates draw correctly (plain lines) at any span/pitch |
 | **2. Solver** | Frame/truss FEM, supports, releases, reactions, mechanism detection, verification suite | Tests pass against hand calcs |
 | **3. Loads + table** | TCDL/BCDL/snow (with regional presets)/Lr/person/solar/custom, combinations, envelope, results table, CSV | 30 psf snow on a 28' Fink shows correct forces |
@@ -564,13 +623,16 @@ Correctness matters more than visuals; the solver gets its own test suite (Vites
 | **6. Animation + physics props** | Load ramp, snow accumulation, walking person (real-time re-solve), solar install | Smooth 60 fps on a laptop |
 | **7. Connections + checks** | Built-in lumber data (verified), nail-plate vs bolted modelling, NDS checks, CSI, deflection limits, joint checks | Pass/fail shown per member and joint |
 | **8. Full catalog + editor polish** | Remaining templates, drag-to-edit nodes (mouse + touch), long-press menus, undo/redo, custom templates, save/share | All catalog templates verified |
-| **9. Environment (ongoing)** | Wind first, then items in section 9 | Each provider ships with tests + visuals |
+| **9. Full test suite** | Fill every layer in 11.1: golden masters for all templates × load cases, property-based tests, save-file compatibility library, full E2E + touch flows, visual baselines, performance baselines, coverage floors enforced | All layers green in CI; a deliberately introduced solver or rendering change is caught by the suite |
+| **10. Documentation** | Complete every document in section 12; review the engineering reference against the code and tests; publish the docs site | A new user can model a truss from the guide alone; a new contributor can add a template by following the extension guide |
+| **11. Environment (ongoing)** | Wind first, then items in section 9 | Each provider ships with tests, docs and visuals |
 
-Phases 4 and 5 can run in parallel with 3 once the solver output format is fixed.
+Phases 4 and 5 can run in parallel with 3 once the solver output format is fixed. Phases 9 and 10
+can run in parallel with each other.
 
 ---
 
-## 13. Decisions and open questions
+## 14. Decisions and open questions
 
 Decided:
 
@@ -587,6 +649,9 @@ Decided:
 - **Nail plates**: truss connector plates (MT20 as the first data set) with the four TPI 1 checks and
   plate area computed from geometry; hardware-store mending/tie plates are unrated and always
   flagged (section 4.5).
+
+- **Quality**: dedicated full test suite (Phase 9) and documentation (Phase 10) phases, plus tests
+  and docs in every phase's definition of done.
 
 To do before Phase 7 release: transcribe MT20 tension/shear values, the Hem-Fir lateral values and
 the TPI 1 heel-reduction formula from the source documents, and re-check the lumber table.
