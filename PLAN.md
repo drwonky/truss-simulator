@@ -181,6 +181,78 @@ The connection type changes both the **structural model** and the **checks**:
 
 Connections are stored per joint, with a truss-wide default, so mixed assemblies are possible.
 
+### 4.5 Nail plate capacity and limitations
+
+**Two different products are often both called "nail plates":**
+
+1. **Truss connector plates** (gang-nail plates, e.g. MiTek MT20, 20 gauge): pressed into both
+   faces of the joint by hydraulic press in a truss plant. They carry engineered, tested design
+   values from ICC-ES evaluation reports (MiTek: ESR-1988), under ANSI/TPI 1. **This is what the
+   simulator models as "nail-plated".**
+2. **Mending / tie plates** (hardware-store plates such as Simpson TP35, TP37, TP45, TP57: 20 gauge,
+   hand-nailed with 8d nails). Simpson's own data describes them as **not load rated**, so they have
+   no capacity the simulator can use.
+
+**How the simulator treats each:**
+
+- *Truss connector plate*: full joint check (below).
+- *Mending/tie plate*: offered only as a **"field repair (unrated)"** connection type. The joint is
+  modelled as pinned with **zero rated capacity**, and every member through it is flagged: "No
+  published capacity — truss repairs need an engineered repair detail from the truss designer."
+  It is never allowed to "pass".
+- *Bolted*: as in 4.4.
+
+**Truss plate checks (TPI 1 method, simplified).** A plate at a joint is checked four ways; the
+joint's utilization is the worst of them, and the plate is colored by it in the canvas:
+
+| Check | What fails | Value used | Depends on |
+|---|---|---|---|
+| Lateral resistance (tooth holding) | Teeth pull out of the wood | lb per in² of plate contact area per member, per plate | Species, and angle of load to grain and to plate (AA/EA/AE/EE) |
+| Tension | Steel tears across the plate | lb per inch of plate width, per pair | Plate orientation (0° or 90°) |
+| Shear | Steel shears along the joint line | lb per inch of shear line, per pair | Angle of shear line to plate (0°–150°) |
+| Combined shear + tension | Interaction at splices and heels | Interaction equation | — |
+
+**Lateral resistance, MT20, hydraulic-platen embedment (lb/in²/plate), from the current ESR-1988 as
+returned by search (verify against the report before release; an older revision lists different
+values, e.g. Southern Pine 266/220/183/177):**
+
+| Species | AA | EA | AE | EE |
+|---|---|---|---|---|
+| Southern Pine | 244 | 192 | 171 | 178 |
+| Douglas Fir-Larch | 248 | 203 | 170 | 171 |
+| Spruce-Pine-Fir | 206 | 162 | 125 | 122 |
+| Hem-Fir | *to transcribe* | | | |
+
+AA = plate and grain both parallel to load; EA = plate perpendicular, grain parallel;
+AE = plate parallel, grain perpendicular; EE = both perpendicular. Values in between are
+interpolated (Hankinson-style) by angle.
+
+**Tension and shear steel values (lb/in per pair):** could not be read cleanly from the report
+through search. **These must be transcribed from ESR-1988 Table 2 in Phase 7.** Until then the
+data file holds them as `null` and the joint check reports "steel check unavailable" rather than
+guessing.
+
+**Limitations the model enforces or warns about:**
+
+- Plates must be **in identical pairs on both faces** of the joint; a one-sided plate is rejected.
+- Design values assume **lumber at ≤ 19% moisture content**; a "wet service" toggle applies
+  TPI 1 wet-service reductions.
+- **Fire-retardant-treated lumber** needs the plate maker's reduction factors; the app flags FRT as
+  "not supported" until those are added.
+- **Heel joints** at low pitch get TPI 1's heel-joint reduction factor (lower pitch, larger
+  reduction); formula to be transcribed from TPI 1 with the steel values.
+- Only plate area that is **embedded in sound wood** counts: area outside the member, over the joint
+  gap, or within the edge/end distances is excluded. The plate is drawn on the joint, and the
+  counted area per member is computed from that geometry.
+- Plates are **sized automatically** from a standard size list (e.g. 2x4, 3x5, 4x6 … in inches) to
+  the smallest that passes, or the user picks a size and gets a pass/fail.
+- Load-duration factors from the lumber checks are applied the same way to plate lateral values.
+
+**Data and extensibility:** each plate product is one JSON record in `src/data/plates/` (product,
+gauge, steel grade, lateral table by species, tension/shear tables, the report it came from, its
+revision date). Other makers' plates (Alpine, Eagle Metal, etc.) are added as new records. The
+mending-plate entries carry `rated: false`.
+
 ---
 
 ## 5. Truss catalog (templates)
@@ -316,6 +388,7 @@ value, which the user can always overwrite:
 | South / Southwest lowlands | 10 |
 | Mid-Atlantic, Pacific Northwest lowlands | 20 |
 | Lower Midwest, Ohio Valley, Northeast coast | 25 |
+| **Standard 30 psf** (common residential design value; **default selection**) | 30 |
 | Upper Midwest, interior New England, Great Lakes | 35 |
 | Northern New England, northern Great Lakes snow belts | 50 |
 | Mountain / high elevation | 70 (site-specific — prompt to check locally) |
@@ -509,8 +582,11 @@ Decided:
   (section 7.1).
 - **Extensibility**: registry + schema-driven design throughout (section 9.1).
 
-Still open:
+- **Building code**: ASCE 7-22 loads, NDS 2024 allowable-stress design, ANSI/TPI 1 for plates.
+- **Snow default**: 30 psf preset, selected by default.
+- **Nail plates**: truss connector plates (MT20 as the first data set) with the four TPI 1 checks and
+  plate area computed from geometry; hardware-store mending/tie plates are unrated and always
+  flagged (section 4.5).
 
-1. **Building code baseline** — ASCE 7-22 / NDS 2024 ASD assumed.
-2. **Nail plate modelling depth** — planned as pinned/semi-rigid joints with a simplified capacity
-   check; detailed plate geometry (tooth area, orientation) can come later as a new connection type.
+To do before Phase 7 release: transcribe MT20 tension/shear values, the Hem-Fir lateral values and
+the TPI 1 heel-reduction formula from the source documents, and re-check the lumber table.
