@@ -10,7 +10,8 @@ import { builtInTemplates, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
-import { createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
+import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
+import { createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -78,6 +79,8 @@ interface AppState {
   loads: LoadInput[];
   heelFixity: HeelFixity;
   heelStiffness: number;
+  connection: ConnectionChoice;
+  bolt: BoltSpec;
 }
 
 /** Partial update of what the canvas shows; `selected` goes into the viz settings. */
@@ -103,17 +106,23 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     loads: defaultLoadInputs(),
     heelFixity: 'pinned',
     heelStiffness: DEFAULT_HEEL_ROTATIONAL_STIFFNESS,
+    connection: 'plate',
+    bolt: { ...DEFAULT_BOLT_SPEC },
   };
   const status = document.createElement('p');
   status.className = 'app-status';
   status.setAttribute('role', 'status');
 
   const table = createResultsTable(panels.Results);
+  // Bolted joint results (placed in the Material & Connections tab below the bolt options).
+  const jointPanel = document.createElement('div');
+  const jointTable = createJointTable(jointPanel);
   table.onSelect((id) => show({ selected: id }));
 
   const recompute = (): void => {
     const out = runPipeline(state);
-    show({ truss: out.truss ?? null, run: out.ok ? out.run : null });
+    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null });
+    jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
     table.update(out.ok ? out.run : null);
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
   };
@@ -161,7 +170,61 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     },
   });
 
-  // Material & Connections tab: heel joint fixity.
+  // Material & Connections tab: joint type (truss plates or bolted steel plates), bolts, heel fixity.
+  const connSchema: ParamSchema = {
+    type: 'object',
+    properties: {
+      connection: {
+        type: 'string',
+        title: 'Joints',
+        description:
+          'Truss connector plates (toothed steel plates pressed in at a truss plant), or dark steel side plates on both faces with through-bolts.',
+        enum: ['plate', 'bolted'],
+        enumLabels: ['Truss connector plates (MT20)', 'Bolted steel side plates'],
+        default: 'plate',
+      },
+      boltDiameter: {
+        type: 'string',
+        title: 'Bolt diameter',
+        description: 'ASTM A307 through-bolts in double shear (one steel plate on each face).',
+        enum: ['0.5', '0.625', '0.75', '0.875', '1'],
+        enumLabels: ['1/2 in', '5/8 in', '3/4 in', '7/8 in', '1 in'],
+        default: String(DEFAULT_BOLT_SPEC.diameter),
+      },
+      boltsPerPiece: {
+        type: 'integer',
+        title: 'Bolts per member',
+        description: 'Bolts in a row along each member where it meets a joint.',
+        unit: 'count',
+        default: DEFAULT_BOLT_SPEC.perPiece,
+        minimum: 1,
+        maximum: 6,
+        step: 1,
+      },
+      plateThickness: {
+        type: 'string',
+        title: 'Steel plate thickness',
+        description: 'Each side plate (A36 steel).',
+        enum: ['0.1875', '0.25', '0.3125', '0.375'],
+        enumLabels: ['3/16 in', '1/4 in', '5/16 in', '3/8 in'],
+        default: String(DEFAULT_BOLT_SPEC.plateThickness),
+      },
+    },
+  };
+  const connPanel = document.createElement('div');
+  panels['Material & Connections'].append(connPanel);
+  createSchemaForm(connPanel, connSchema, {}, (values) => {
+    state.connection = values.connection as ConnectionChoice;
+    state.bolt = {
+      diameter: Number(values.boltDiameter),
+      perPiece: values.boltsPerPiece as number,
+      plateThickness: Number(values.plateThickness),
+    };
+    recompute();
+  });
+  panels['Material & Connections'].append(jointPanel);
+
+  // Heel joint fixity.
   const heelSchema: ParamSchema = {
     type: 'object',
     properties: {
