@@ -8,6 +8,7 @@ import type { DrawCommand, Pt, SketchStyle, VizFrame, VizJoint, VizMember } from
 import { boardOutline, padBoard } from './board';
 import { hatchPolygon, shadeBoard } from './cel';
 import { lighten, mix } from './color';
+import { LabelPlacer, type LabelCandidate } from './labels';
 import { createRng } from './rng';
 import {
   sketchyArrow,
@@ -53,6 +54,8 @@ export interface RenderTuning {
   supportHeight: number;
   defaultBoardColor: string;
   defaultDepth: number;
+  /** Gap between arrow heads / load bands and the lumber or support they act on. */
+  arrowClearance: number;
 }
 
 export const DEFAULT_TUNING: RenderTuning = {
@@ -76,6 +79,7 @@ export const DEFAULT_TUNING: RenderTuning = {
   supportHeight: 10,
   defaultBoardColor: '#c9b48a',
   defaultDepth: 3.5,
+  arrowClearance: 2,
 };
 
 const ROLE_ORDER: Record<string, number> = { web: 0, bottomChord: 1, topChord: 2 };
@@ -143,11 +147,23 @@ function along(points: Pt[], t: number): { p: Pt; dir: Pt } {
   return { p: points[0] ?? { x: 0, y: 0 }, dir: { x: 1, y: 0 } };
 }
 
+interface PendingLabel {
+  text: string;
+  color: string;
+  candidates: LabelCandidate[];
+  /** Lower goes first (gets the best spot). */
+  priority: number;
+}
+
 interface Ctx {
   style: SketchStyle;
   t: RenderTuning;
   out: DrawCommand[];
   root: ReturnType<typeof createRng>;
+  placer: LabelPlacer;
+  labels: PendingLabel[];
+  /** Per support node: bottom of the drawn support (world y), its centre x and half width. */
+  supportBase: Map<string, { x: number; bottom: number; mid: number; half: number }>;
 }
 
 function pushStrokes(ctx: Ctx, cmds: StrokeCommand[]): void {
@@ -224,6 +240,9 @@ function drawBoard(ctx: Ctx, m: VizMember, centerline: Pt[], index: number, coun
   const rng = ctx.root.fork('board', m.member);
   const colors = m.segmentColors.map((c) => c.color);
   if (colors.length === 0) colors.push(t.defaultBoardColor);
+  for (let i = 0; i + 1 < board.left.length && i + 1 < board.right.length; i++) {
+    ctx.placer.addObstacle([board.left[i]!, board.left[i + 1]!, board.right[i + 1]!, board.right[i]!]);
+  }
   const shaded = shadeBoard(board, colors, style, rng.fork('cel'), { layer });
   for (const c of shaded.commands) ctx.out.push(c);
   // bold ink outline: two long edges plus the end grain
@@ -265,26 +284,21 @@ function readableAngle(angle: number): number {
 function drawMemberLabel(ctx: Ctx, m: VizMember, centerline: Pt[]): void {
   if (!m.label) return;
   const { t } = ctx;
-  const { p, dir } = along(centerline, 0.5);
-  const angle = readableAngle(Math.atan2(dir.y, dir.x));
-  // offset toward screen-up (or right for vertical members) so the text sits beside the board
-  let nx = -dir.y;
-  let ny = dir.x;
-  if (ny > 0 || (Math.abs(ny) < 1e-6 && nx < 0)) {
-    nx = -nx;
-    ny = -ny;
+  const candidates: LabelCandidate[] = [];
+  // Beside the board, near the middle first; preferred side is screen-up (right for verticals).
+  for (const u of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+    const { p, dir } = along(centerline, u);
+    const rotation = readableAngle(Math.atan2(dir.y, dir.x));
+    let nx = -dir.y;
+    let ny = dir.x;
+    if (ny > 0 || (Math.abs(ny) < 1e-6 && nx < 0)) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const off = m.depth / 2 + t.labelSize * 0.72;
+    for (const side of [1, -1]) candidates.push({ at: { x: p.x + nx * off * side, y: p.y + ny * off * side }, rotation });
   }
-  const off = m.depth / 2 + t.labelSize * 0.62;
-  ctx.out.push({
-    kind: 'text',
-    at: { x: p.x + nx * off, y: p.y + ny * off },
-    text: m.label,
-    size: t.labelSize,
-    color: m.overstressed ? t.overstressColor : ctx.style.ink,
-    align: 'center',
-    rotation: angle,
-    layer: LAYER.labels,
-  });
+  ctx.labels.push({ text: m.label, color: m.overstressed ? t.overstressColor : ctx.style.ink, candidates, priority: 1 });
 }
 
 function connectedMembers(frame: VizFrame, at: Pt): VizMember[] {
@@ -461,52 +475,160 @@ function drawSupport(ctx: Ctx, frame: VizFrame, s: VizFrame['supports'][number],
     groundY += r * 2 + 0.8;
   }
   groundHatch(ctx, rng, apex.x, groundY, w * 0.95, layer + 0.003);
+  const bottom = groundY + 3.6;
+  ctx.supportBase.set(s.node, { x: apex.x, bottom, mid: apex.y + h / 2, half: w * 0.95 });
+  ctx.placer.addObstacle([
+    { x: apex.x - w * 0.95, y: apex.y },
+    { x: apex.x + w * 0.95, y: apex.y },
+    { x: apex.x + w * 0.95, y: bottom },
+    { x: apex.x - w * 0.95, y: bottom },
+  ]);
 }
 
 function drawArrow(ctx: Ctx, from: Pt, to: Pt, color: string, layer: number, rng: ReturnType<typeof createRng>, label?: string, kind: 'load' | 'reaction' = 'load'): void {
   const { style, t } = ctx;
   pushStrokes(ctx, sketchyArrow(from, to, style, rng, { width: t.arrowWidth, color, alpha: 0.95, layer, headAngle: 0.42 }));
+  ctx.placer.addPolyline([from, to], 1.6);
   if (label) {
     const dx = from.x - to.x;
     const dy = from.y - to.y;
     const len = Math.hypot(dx, dy) || 1;
-    const off = t.labelSize * 0.85;
-    ctx.out.push({
-      kind: 'text',
-      at: { x: from.x + (dx / len) * off, y: from.y + (dy / len) * off + (kind === 'reaction' ? t.labelSize * 0.25 : 0) },
-      text: label,
-      size: t.labelSize,
-      color,
-      align: 'center',
-      rotation: 0,
-      layer: LAYER.labels,
-    });
+    const ux = dx / len;
+    const uy = dy / len;
+    const size = t.labelSize;
+    const w = (label.length * 0.5 * size) / 2;
+    // Beyond the tail, then beside the tail on either side.
+    const candidates: LabelCandidate[] = [
+      { at: { x: from.x + ux * size * 0.9, y: from.y + uy * size * 0.9 }, rotation: 0 },
+      { at: { x: from.x + w + size * 0.6, y: from.y }, rotation: 0 },
+      { at: { x: from.x - w - size * 0.6, y: from.y }, rotation: 0 },
+    ];
+    ctx.labels.push({ text: label, color, candidates, priority: kind === 'reaction' ? 0 : 3 });
   }
 }
 
-function drawLoadBand(ctx: Ctx, band: VizFrame['loadBands'][number], index: number): void {
+/** Split a polyline into the pieces that lie outside the given x intervals. */
+function clipOutsideX(points: Pt[], holes: [number, number][]): Pt[][] {
+  if (!holes.length) return [points];
+  const inHole = (x: number): boolean => holes.some(([a, b]) => x > a && x < b);
+  const pieces: Pt[][] = [];
+  let cur: Pt[] = [];
+  const cut = (p: Pt, q: Pt, x: number): Pt => {
+    const u = (x - p.x) / (q.x - p.x || 1);
+    return { x, y: p.y + (q.y - p.y) * u };
+  };
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    if (!inHole(p.x)) cur.push(p);
+    const q = points[i + 1];
+    if (!q) break;
+    // Hole edges crossed by this segment, in order along it.
+    const xs = holes.flat().filter((x) => (x - p.x) * (x - q.x) < 0).sort((a, b) => (q.x > p.x ? a - b : b - a));
+    for (const x of xs) {
+      const c = cut(p, q, x);
+      if (cur.length) {
+        cur.push(c);
+        pieces.push(cur);
+        cur = [];
+      } else cur = [c];
+    }
+  }
+  if (cur.length) pieces.push(cur);
+  return pieces.filter((pc) => pc.length >= 2 && Math.abs(pc[pc.length - 1]!.x - pc[0]!.x) > 3);
+}
+
+/** Vertical clearance above / below a board of `depth` whose centreline runs along `dir`. */
+function verticalClearance(depth: number, dir: Pt, gap: number): number {
+  return depth / 2 / Math.max(0.25, Math.abs(dir.x)) + gap;
+}
+
+function drawLoadBand(ctx: Ctx, band: VizFrame['loadBands'][number], index: number, labelIt: boolean): void {
   const { style, t } = ctx;
   if (band.along.length < 2) return;
   const rng = ctx.root.fork('band', index);
   const layer = LAYER.loads + index * 0.01;
-  const top = band.along.map((p) => toWorld({ x: p.x, y: p.y + band.height }));
+  const depth = band.depth ?? t.defaultDepth;
+  // Bottom chord loads (ceiling) hang below the chord so their arrows never cross the webs; others
+  // sit above the member. Either way the arrows stop short of the lumber.
+  const hang = band.role === 'bottomChord' && band.height > 0;
   const base = band.along.map(toWorld);
-  ctx.out.push({ kind: 'fill', polygon: [...top, ...base.slice().reverse()], color: '#7fa2d0', alpha: 0.16, layer });
-  pushStrokes(ctx, sketchyPolyline(top, style, rng.fork('top'), { width: 0.55, color: t.loadColor, alpha: 0.9, layer: layer + 0.001 }));
-  let total = 0;
-  for (let i = 0; i + 1 < base.length; i++) total += Math.hypot(base[i + 1]!.x - base[i]!.x, base[i + 1]!.y - base[i]!.y);
-  const n = Math.max(2, Math.round(total / t.loadSpacing) + 1);
-  for (let k = 0; k < n; k++) {
-    const u = n === 1 ? 0.5 : k / (n - 1);
-    const p = along(base, u).p;
-    const tail = along(top, u).p;
-    const r = rng.fork('a', k);
-    drawArrow(ctx, tail, { x: p.x, y: p.y - 0.4 }, t.loadColor, layer + 0.002, r);
+  const shifted = base.map((p, i) => {
+    const a = base[Math.max(0, i - 1)]!;
+    const b = base[Math.min(base.length - 1, i + 1)]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const c = verticalClearance(depth, { x: (b.x - a.x) / len, y: (b.y - a.y) / len }, t.arrowClearance);
+    return { x: p.x, y: hang ? p.y + c : p.y - Math.sign(band.height || 1) * c };
+  });
+  // Keep hanging bands clear of the supports at the bearings.
+  const holes: [number, number][] = hang
+    ? [...ctx.supportBase.values()].map((sb) => [sb.x - sb.half - t.arrowClearance, sb.x + sb.half + t.arrowClearance])
+    : [];
+  const h = Math.abs(band.height);
+  const pieces = clipOutsideX(shifted, holes);
+  let longest: { line: Pt[]; far: Pt[]; len: number } | null = null;
+  pieces.forEach((line, pi) => {
+    // `line` is where the heads stop; `far` is where the tails start.
+    const far = line.map((p) => ({ x: p.x, y: hang ? p.y + h : band.height > 0 ? p.y - h : p.y + h }));
+    ctx.out.push({ kind: 'fill', polygon: [...far, ...line.slice().reverse()], color: '#7fa2d0', alpha: 0.16, layer });
+    for (let i = 0; i + 1 < line.length; i++) ctx.placer.addObstacle([line[i]!, line[i + 1]!, far[i + 1]!, far[i]!]);
+    const prng = rng.fork('piece', pi);
+    const tailLine = hang ? line : far;
+    const headLine = hang ? far : line;
+    pushStrokes(ctx, sketchyPolyline(far, style, prng.fork('top'), { width: 0.55, color: t.loadColor, alpha: 0.9, layer: layer + 0.001 }));
+    let total = 0;
+    for (let i = 0; i + 1 < line.length; i++) total += Math.hypot(line[i + 1]!.x - line[i]!.x, line[i + 1]!.y - line[i]!.y);
+    const n = Math.max(2, Math.round(total / t.loadSpacing) + 1);
+    for (let k = 0; k < n; k++) {
+      const u = k / (n - 1);
+      drawArrowShaft(ctx, along(tailLine, u).p, along(headLine, u).p, t.loadColor, layer + 0.002, prng.fork('a', k));
+    }
+    if (!longest || total > longest.len) longest = { line, far, len: total };
+  });
+  const best = longest as { line: Pt[]; far: Pt[]; len: number } | null;
+  if (band.label && labelIt && best) {
+    const size = t.labelSize;
+    const out = hang ? 1 : -1; // away from the member
+    // Follow the band's slope, just outside its far edge.
+    const candidates: LabelCandidate[] = [0.5, 0.3, 0.7, 0.15, 0.85].map((u) => {
+      const { p, dir } = along(best.far, u);
+      const rotation = readableAngle(Math.atan2(dir.y, dir.x));
+      let nx = -Math.sin(rotation);
+      let ny = Math.cos(rotation);
+      if (Math.sign(ny) !== out) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const off = size * 0.9;
+      return { at: { x: p.x + nx * off, y: p.y + ny * off }, rotation };
+    });
+    ctx.labels.push({ text: band.label, color: t.loadColor, candidates, priority: 2 });
   }
-  if (band.label) {
-    const mid = along(top, 0.5).p;
-    ctx.out.push({ kind: 'text', at: { x: mid.x, y: mid.y - t.labelSize * 0.9 }, text: band.label, size: t.labelSize, color: t.loadColor, align: 'center', rotation: 0, layer: LAYER.labels });
-  }
+}
+
+/** An arrow without a label that does not register itself as a label obstacle (the band does). */
+function drawArrowShaft(ctx: Ctx, from: Pt, to: Pt, color: string, layer: number, rng: ReturnType<typeof createRng>): void {
+  pushStrokes(ctx, sketchyArrow(from, to, ctx.style, rng, { width: ctx.t.arrowWidth, color, alpha: 0.95, layer, headAngle: 0.42 }));
+}
+
+function drawLabels(ctx: Ctx): void {
+  const { style, t } = ctx;
+  const order = ctx.labels.map((l, i) => ({ l, i })).sort((a, b) => a.l.priority - b.l.priority || a.i - b.i);
+  order.forEach(({ l }, k) => {
+    const placed = ctx.placer.place(l.text, t.labelSize, l.candidates);
+    if (!placed) return;
+    // Paper backing so the text reads cleanly over the grid.
+    ctx.out.push({ kind: 'fill', polygon: placed.box, color: style.paper, alpha: 0.85, layer: LAYER.labels - 1 + k * 0.0001 });
+    ctx.out.push({
+      kind: 'text',
+      at: placed.candidate.at,
+      text: l.text,
+      size: t.labelSize,
+      color: l.color,
+      align: 'center',
+      rotation: placed.candidate.rotation,
+      layer: LAYER.labels,
+    });
+  });
 }
 
 function drawMessage(ctx: Ctx, frame: VizFrame, text: string): void {
@@ -527,7 +649,7 @@ function drawMessage(ctx: Ctx, frame: VizFrame, text: string): void {
  */
 export function renderFrame(frame: VizFrame, style: SketchStyle, tuning: Partial<RenderTuning> = {}): DrawCommand[] {
   const t = { ...DEFAULT_TUNING, ...tuning };
-  const ctx: Ctx = { style, t, out: [], root: createRng(style.seed) };
+  const ctx: Ctx = { style, t, out: [], root: createRng(style.seed), placer: new LabelPlacer(), labels: [], supportBase: new Map() };
 
   drawGrid(ctx, frame);
 
@@ -543,17 +665,33 @@ export function renderFrame(frame: VizFrame, style: SketchStyle, tuning: Partial
     drawMemberLabel(ctx, m, cl);
   });
 
-  frame.joints.forEach((j, i) => drawJoint(ctx, frame, j, i));
+  frame.joints.forEach((j, i) => {
+    drawJoint(ctx, frame, j, i);
+    const c = toWorld(j.at);
+    ctx.placer.addObstacle([{ x: c.x - 4, y: c.y - 4 }, { x: c.x + 4, y: c.y - 4 }, { x: c.x + 4, y: c.y + 4 }, { x: c.x - 4, y: c.y + 4 }]);
+  });
   frame.supports.forEach((s, i) => drawSupport(ctx, frame, s, i));
 
-  frame.loadBands.forEach((b, i) => drawLoadBand(ctx, b, i));
+  // Label each distinct distributed load once (on its longest band), not on every member.
+  const bandLen = (b: VizFrame['loadBands'][number]): number =>
+    b.along.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - b.along[i - 1]!.x, p.y - b.along[i - 1]!.y) : 0), 0);
+  const labelled = new Map<string, number>();
+  frame.loadBands.forEach((b, i) => {
+    if (!b.label) return;
+    const key = `${b.label}|${b.role === 'bottomChord'}`;
+    const prev = labelled.get(key);
+    if (prev === undefined || bandLen(b) > bandLen(frame.loadBands[prev]!)) labelled.set(key, i);
+  });
+  const labelledSet = new Set(labelled.values());
+  frame.loadBands.forEach((b, i) => drawLoadBand(ctx, b, i, labelledSet.has(i)));
   frame.arrows.forEach((a, i) => {
     const reaction = a.kind === 'reaction';
     const rng = ctx.root.fork('arrow', i);
+    const [from, to] = clearArrow(ctx, frame, a);
     drawArrow(
       ctx,
-      toWorld(a.from),
-      toWorld(a.to),
+      from,
+      to,
       reaction ? t.reactionColor : t.loadColor,
       (reaction ? LAYER.reactions : LAYER.loads + 0.5) + i * 0.001,
       rng,
@@ -562,9 +700,43 @@ export function renderFrame(frame: VizFrame, style: SketchStyle, tuning: Partial
     );
   });
 
+  drawLabels(ctx);
   if (frame.message) drawMessage(ctx, frame, frame.message);
 
   return ctx.out.filter(isFinite_).sort((a, b) => a.layer - b.layer);
+}
+
+/**
+ * Move an arrow so its head stops short of what it acts on: reactions end below (or beside) the
+ * drawn support, point loads end just off the lumber. Returns world coordinates.
+ */
+function clearArrow(ctx: Ctx, frame: VizFrame, a: VizFrame['arrows'][number]): [Pt, Pt] {
+  const { t } = ctx;
+  const from = toWorld(a.from);
+  const to = toWorld(a.to);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  if (a.kind === 'reaction') {
+    const s = frame.supports.find((q) => Math.hypot(q.at.x - a.to.x, q.at.y - a.to.y) < 1e-6);
+    const base = s && ctx.supportBase.get(s.node);
+    if (base) {
+      const head =
+        Math.abs(uy) >= Math.abs(ux)
+          ? { x: to.x, y: uy < 0 ? base.bottom + t.arrowClearance : to.y - t.arrowClearance }
+          : { x: base.x - Math.sign(ux) * (base.half + t.arrowClearance), y: base.mid };
+      return [{ x: head.x - ux * len, y: head.y - uy * len }, head];
+    }
+  }
+  const near = connectedMembers(frame, a.to);
+  const depth = Math.max(t.defaultDepth, ...near.map((m) => m.depth));
+  const back = depth * 0.65 + t.arrowClearance;
+  return [
+    { x: from.x - ux * back, y: from.y - uy * back },
+    { x: to.x - ux * back, y: to.y - uy * back },
+  ];
 }
 
 function isFinite_(c: DrawCommand): boolean {

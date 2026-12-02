@@ -464,9 +464,12 @@ describe('overlays', () => {
     const f = buildVizFrame(fink.run, fink.truss, settings({ view: 'D+Lr', showReactions: false }));
     // tcdl 10 psf @ 24" = 20 plf along a 2:1... slope 6/12 -> 20/cos + live 20 psf*2 ft = 40 plf
     const cos = Math.cos(Math.atan(6 / 12));
-    const expected = Math.round((20 / cos + 40) * 100) / 100;
+    // Labels are rounded to whole plf.
+    const expected = Math.round(20 / cos + 40);
     const labels = f.loadBands.map((b) => Number(b.label!.replace(/[^\d.]/g, '')));
-    expect(labels.some((v) => Math.abs(v - expected) < 0.01)).toBe(true);
+    expect(labels).toContain(expected);
+    // Bands carry the loaded member's role and depth, so the renderer can keep arrows off the lumber.
+    expect(f.loadBands.every((b) => b.member && b.role && (b.depth ?? 0) > 0)).toBe(true);
     // adjacent equal-load elements are merged: far fewer bands than elements
     expect(f.loadBands.length).toBeLessThan(fink.truss.members.length * 2);
   });

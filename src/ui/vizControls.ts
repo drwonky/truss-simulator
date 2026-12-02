@@ -76,7 +76,8 @@ export function createVizControls(container: HTMLElement, opts: VizControlsOptio
   toggle.setAttribute('aria-controls', panelId);
   panel.hidden = !startOpen;
   root.classList.toggle('collapsed', !startOpen);
-  root.append(toggle, panel);
+  root.append(toggle);
+  root.append(panel);
   container.append(root);
 
   const emit = (patch: Partial<VizSettings>): void => {
@@ -118,7 +119,10 @@ export function createVizControls(container: HTMLElement, opts: VizControlsOptio
 
   // Deflection
   const g2 = group();
-  const defBtn = toggleBtn(g2, 'Deflected shape', 'showDeflected');
+  // Deflected shape is kept outside the collapsible panel, so it is always one tap away.
+  const defBtn = toggleBtn(root, 'Deflected shape', 'showDeflected');
+  defBtn.classList.add('ui-viz-quick');
+  toggle.after(defBtn);
   const ghostBtn = toggleBtn(g2, 'Ghost', 'showUndeformedGhost');
   const autoBtn = el('button', { type: 'button', class: 'ui-button ui-viz-tog', 'aria-pressed': 'false' }, 'Auto');
   autoBtn.addEventListener('click', () => {
@@ -275,7 +279,9 @@ export function createLegend(container: HTMLElement): Legend {
       root.replaceChildren();
       const defl =
         info && Number.isFinite(info.exaggeration) && Number.isFinite(info.maxDeflection)
-          ? `Deflection ${formatExaggeration(info.exaggeration)}, max ${info.maxDeflection.toFixed(2)} in`
+          ? info.exaggeration > 0
+            ? `Deflection ${formatExaggeration(info.exaggeration)}, max ${info.maxDeflection.toFixed(2)} in`
+            : `Max deflection ${info.maxDeflection.toFixed(2)} in`
           : null;
       root.hidden = !legend && !defl && !info?.message;
       if (legend) {

@@ -87,7 +87,7 @@ const DEFAULT_VIZ_SETTINGS: VizSettings = {
   mode: 'tensionCompression',
   view: 'envelope',
   exaggeration: 'auto',
-  showDeflected: true,
+  showDeflected: false,
   showUndeformedGhost: true,
   showLoads: true,
   showReactions: true,
@@ -283,8 +283,9 @@ function start(): void {
   game.registry.events.on('changedata-frameInfo', (_p: unknown, info: FrameInfo) => {
     const { frame } = info;
     const d = { exaggeration: frame.exaggeration, maxDeflection: frame.maxDeflection };
+    const shownD = view.settings.showDeflected ? d : { ...d, exaggeration: 0 };
     controls.update(view.run, d);
-    legend.update(frame.legend, { ...d, ...(frame.message ? { message: frame.message } : {}) });
+    legend.update(frame.legend, { ...shownD, ...(frame.message ? { message: frame.message } : {}) });
   });
   const show = (patch: ViewPatch): void => {
     const { selected, ...rest } = patch;

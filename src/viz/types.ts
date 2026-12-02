@@ -100,6 +100,11 @@ export interface VizLoadBand {
   /** Arrow length, model units (inches), proportional to intensity; negative = load acts upward. */
   height: number;
   label?: string;
+  /** The loaded member, its role and lumber depth: the renderer keeps the arrows clear of the board
+   *  (above top chords; hanging below bottom chords so they do not run through the webs). */
+  member?: MemberId;
+  role?: MemberRole;
+  depth?: number;
 }
 
 export interface LegendSpec {

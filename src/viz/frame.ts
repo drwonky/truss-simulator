@@ -461,6 +461,7 @@ export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null,
     for (const p of points) arrow(p.at, p.fx, p.fy, 'load');
     for (const r of reactions) arrow(pos(r.node, false), r.rx, r.ry, 'reaction');
 
+    const memberInfo = new Map(members.map((m) => [m.member, { role: m.role, depth: m.depth }]));
     const segs = mergeSegments(distributedSegments(run, combined));
     const maxW = Math.max(0, ...segs.map((q) => Math.abs(q.w)));
     for (const q of segs) {
@@ -469,7 +470,9 @@ export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null,
       loadBands.push({
         along: sliceTrack(tr, q.s0, q.s1),
         height: (q.w / maxW) * LOAD_BAND_SPAN_FRACTION * span * lf,
-        label: formatLinearLoad(q.w * 12 * lf),
+        label: formatLinearLoad(Math.round(q.w * 12 * lf)),
+        member: q.member,
+        ...(memberInfo.get(q.member) ?? {}),
       });
     }
   }

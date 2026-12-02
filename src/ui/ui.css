@@ -56,7 +56,8 @@
 .ui-viz-range { width: 130px; min-height: 44px; }
 .ui-viz-value { min-width: 64px; font-variant-numeric: tabular-nums; }
 .ui-viz .ui-button[aria-pressed='true'] { background: var(--accent, #b5541c); border-color: var(--accent, #b5541c); color: #fff; }
-.ui-viz-toggle { background: rgba(255, 253, 246, .88); }
+.ui-viz-toggle, .ui-viz-quick { background: rgba(255, 253, 246, .88); }
+.ui-viz-quick { margin-left: 6px; }
 .ui-legend { position: absolute; left: 8px; bottom: 8px; z-index: 5; max-width: 240px; padding: 8px 10px; background: rgba(255, 253, 246, .88); border: 1px solid var(--line, #cfc6ad); border-radius: 6px; font-family: var(--font, system-ui, sans-serif); font-size: 12px; color: var(--ink, #2b2a26); }
 .ui-legend[hidden] { display: none; }
 .ui-legend-title { font-weight: 600; margin-bottom: 4px; }

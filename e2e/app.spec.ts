@@ -198,3 +198,18 @@ test('view toolbar changes the color mode, legend and drawing; load ramp replays
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 5000 });
   expect(errors).toEqual([]);
 });
+
+test('deflected shape is a visible toggle, off by default', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  const toggle = page.getByRole('button', { name: 'Deflected shape' });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ui-legend')).toContainText('Deflection');
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  expect(errors).toEqual([]);
+});
