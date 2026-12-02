@@ -214,6 +214,7 @@ function setupSplitBar(onResize: () => void): void {
 }
 
 function start(): void {
+  document.getElementById('boot-note')?.remove();
   const host = el('game');
   const game = new Phaser.Game({
     type: Phaser.AUTO,

@@ -11,11 +11,18 @@ See [PLAN.md](./PLAN.md) for the architecture and phased delivery plan.
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Start the Vite dev server |
-| `npm run build` | Typecheck and build for production |
+| `npm run build` | Typecheck and build `dist/index.html`, a single self-contained file you can open directly from disk |
 | `npm run preview` | Serve the production build |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 | `npm test` | Run tests once (Vitest) |
 | `npm run test:watch` | Tests in watch mode |
 | `npm run test:coverage` | Tests with v8 coverage |
+| `npm run test:e2e` | Build, then run end-to-end tests in headless Google Chrome (desktop and touch), from `file://` and over HTTP |
 | `npm run docs:dev` / `docs:build` | VitePress docs (`docs/`) |
+
+## Running the app
+
+Do not open the repository's root `index.html` directly: it is the development source page and loads
+TypeScript through Vite. Either run `npm run dev` and open the address it prints, or run
+`npm run build` and open `dist/index.html` (works from disk, no server needed).

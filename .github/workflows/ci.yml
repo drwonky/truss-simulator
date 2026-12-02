@@ -16,3 +16,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:coverage
       - run: npm run build
+      # End-to-end tests in headless Google Chrome (preinstalled on ubuntu-latest).
+      - run: npm run test:e2e
+        env:
+          CI: 'true'
