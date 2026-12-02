@@ -1,19 +1,41 @@
 import Phaser from 'phaser';
 import type { AnalysisRun } from '@/analysis/types';
 import type { TrussModel } from '@/model/types';
+import { buildVizFrame } from '@/viz';
+import type { VizFrame, VizSettings } from '@/viz';
+import { DEFAULT_SKETCH_STYLE, LAYER, renderFrame } from '@/render/sketch';
+import type { DrawCommand } from '@/viz';
+import { addPaperBackground, drawCommands, TextPool, type PaperBackground } from '@/render/phaserAdapter';
+import { ensureFontsLoaded } from '@/render/fonts';
 
 /** What the app asks the scene to show; set as game.registry 'view'. */
 export interface SceneView {
   truss: TrussModel | null;
   run: AnalysisRun | null;
-  selected: string | null;
+  settings: VizSettings;
+}
+
+/** Screen-pixel margins the fit must keep clear (HTML overlays on the canvas); registry 'fitInsets'. */
+export interface FitInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/** What the scene reports back after each draw; set as game.registry 'frameInfo'. */
+export interface FrameInfo {
+  frame: VizFrame;
 }
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 20;
 const DOUBLE_TAP_MS = 300;
 
-/** Draws the current truss (members colored tension/compression from the envelope), with pan / zoom / fit. */
+/**
+ * Draws the truss in the pencil-sketch / cel-shaded style: AnalysisRun -> VizFrame (src/viz) ->
+ * DrawCommands (src/render/sketch) -> Phaser. Handles pan / zoom / fit for mouse and touch.
+ */
 export class MainScene extends Phaser.Scene {
   private pinchDist = 0;
   private lastTap = 0;
@@ -22,15 +44,18 @@ export class MainScene extends Phaser.Scene {
   private downMoved = false;
   private downX = 0;
   private downY = 0;
-  /** World units = inches; world y = -model y (Phaser y points down). */
+  /** Fit bounds in world coords (inches, y down). */
   private bounds = { x0: -168, x1: 168, y0: -84, y1: 0 };
-  private model: TrussModel | null = null;
-  private run: AnalysisRun | null = null;
-  private selected: string | null = null;
+  /** Truss node extent last fitted to; refit only when the geometry changes. */
+  private geomKey = '';
+  private view: SceneView | null = null;
   private gfx: Phaser.GameObjects.Graphics | null = null;
+  private texts: TextPool | null = null;
+  private paper: PaperBackground | null = null;
   private ready = false;
-  /** Whether the view has been fitted to a real truss yet. */
-  private fitted = false;
+  private insets: FitInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** The user has panned or zoomed since the last automatic fit. */
+  private userMoved = false;
 
   constructor() {
     super('MainScene');
@@ -38,16 +63,26 @@ export class MainScene extends Phaser.Scene {
 
   create(): void {
     this.input.addPointer(2); // mouse + >= 3 touch pointers
+    this.paper = addPaperBackground(this, { paper: DEFAULT_SKETCH_STYLE.paper });
     this.gfx = this.add.graphics();
+    this.texts = new TextPool(this);
     this.ready = true;
     // The app publishes what to show in the game registry; it may do so before this scene starts.
     const view = this.registry.get('view') as SceneView | undefined;
-    if (view) this.applyView(view);
-    this.registry.events.on('changedata-view', (_p: unknown, v: SceneView) => this.applyView(v));
-    this.draw();
-    this.fitToView();
+    if (view) this.show(view);
+    this.registry.events.on('changedata-view', (_p: unknown, v: SceneView) => this.show(v));
+    const insets = this.registry.get('fitInsets') as FitInsets | undefined;
+    if (insets) this.insets = insets;
+    // Overlays changed size (legend appeared, toolbar opened): re-fit unless the user moved the view.
+    this.registry.events.on('changedata-fitInsets', (_p: unknown, i: FitInsets) => {
+      this.insets = i;
+      if (!this.userMoved) this.fitToView();
+    });
+    // Labels use a handwritten web font: redraw once it is ready.
+    void ensureFontsLoaded().then(() => this.draw());
 
     this.scale.on('resize', () => this.fitToView());
+    this.cameras.main.on('followupdate', () => this.paper?.update());
 
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
       this.zoomAt(p.x, p.y, this.cameras.main.zoom * Math.exp(-dy * 0.001));
@@ -62,104 +97,64 @@ export class MainScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-F', () => this.fitToView());
   }
 
-  private applyView(v: SceneView): void {
-    this.selected = v.selected;
-    this.setTruss(v.truss, v.run);
+  update(): void {
+    this.paper?.update();
   }
 
-  /** Show a truss and (optionally) its analysis. Safe to call before the scene has started. */
-  setTruss(model: TrussModel | null, run: AnalysisRun | null): void {
-    this.model = model;
-    this.run = run;
-    // Re-fit whenever the geometry's extent changes (new template, span, pitch, overhang...), but
-    // not for load or selection changes, so the user's own pan/zoom is kept while editing loads.
-    let refit = false;
-    if (model && model.nodes.length) {
-      const xs = model.nodes.map((n) => n.x);
-      const ys = model.nodes.map((n) => -n.y);
-      const next = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-      const prev = this.bounds;
-      refit =
-        !this.fitted ||
-        Math.abs(next.x0 - prev.x0) > 1e-6 ||
-        Math.abs(next.x1 - prev.x1) > 1e-6 ||
-        Math.abs(next.y0 - prev.y0) > 1e-6 ||
-        Math.abs(next.y1 - prev.y1) > 1e-6;
-      this.bounds = next;
-    }
+  private show(v: SceneView): void {
+    this.view = v;
     if (!this.ready) return;
-    this.draw();
-    if (refit) {
-      this.fitToView();
-      this.fitted = true;
+    const drawn = this.draw();
+    const frame = drawn?.frame ?? null;
+    // Re-fit whenever the geometry's extent changes (new template, span, pitch, overhang...), but
+    // not for load, view or selection changes, so the user's own pan/zoom is kept.
+    const nodes = v.truss?.nodes ?? [];
+    if (frame && nodes.length) {
+      const xs = nodes.map((n) => n.x);
+      const ys = nodes.map((n) => n.y);
+      const key = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map((n) => n.toFixed(3)).join();
+      if (key !== this.geomKey) {
+        this.geomKey = key;
+        this.bounds = drawn?.extent ?? { x0: frame.bounds.x0, x1: frame.bounds.x1, y0: -frame.bounds.y1, y1: -frame.bounds.y0 };
+        this.fitToView();
+      }
     }
   }
 
-  setSelected(member: string | null): void {
-    this.selected = member;
-    if (this.ready) this.draw();
-  }
-
-  private draw(): void {
+  private draw(): { frame: VizFrame; extent: Extent | null } | null {
     const g = this.gfx;
-    if (!g) return;
+    const v = this.view;
+    if (!g || !this.texts || !v) return null;
+    const frame = buildVizFrame(v.run, v.truss, v.settings);
+    this.registry.set('frameInfo', { frame } satisfies FrameInfo);
+    const shown: VizFrame = v.settings.showUndeformedGhost
+      ? frame
+      : { ...frame, members: frame.members.map((m) => ({ ...m, undeformed: [] })) };
     g.clear();
-    const { x0, x1, y0, y1 } = this.bounds;
-    const pad = Math.max(x1 - x0, y1 - y0, 48);
-    // faint 1 ft grid
-    g.lineStyle(1, 0xcfc6ad, 0.35);
-    const gx0 = Math.floor((x0 - pad) / 12) * 12;
-    const gy0 = Math.floor((y0 - pad) / 12) * 12;
-    for (let x = gx0; x <= x1 + pad; x += 12) g.lineBetween(x, y0 - pad, x, y1 + pad);
-    for (let y = gy0; y <= y1 + pad; y += 12) g.lineBetween(x0 - pad, y, x1 + pad, y);
-    const m = this.model;
-    if (!m) return;
-    const nodes = new Map(m.nodes.map((n) => [n.id, n]));
-    const env = new Map((this.run?.envelope ?? []).map((r) => [r.member, r]));
-    const maxN = Math.max(1, ...[...env.values()].map((r) => Math.abs(r.axial)));
-    for (const mem of m.members) {
-      const a = nodes.get(mem.start);
-      const b = nodes.get(mem.end);
-      if (!a || !b) continue;
-      const r = env.get(mem.id);
-      // Interim coloring until Phase 4: blue = tension, red = compression, intensity = |N|.
-      let color = 0x2b2a26;
-      if (r && Math.abs(r.axial) > 1e-6) {
-        const t = Math.min(1, Math.abs(r.axial) / maxN);
-        const base = r.axial > 0 ? [0x2f, 0x6f, 0xb5] : [0xc4, 0x3c, 0x2f];
-        const mix = (c: number): number => Math.round(0x8a + (c - 0x8a) * (0.35 + 0.65 * t));
-        color = (mix(base[0]!) << 16) | (mix(base[1]!) << 8) | mix(base[2]!);
-      }
-      const w = mem.role === 'web' ? 2.5 : 4;
-      if (mem.id === this.selected) {
-        g.lineStyle(w + 6, 0xf2c14e, 0.9);
-        g.lineBetween(a.x, -a.y, b.x, -b.y);
-      }
-      g.lineStyle(w, color, 1);
-      g.lineBetween(a.x, -a.y, b.x, -b.y);
-    }
-    // supports: triangle (pin) or triangle + line (roller)
-    g.lineStyle(2, 0x2b2a26, 1);
-    for (const s of m.supports) {
-      const n = nodes.get(s.node);
-      if (!n) continue;
-      const x = n.x;
-      const y = -n.y;
-      g.strokeTriangle(x, y, x - 6, y + 10, x + 6, y + 10);
-      if (s.type === 'roller') g.lineBetween(x - 8, y + 13, x + 8, y + 13);
-    }
+    const commands = renderFrame(shown, DEFAULT_SKETCH_STYLE);
+    drawCommands(g, this.texts, commands);
+    return { frame, extent: drawnExtent(commands) };
   }
 
-  /** Fit truss bounds (with margin) into the viewport. */
+  /** Fit the drawing (with margin) into the viewport. */
   fitToView(): void {
     const cam = this.cameras.main;
     const { x0, x1, y0, y1 } = this.bounds;
     const w = Math.max(x1 - x0, 1);
-    const h = Math.max(y1 - y0 + 20, 1);
-    const margin = 0.85;
-    const zoom = Math.min((cam.width * margin) / w, (cam.height * margin) / h);
-    cam.setZoom(Phaser.Math.Clamp(zoom, MIN_ZOOM, MAX_ZOOM));
-    cam.centerOn((x0 + x1) / 2, (y0 + y1 + 10) / 2);
+    const h = Math.max(y1 - y0, 1);
+    // Fit into the part of the canvas not covered by overlays (keep at least half of it).
+    const ins = this.insets;
+    const availW = Math.max(cam.width - ins.left - ins.right, cam.width * 0.5);
+    const availH = Math.max(cam.height - ins.top - ins.bottom, cam.height * 0.5);
+    const margin = 0.92;
+    const zoom = Phaser.Math.Clamp(Math.min((availW * margin) / w, (availH * margin) / h), MIN_ZOOM, MAX_ZOOM);
+    cam.setZoom(zoom);
+    // Centre the drawing in the free area: shift by half the inset difference, in world units.
+    const dx = ((cam.width - availW) / 2 - Math.min(ins.right, (cam.width - availW) / 2)) / zoom;
+    const dy = ((cam.height - availH) / 2 - Math.min(ins.bottom, (cam.height - availH) / 2)) / zoom;
+    cam.centerOn((x0 + x1) / 2 - dx, (y0 + y1) / 2 - dy);
+    this.userMoved = false;
+    this.paper?.update();
   }
 
   private zoomAt(sx: number, sy: number, newZoom: number): void {
@@ -167,6 +162,7 @@ export class MainScene extends Phaser.Scene {
     const z = Phaser.Math.Clamp(newZoom, MIN_ZOOM, MAX_ZOOM);
     const before = cam.getWorldPoint(sx, sy);
     cam.setZoom(z);
+    this.userMoved = true;
     const after = cam.getWorldPoint(sx, sy);
     cam.scrollX += before.x - after.x;
     cam.scrollY += before.y - after.y;
@@ -187,6 +183,7 @@ export class MainScene extends Phaser.Scene {
     if (!p.isDown) return;
     if (Math.hypot(p.x - this.downX, p.y - this.downY) > 6) this.downMoved = true;
     const cam = this.cameras.main;
+    this.userMoved = true;
     cam.scrollX -= (p.x - p.prevPosition.x) / cam.zoom;
     cam.scrollY -= (p.y - p.prevPosition.y) / cam.zoom;
   }
@@ -204,4 +201,40 @@ export class MainScene extends Phaser.Scene {
       this.lastTapY = p.y;
     }
   }
+}
+
+interface Extent {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/**
+ * World extent (y down) of everything actually drawn, including labels and support hatching, but
+ * not the background grid. Text is approximated from its size and length.
+ */
+export function drawnExtent(commands: readonly DrawCommand[]): Extent | null {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  const add = (x: number, y: number, r = 0): void => {
+    x0 = Math.min(x0, x - r);
+    x1 = Math.max(x1, x + r);
+    y0 = Math.min(y0, y - r);
+    y1 = Math.max(y1, y + r);
+  };
+  for (const c of commands) {
+    if (c.layer <= LAYER.grid) continue;
+    if (c.kind === 'stroke') for (const p of c.points) add(p.x, p.y, c.width / 2);
+    else if (c.kind === 'fill') for (const p of c.polygon) add(p.x, p.y);
+    else {
+      // Half-diagonal of the text box covers any rotation; anchor shifts for left/right alignment.
+      const w = c.size * 0.55 * c.text.length;
+      const cx = c.align === 'left' ? c.at.x + w / 2 : c.align === 'right' ? c.at.x - w / 2 : c.at.x;
+      add(cx, c.at.y, Math.hypot(w / 2, c.size * 0.6));
+    }
+  }
+  return Number.isFinite(x0) ? { x0, x1, y0, y1 } : null;
 }

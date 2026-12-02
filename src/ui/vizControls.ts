@@ -13,6 +13,8 @@ export interface VizControlsOptions {
   now?: () => number;
   /** Load ramp duration, ms (default 1500). */
   rampMs?: number;
+  /** Start with the panel collapsed to just the "⋯ View" button (default false). */
+  collapsed?: boolean;
 }
 
 export interface VizInfo {
@@ -67,10 +69,13 @@ export function createVizControls(container: HTMLElement, opts: VizControlsOptio
   let rafId: number | null = null;
 
   const root = el('div', { class: 'ui-viz' });
-  const toggle = el('button', { type: 'button', class: 'ui-button ui-viz-toggle', 'aria-expanded': 'true' }, '⋯ View');
+  const startOpen = !opts.collapsed;
+  const toggle = el('button', { type: 'button', class: 'ui-button ui-viz-toggle', 'aria-expanded': String(startOpen) }, '⋯ View');
   const panelId = nextId('viz-panel');
   const panel = el('div', { class: 'ui-viz-panel', id: panelId, role: 'group', 'aria-label': 'View controls' });
   toggle.setAttribute('aria-controls', panelId);
+  panel.hidden = !startOpen;
+  root.classList.toggle('collapsed', !startOpen);
   root.append(toggle, panel);
   container.append(root);
 

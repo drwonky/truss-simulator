@@ -181,6 +181,16 @@ describe('collapse and accessibility', () => {
     expect(panel.hidden).toBe(false);
   });
 
+  it('can start collapsed', () => {
+    setup({ collapsed: true });
+    const t = btn('⋯ View');
+    const panel = host.querySelector('.ui-viz-panel') as HTMLElement;
+    expect(t.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+    t.click();
+    expect(panel.hidden).toBe(false);
+  });
+
   it('labels every control and uses aria-pressed on toggles', () => {
     setup();
     for (const c of host.querySelectorAll('select, input')) {

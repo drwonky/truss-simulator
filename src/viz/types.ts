@@ -21,7 +21,7 @@ export interface VizSettings {
   /** 'envelope' or a combination id. Deflection always uses a single combination (the envelope
    *  view shows the combination with the largest deflection). */
   view: string;
-  /** Deflection exaggeration factor; 'auto' = max deflection drawn as ~5% of span. */
+  /** Deflection exaggeration factor; 'auto' = max deflection drawn as ~2.5% of span. */
   exaggeration: number | 'auto';
   showDeflected: boolean;
   showUndeformedGhost: boolean;

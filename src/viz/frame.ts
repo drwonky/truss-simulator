@@ -21,7 +21,7 @@ import type {
 } from './types';
 
 /** Max deflection is drawn as this fraction of the span under 'auto' exaggeration. */
-export const AUTO_EXAGGERATION_TARGET = 0.05;
+export const AUTO_EXAGGERATION_TARGET = 0.025;
 export const MIN_EXAGGERATION = 1;
 export const MAX_EXAGGERATION = 500;
 /** Longest force arrow / tallest load band as a fraction of the span. */
@@ -48,7 +48,7 @@ export function trussSpan(truss: TrussModel): number {
   return Math.max(...all) - Math.min(...all);
 }
 
-/** Exaggeration at which `maxDeflection` appears as ~5% of `span`, clamped to [1, 500]. */
+/** Exaggeration at which `maxDeflection` appears as ~2.5% of `span`, clamped to [1, 500]. */
 export function autoExaggeration(maxDeflection: number, span: number): number {
   if (!(maxDeflection > 1e-9) || !(span > 0)) return MIN_EXAGGERATION;
   const k = (AUTO_EXAGGERATION_TARGET * span) / maxDeflection;

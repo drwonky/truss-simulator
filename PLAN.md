@@ -512,7 +512,7 @@ superposition of a precomputed unit-load influence response for speed), and the 
   color-blind-safe scale (cool → warm), with a separate mode for **tension vs. compression** (two
   hues, intensity = magnitude). Quantized into cel bands to fit the art style. Legend in the corner.
 - Along-member gradient for chords (bending stress varies along the panel).
-- **Deflected shape**: exaggeration slider (1× – 500×, auto default so max deflection ≈ 5% of span),
+- **Deflected shape**: exaggeration slider (1× – 500×, auto default so max deflection ≈ 2.5% of span),
   ghost of the undeformed truss drawn in light pencil underneath. Chords drawn as curves using the
   element shape functions, not straight lines between nodes.
 - Optional overlays: force arrows at loads, reaction arrows, axial force labels on members, moment

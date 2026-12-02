@@ -316,7 +316,7 @@ describe('deflected shape', () => {
     }
   });
 
-  it("auto exaggeration draws the max deflection as 5% of the span", () => {
+  it("auto exaggeration draws the max deflection as 2.5% of the span", () => {
     for (const { run, truss } of [fink, scissor]) {
       const f = buildVizFrame(run, truss, settings());
       const span = trussSpan(truss);
@@ -324,13 +324,13 @@ describe('deflected shape', () => {
       expect(f.maxDeflection).toBeCloseTo(worst, 12);
       expect(f.exaggeration).toBeGreaterThanOrEqual(1);
       expect(f.exaggeration).toBeLessThanOrEqual(500);
-      if (f.exaggeration > 1 && f.exaggeration < 500) expect(f.exaggeration * f.maxDeflection).toBeCloseTo(0.05 * span, 9);
+      if (f.exaggeration > 1 && f.exaggeration < 500) expect(f.exaggeration * f.maxDeflection).toBeCloseTo(0.025 * span, 9);
     }
     expect(trussSpan(fink.truss)).toBe(336);
   });
 
-  it('autoExaggeration: 5% of span, clamped to [1, 500], 1 for ~zero deflection', () => {
-    expect(autoExaggeration(1, 200)).toBeCloseTo(10, 12);
+  it('autoExaggeration: 2.5% of span, clamped to [1, 500], 1 for ~zero deflection', () => {
+    expect(autoExaggeration(1, 200)).toBeCloseTo(5, 12);
     expect(autoExaggeration(100, 200)).toBe(1);
     expect(autoExaggeration(0.001, 200)).toBe(500);
     expect(autoExaggeration(0, 200)).toBe(1);

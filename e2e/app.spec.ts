@@ -106,7 +106,9 @@ test('opening the development source page from disk explains how to run the app'
 
 /** Horizontal and vertical extent (in screen pixels) of the inked truss in the canvas screenshot. */
 async function trussExtent(page: Page): Promise<{ x0: number; x1: number; y0: number; y1: number; w: number; h: number }> {
-  const png = (await page.locator('#game canvas').screenshot()).toString('base64');
+  const png = (
+    await page.locator('#game canvas').screenshot({ style: '.ui-viz, .ui-legend { visibility: hidden !important; }' })
+  ).toString('base64');
   return page.evaluate(async (b64) => {
     const img = new Image();
     img.src = `data:image/png;base64,${b64}`;
@@ -139,25 +141,41 @@ async function trussExtent(page: Page): Promise<{ x0: number; x1: number; y0: nu
   }, png);
 }
 
-function expectCenteredAndFitted(e: { x0: number; x1: number; y0: number; y1: number; w: number; h: number }): void {
-  // Fully inside the canvas, roughly centred horizontally, and filling a good part of it.
-  expect(e.x0).toBeGreaterThan(0);
+/** Left edge of the free drawing area: right of the legend when the fit keeps its column clear. */
+async function freeLeft(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const area = document.querySelector('#canvas-area')!.getBoundingClientRect();
+    const leg = document.querySelector<HTMLElement>('.ui-legend');
+    if (!leg || leg.hidden || !leg.offsetWidth) return 0;
+    const r = leg.getBoundingClientRect();
+    return area.width >= 2.5 * r.width ? r.right - area.left : 0;
+  });
+}
+
+function expectCenteredAndFitted(
+  e: { x0: number; x1: number; y0: number; y1: number; w: number; h: number },
+  left: number,
+): void {
+  // Fully inside the canvas and clear of the legend, roughly centred in the free area, and
+  // filling a good part of it.
+  expect(e.x0).toBeGreaterThan(left);
   expect(e.x1).toBeLessThan(e.w - 1);
   expect(e.y0).toBeGreaterThan(0);
   expect(e.y1).toBeLessThan(e.h - 1);
-  expect(Math.abs((e.x0 + e.x1) / 2 - e.w / 2)).toBeLessThan(e.w * 0.06);
-  expect(Math.max((e.x1 - e.x0) / e.w, (e.y1 - e.y0) / e.h)).toBeGreaterThan(0.6);
+  const freeW = e.w - left;
+  expect(Math.abs((e.x0 + e.x1) / 2 - (left + freeW / 2))).toBeLessThan(freeW * 0.06);
+  expect(Math.max((e.x1 - e.x0) / freeW, (e.y1 - e.y0) / e.h)).toBeGreaterThan(0.6);
 }
 
 test('view re-fits and re-centres when the truss type or size changes', async ({ page }) => {
   await page.goto(targets['http (vite preview)']);
   await expect.poll(() => canvasHasTruss(page)).toBe(true);
-  expectCenteredAndFitted(await trussExtent(page));
+  expectCenteredAndFitted(await trussExtent(page), await freeLeft(page));
 
   // Smaller truss type (mono, 16 ft default) must not stay tiny or off-centre.
   await page.locator('.tab-panel:not([hidden]) select').first().selectOption('mono');
   await page.waitForTimeout(300);
-  expectCenteredAndFitted(await trussExtent(page));
+  expectCenteredAndFitted(await trussExtent(page), await freeLeft(page));
 
   // Change the span: back to Fink, then set a 40 ft span.
   await page.locator('.tab-panel:not([hidden]) select').first().selectOption('fink');
@@ -166,5 +184,5 @@ test('view re-fits and re-centres when the truss type or size changes', async ({
   await span.press('Enter');
   await span.blur();
   await page.waitForTimeout(300);
-  expectCenteredAndFitted(await trussExtent(page));
+  expectCenteredAndFitted(await trussExtent(page), await freeLeft(page));
 });

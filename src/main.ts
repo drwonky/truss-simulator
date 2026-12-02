@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { MainScene } from '@/render/MainScene';
-import type { SceneView } from '@/render/MainScene';
+import type { FitInsets, FrameInfo, SceneView } from '@/render/MainScene';
+import type { VizSettings } from '@/viz';
 import { runPipeline } from '@/app';
 import type { LoadInput } from '@/analysis/types';
 import { getSnowRegions } from '@/data';
@@ -9,7 +10,7 @@ import { builtInTemplates, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
-import { createLoadsPanel, createResultsTable, createSchemaForm } from '@/ui';
+import { createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -79,7 +80,23 @@ interface AppState {
   heelStiffness: number;
 }
 
-function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: Partial<SceneView>) => void): void {
+/** Partial update of what the canvas shows; `selected` goes into the viz settings. */
+type ViewPatch = Partial<Omit<SceneView, 'settings'>> & { selected?: string | null };
+
+const DEFAULT_VIZ_SETTINGS: VizSettings = {
+  mode: 'tensionCompression',
+  view: 'envelope',
+  exaggeration: 'auto',
+  showDeflected: true,
+  showUndeformedGhost: true,
+  showLoads: true,
+  showReactions: true,
+  showForceLabels: true,
+  loadFactor: 1,
+  selected: null,
+};
+
+function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch) => void): void {
   const state: AppState = {
     templateId: 'fink',
     params: {},
@@ -229,9 +246,51 @@ function start(): void {
   };
   const panels = setupTabs();
   setupSplitBar(refresh);
-  let view: SceneView = { truss: null, run: null, selected: null };
-  const show = (patch: Partial<SceneView>): void => {
-    view = { ...view, ...patch };
+  let view: SceneView = { truss: null, run: null, settings: { ...DEFAULT_VIZ_SETTINGS } };
+  const area = el('canvas-area');
+  const controls = createVizControls(area, {
+    collapsed: true,
+    settings: view.settings,
+    onChange: (settings) => {
+      view = { ...view, settings };
+      game.registry.set('view', view);
+    },
+  });
+  const legend = createLegend(area);
+  // Tell the scene which parts of the canvas the HTML overlays cover, so fitting avoids them.
+  const overlayInsets = (): void => {
+    const box = area.getBoundingClientRect();
+    const inset = (e: Element | null): DOMRect | null => {
+      if (!(e instanceof HTMLElement) || e.hidden || !e.offsetWidth) return null;
+      return e.getBoundingClientRect();
+    };
+    const bar = inset(area.querySelector('.ui-viz'));
+    const leg = inset(area.querySelector('.ui-legend'));
+    const next: FitInsets = { top: bar ? bar.bottom - box.top + 4 : 0, right: 0, bottom: 0, left: 0 };
+    // Wide canvas: keep the legend's column clear. Narrow: keep its rows clear instead.
+    if (leg && box.width >= 2.5 * leg.width) next.left = leg.right - box.left + 4;
+    else if (leg) next.bottom = box.bottom - leg.top + 4;
+    const prev = game.registry.get('fitInsets') as FitInsets | undefined;
+    if (!prev || (Object.keys(next) as (keyof FitInsets)[]).some((k) => Math.abs(prev[k] - next[k]) > 2)) {
+      game.registry.set('fitInsets', next);
+    }
+  };
+  new ResizeObserver(overlayInsets).observe(area);
+  for (const sel of ['.ui-viz', '.ui-legend']) {
+    const node = area.querySelector(sel);
+    if (node) new ResizeObserver(overlayInsets).observe(node);
+  }
+  game.registry.events.on('changedata-frameInfo', (_p: unknown, info: FrameInfo) => {
+    const { frame } = info;
+    const d = { exaggeration: frame.exaggeration, maxDeflection: frame.maxDeflection };
+    controls.update(view.run, d);
+    legend.update(frame.legend, { ...d, ...(frame.message ? { message: frame.message } : {}) });
+  });
+  const show = (patch: ViewPatch): void => {
+    const { selected, ...rest } = patch;
+    const settings = selected === undefined ? view.settings : { ...view.settings, selected };
+    view = { ...view, ...rest, settings };
+    controls.setSettings(settings);
     game.registry.set('view', view);
   };
   setupApp(panels, show);
