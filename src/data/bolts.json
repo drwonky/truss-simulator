@@ -1,0 +1,22 @@
+{
+  "source": "Bolt yield values per ANSI/AWC NDS-2024 Chapter 12 (Table 12.3.3 for dowel bending yield, Table 12.3.3B for steel side member bearing); allowable bolt shear per AISC 360 Table J3.2 / ASD (Omega = 2.00).",
+  "bolts": {
+    "grade": "ASTM A307",
+    "diameters": [0.5, 0.625, 0.75, 0.875, 1],
+    "Fyb": 45000,
+    "FybSource": "NDS 2024 Table 12.3.3 default dowel bending yield strength, 45,000 psi (applies to bolts of D = 1/4 in and larger unless tested values are available).",
+    "allowableShear": 13500,
+    "allowableShearSource": "AISC 360 Table J3.2: A307 nominal shear Fnv = 27 ksi (threads included); ASD allowable Fnv / Omega = 27 / 2.00 = 13.5 ksi on the gross (unthreaded) bolt area."
+  },
+  "sidePlates": {
+    "grade": "ASTM A36",
+    "Fes": 87000,
+    "FesSource": "NDS 2024 Table 12.3.3B: steel side member bearing strength Fes = 1.5 Fu = 1.5 x 58 ksi = 87,000 psi for A36.",
+    "Es": 29000000,
+    "EsSource": "Modulus of elasticity of steel, 29,000 ksi (NDS 11.3.6 group action with steel side members)."
+  },
+  "groupAction": {
+    "gammaCoefficient": 270000,
+    "gammaSource": "NDS 2024 11.3.6: load/slip modulus gamma = 270,000 D^1.5 lb/in for bolts with steel side members (180,000 D^1.5 with wood side members)."
+  }
+}

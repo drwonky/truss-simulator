@@ -58,6 +58,7 @@ export interface JointChecks {
   spec: BoltSpec;
   /** Per combination id. */
   byCombo: Record<string, JointCheck[]>;
-  /** Envelope: for each joint and piece, the combination with the highest ratio. */
+  /** Envelope: for each joint, its check under the combination giving that joint the highest ratio.
+   *  Joints with a single piece (e.g. overhang tail ends) are not reported. */
   envelope: (JointCheck & { combo: string })[];
 }

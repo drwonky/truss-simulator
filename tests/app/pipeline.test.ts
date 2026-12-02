@@ -52,3 +52,41 @@ describe('runPipeline heel fixity', () => {
     expect(s).toBeLessThan(r);
   });
 });
+
+describe('runPipeline connection type', () => {
+  it('returns no joint checks for the default (plate) connection and leaves plates in place', () => {
+    const out = runPipeline({ templateId: 'fink', params: {}, loads: snow30 });
+    if (!out.ok) throw new Error(out.error);
+    expect(out.joints).toBeUndefined();
+    expect(out.truss.joints.every((j) => j.connection === 'plate')).toBe(true);
+    const explicit = runPipeline({ templateId: 'fink', params: {}, loads: snow30, connection: 'plate' });
+    expect(explicit.ok && explicit.joints).toBeUndefined();
+  });
+
+  it('bolted: every joint becomes bolted, heel fixity is kept, and joint checks are returned', () => {
+    const out = runPipeline({
+      templateId: 'fink',
+      params: {},
+      loads: snow30,
+      connection: 'bolted',
+      heelFixity: 'semiRigid',
+      heelStiffness: 1e6,
+    });
+    if (!out.ok) throw new Error(out.error);
+    expect(out.truss.joints.every((j) => j.connection === 'bolted' && j.plate === undefined)).toBe(true);
+    const heels = out.truss.joints.filter((j) => j.isHeel);
+    expect(heels.length).toBe(2);
+    for (const h of heels) expect(h.heelFixity).toBe('semiRigid');
+    expect(out.joints).toBeDefined();
+    expect(out.joints!.spec).toEqual({ diameter: 0.625, perPiece: 3, plateThickness: 0.25 });
+    expect(out.joints!.envelope.length).toBeGreaterThan(0);
+  });
+
+  it('bolted: uses the given bolt spec', () => {
+    const bolt = { diameter: 0.75, perPiece: 2, plateThickness: 0.1875 };
+    const out = runPipeline({ templateId: 'fink', params: {}, loads: snow30, connection: 'bolted', bolt });
+    if (!out.ok) throw new Error(out.error);
+    expect(out.joints!.spec).toEqual(bolt);
+    for (const j of out.joints!.envelope) for (const p of j.pieces) expect(p.bolts).toBe(2);
+  });
+});

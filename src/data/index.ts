@@ -17,6 +17,7 @@ import sectionsJson from './sections.json';
 import mt20Json from './plates/mitek-mt20.json';
 import tpi1FactorsJson from './plates/tpi1-factors.json';
 import snowRegionsJson from './snow-regions.json';
+import boltsJson from './bolts.json';
 
 import lumberSchema from './schemas/lumber.schema.json';
 import adjustmentsSchema from './schemas/adjustments.schema.json';
@@ -24,6 +25,7 @@ import sectionsSchema from './schemas/sections.schema.json';
 import plateSchema from './schemas/plate.schema.json';
 import tpi1FactorsSchema from './schemas/tpi1-factors.schema.json';
 import snowRegionsSchema from './schemas/snow-regions.schema.json';
+import boltsSchema from './schemas/bolts.schema.json';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -187,6 +189,31 @@ export interface SnowRegionsFile {
   regions: SnowRegion[];
 }
 
+/** Bolted connection data (bolts.json): A307 bolts, A36 side plates, group action constants. */
+export interface BoltData {
+  source: string;
+  bolts: {
+    grade: string;
+    diameters: number[];
+    /** Dowel bending yield strength, psi. */
+    Fyb: number;
+    FybSource: string;
+    /** Allowable bolt shear on the gross area, psi. */
+    allowableShear: number;
+    allowableShearSource: string;
+  };
+  sidePlates: {
+    grade: string;
+    /** Steel side member bearing strength, psi. */
+    Fes: number;
+    FesSource: string;
+    /** Steel modulus, psi. */
+    Es: number;
+    EsSource: string;
+  };
+  groupAction: { gammaCoefficient: number; gammaSource: string };
+}
+
 export class DataValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -214,6 +241,7 @@ const validateSections = compileSchema('sections', sectionsSchema);
 const validatePlate = compileSchema('plate', plateSchema);
 const validateTpi1 = compileSchema('tpi1-factors', tpi1FactorsSchema);
 const validateSnow = compileSchema('snow-regions', snowRegionsSchema);
+const validateBolts = compileSchema('bolts', boltsSchema);
 
 function check<T>(file: string, validate: ValidateFunction, data: unknown): T {
   if (!validate(data)) {
@@ -379,6 +407,16 @@ export function heelReductionFactor(riseOver12: number, isHeel: boolean, isRaise
   if (riseOver12 >= f.steepSlopeRise) return 1.0;
   const hr = f.base - f.slopeCoef * (riseOver12 - f.offset);
   return Math.min(f.max, Math.max(f.min, hr));
+}
+
+// ---------------------------------------------------------------------------
+// Bolted connections
+// ---------------------------------------------------------------------------
+
+const BOLTS = check<BoltData>('bolts.json', validateBolts, boltsJson);
+
+export function getBoltData(): BoltData {
+  return BOLTS;
 }
 
 // ---------------------------------------------------------------------------

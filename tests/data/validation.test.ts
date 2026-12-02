@@ -12,6 +12,7 @@ const DATA_DIR = fileURLToPath(new URL('../../src/data', import.meta.url));
 
 /** Every JSON data file the loader is expected to validate. */
 const EXPECTED_DATA_FILES = [
+  'bolts.json',
   'lumber/adjustments.json',
   'lumber/dfl.json',
   'lumber/hem-fir.json',

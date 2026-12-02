@@ -1,5 +1,7 @@
 import { buildAnalysisContext, runAnalysis } from '@/analysis';
 import type { AnalysisRun, LoadInput } from '@/analysis/types';
+import { checkBoltedJoints, DEFAULT_BOLT_SPEC } from '@/design';
+import type { BoltSpec, ConnectionChoice, JointChecks } from '@/design';
 import { asce7AsdComboSet, buildLoadCases, combineLoads } from '@/loads';
 import type { HeelFixity, TrussModel } from '@/model/types';
 import { getTemplate } from '@/templates';
@@ -13,10 +15,14 @@ export interface PipelineInput {
   heelFixity?: HeelFixity;
   /** Rotational stiffness for semi-rigid heels, in-lb/rad. */
   heelStiffness?: number;
+  /** Connection type of every joint: truss connector plates (default) or bolted with steel side plates. */
+  connection?: ConnectionChoice;
+  /** Bolt specification when `connection` is 'bolted' (default: DEFAULT_BOLT_SPEC). */
+  bolt?: BoltSpec;
 }
 
 export type PipelineOutput =
-  | { ok: true; truss: TrussModel; run: AnalysisRun }
+  | { ok: true; truss: TrussModel; run: AnalysisRun; /** Bolted joint checks (only when connection is 'bolted'). */ joints?: JointChecks }
   | { ok: false; truss?: TrussModel; error: string };
 
 /** Template + parameters + load inputs -> built truss and a full analysis run. Pure. */
@@ -39,11 +45,23 @@ export function runPipeline(input: PipelineInput): PipelineOutput {
       ),
     };
   }
+  const bolted = input.connection === 'bolted';
+  if (bolted) {
+    truss = {
+      ...truss,
+      joints: truss.joints.map((j) => {
+        const { plate: _plate, ...rest } = j;
+        return { ...rest, connection: 'bolted' as const };
+      }),
+    };
+  }
   try {
     const ctx = buildAnalysisContext(truss);
     const cases = buildLoadCases(input.loads, ctx);
     const combos = asce7AsdComboSet.expand(cases);
-    return { ok: true, truss, run: runAnalysis(ctx, cases, combos, combineLoads) };
+    const run = runAnalysis(ctx, cases, combos, combineLoads);
+    if (bolted) return { ok: true, truss, run, joints: checkBoltedJoints(run, truss, input.bolt ?? DEFAULT_BOLT_SPEC) };
+    return { ok: true, truss, run };
   } catch (e) {
     return { ok: false, truss, error: (e as Error).message };
   }
