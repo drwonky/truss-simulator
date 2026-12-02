@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Roof Truss Simulator</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <section id="canvas-area" aria-label="Truss view">
+        <div id="game"></div>
+      </section>
+      <div id="split-bar" role="separator" aria-orientation="horizontal" aria-label="Resize panels" tabindex="0">
+        <span class="split-handle"></span>
+      </div>
+      <section id="input-panel" aria-label="Inputs and results">
+        <div id="tab-strip" role="tablist"></div>
+        <div id="tab-content"></div>
+        <p class="disclaimer">Educational tool only. Not a substitute for sealed truss designs.</p>
+      </section>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
