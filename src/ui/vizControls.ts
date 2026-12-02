@@ -147,6 +147,9 @@ export function createVizControls(container: HTMLElement, opts: VizControlsOptio
   const loadsBtn = toggleBtn(g3, 'Loads', 'showLoads');
   const reactBtn = toggleBtn(g3, 'Reactions', 'showReactions');
   const labelBtn = toggleBtn(g3, 'Force labels', 'showForceLabels');
+  const pointsBtn = el('button', { type: 'button', class: 'ui-button ui-viz-tog', 'aria-pressed': 'true' }, 'Point numbers');
+  pointsBtn.addEventListener('click', () => emit({ showPanelPoints: settings.showPanelPoints === false }));
+  g3.append(pointsBtn);
 
   // Load ramp
   const g4 = group();
@@ -222,6 +225,7 @@ export function createVizControls(container: HTMLElement, opts: VizControlsOptio
     setPressed(loadsBtn, settings.showLoads);
     setPressed(reactBtn, settings.showReactions);
     setPressed(labelBtn, settings.showForceLabels);
+    setPressed(pointsBtn, settings.showPanelPoints !== false);
     const auto = settings.exaggeration === 'auto';
     setPressed(autoBtn, auto);
     const eff = auto ? info?.exaggeration ?? 1 : (settings.exaggeration as number);

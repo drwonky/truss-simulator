@@ -174,6 +174,10 @@ interface PendingLabel {
   priority: number;
   /** Axial force sense: draw squeeze (→ ←) or pull (← →) arrows either side of the text. */
   force?: 'compression' | 'tension';
+  /** Draw a circle around the text (panel point numbers). */
+  circled?: boolean;
+  /** Text size; default the tuning label size. */
+  size?: number;
 }
 
 interface Ctx {
@@ -652,7 +656,8 @@ function drawBoltedJoint(ctx: Ctx, frame: VizFrame, j: VizJoint, near: VizMember
       text,
       color: j.failed ? t.overstressColor : mix(t.boltPlateColor, style.ink, 0.5),
       candidates: jointLabelCandidates(plate, centre, near, j.at, text, t.labelSize),
-      priority: 1.5,
+      // A failing joint's stress is essential; otherwise it yields to point numbers and forces.
+      priority: j.failed ? -0.9 : 1.5,
     });
   }
 }
@@ -867,18 +872,25 @@ function drawLabels(ctx: Ctx): void {
   const { style, t } = ctx;
   const order = ctx.labels.map((l, i) => ({ l, i })).sort((a, b) => a.l.priority - b.l.priority || a.i - b.i);
   order.forEach(({ l }, k) => {
-    const size = t.labelSize;
+    const size = l.size ?? t.labelSize;
     const arrowLen = size * 1.15;
     const gap = size * 0.25;
     const placed = ctx.placer.place(l.text, size, l.candidates, l.force ? arrowLen + gap : 0);
     if (!placed) return;
-    // Paper backing so the text reads cleanly over the grid.
-    ctx.out.push({ kind: 'fill', polygon: placed.box, color: style.paper, alpha: 0.85, layer: LAYER.labels - 1 + k * 0.0001 });
+    if (l.circled) {
+      const c = placed.candidate.at;
+      const r = Math.max(size * 0.72, (l.text.length * CHAR_WIDTH * size) / 2 + size * 0.3);
+      ctx.out.push({ kind: 'fill', polygon: circlePoly(c, r), color: style.paper, alpha: 0.95, layer: LAYER.labels - 1 + k * 0.0001 });
+      pushStrokes(ctx, sketchyCircle(c, r, { ...style, wobble: style.wobble * 0.3 }, ctx.root.fork('pp', k), { width: 0.4, alpha: 0.85, layer: LAYER.labels - 0.9, passes: 1 }));
+    } else {
+      // Paper backing so the text reads cleanly over the grid.
+      ctx.out.push({ kind: 'fill', polygon: placed.box, color: style.paper, alpha: 0.85, layer: LAYER.labels - 1 + k * 0.0001 });
+    }
     ctx.out.push({
       kind: 'text',
       at: placed.candidate.at,
       text: l.text,
-      size: t.labelSize,
+      size,
       color: l.color,
       align: 'center',
       rotation: placed.candidate.rotation,
@@ -968,6 +980,19 @@ export function renderFrame(frame: VizFrame, style: SketchStyle, tuning: Partial
     ctx.placer.addObstacle([{ x: c.x - 4, y: c.y - 4 }, { x: c.x + 4, y: c.y - 4 }, { x: c.x + 4, y: c.y + 4 }, { x: c.x - 4, y: c.y + 4 }]);
   });
   frame.supports.forEach((s, i) => drawSupport(ctx, frame, s, i));
+  // Panel point numbers: small circled numbers just off each joint, wherever there is room.
+  for (const pp of frame.panelPoints ?? []) {
+    const c = toWorld(pp.at);
+    const size = t.labelSize * 0.8;
+    const candidates: LabelCandidate[] = [];
+    for (const rad of [size * 1.6, size * 2.4, size * 3.3, size * 4.4, size * 5.6]) {
+      for (const a of [-90, -45, -135, 0, 180, 45, 135, 90, -67.5, -112.5, -22.5, -157.5, 22.5, 157.5, 67.5, 112.5]) {
+        const r = (a * Math.PI) / 180;
+        candidates.push({ at: { x: c.x + Math.cos(r) * rad, y: c.y + Math.sin(r) * rad }, rotation: 0 });
+      }
+    }
+    ctx.labels.push({ text: String(pp.number), color: style.ink, candidates, priority: 0.5, circled: true, size });
+  }
 
   // Label each distinct distributed load once (on its longest band), not on every member.
   const bandLen = (b: VizFrame['loadBands'][number]): number =>

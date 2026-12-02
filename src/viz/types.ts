@@ -28,6 +28,8 @@ export interface VizSettings {
   showLoads: boolean;
   showReactions: boolean;
   showForceLabels: boolean;
+  /** Panel point numbers at the joints (1 at the left end, clockwise). Default on when absent. */
+  showPanelPoints?: boolean;
   /** Load ramp 0..1 (animation): scales deflection and colors. */
   loadFactor: number;
   selected: MemberId | null;
@@ -129,6 +131,8 @@ export interface LegendSpec {
 export interface VizFrame {
   members: VizMember[];
   joints: VizJoint[];
+  /** Panel point numbers to draw, at deflected node positions. */
+  panelPoints?: { node: NodeId; at: Pt; number: number }[];
   supports: VizSupport[];
   arrows: VizArrow[];
   loadBands: VizLoadBand[];

@@ -75,6 +75,14 @@ describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'att
     for (const l of bandLabels) expect(texts(cmds).filter((t) => t.text === l).length).toBeLessThanOrEqual(1);
   });
 
+  it('numbers (nearly) every panel point', () => {
+    const { frame, cmds } = render(templateId);
+    const pts = frame.panelPoints ?? [];
+    expect(pts.length).toBeGreaterThan(3);
+    const shown = pts.filter((p) => texts(cmds).some((t) => t.text === String(p.number)));
+    expect(shown.length / pts.length).toBeGreaterThanOrEqual(0.9);
+  });
+
   it('reaction labels are always shown', () => {
     const { frame, cmds } = render(templateId);
     for (const a of frame.arrows.filter((x) => x.kind === 'reaction')) {

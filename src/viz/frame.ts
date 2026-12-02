@@ -638,6 +638,13 @@ export function buildVizFrame(
   const frame: VizFrame = {
     members,
     joints: vizJoints,
+    ...(settings.showPanelPoints !== false
+      ? {
+          panelPoints: model.nodes
+            .filter((n) => n.point !== undefined)
+            .map((n) => ({ node: n.id, at: nodeAt(n.id, true), number: n.point! })),
+        }
+      : {}),
     supports,
     arrows,
     loadBands,
