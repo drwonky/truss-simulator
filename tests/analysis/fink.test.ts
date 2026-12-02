@@ -28,41 +28,51 @@ function snowCase(ctx: ReturnType<typeof buildAnalysisContext>): LoadCase {
 /*
  * Hand method of joints on the pin-jointed equivalent with tributary panel-point loads.
  *
- *   Geometry (in): heel (0, 3.5), tcL (56, 31.5), peak (168, 87.5), bcL (112, 3.5); slope 6/12 so
- *   sin t = 0.4472, cos t = 0.8944, tan t = 0.5. Panel points sit 1/3 along each chord, so the
- *   horizontal tributary widths of the top chord are 56 (heel panel) and 112 (tcL..peak).
+ *   Geometry (in): heel (0, 3.5), tcL (84, 45.5), peak (168, 87.5), bcL (112, 3.5).
+ *   Slope 6/12: tan t = 0.5, sin t = 1/sqrt5 = 0.4472, cos t = 2/sqrt5 = 0.8944.
+ *   Top chord panel points are at mid-slope (x = 84 and 252), bottom chord panel points at the third
+ *   points (x = 112 and 224). Web directions: W1 tcL->bcL = (28, -42) ~ (2, -3)/sqrt13 (length 50.5);
+ *   W2 bcL->peak = (56, 84) ~ (2, 3)/sqrt13 (length 101.0). W1 and W2 are parallel to each other's mirror
+ *   (same slope, 3 : 2), so they carry equal and opposite force.
  *
- *   Panel loads (w = 5 lb/in): heel 56/2*w = 140; tcL (56+112)/2*w = 420; peak 112*w = 560.
- *   Total 2*(140+420)+560 = 1680 = w*336. Reaction R = 840 each side.
+ *   Panel loads (w = 5 lb/in on the horizontal projection). Tributary widths of the top chord are 84 in
+ *   (heel..tcL) and 84 in (tcL..peak):
+ *     heel: 84/2 * w = 210;  tcL: (84 + 84)/2 * w = 420;  peak: 84 * w = 420.
+ *   Total 2*(210 + 420) + 420 = 1680 = w * 336. Reaction R = 840 at each heel.
  *
- *   Heel joint: net upward 840 - 140 = 700 lb carried by the top chord:
- *     TC1 (heel-tcL) = -700 / sin t = -1565 lb (compression),
- *     BC1 (heel-bcL) = +700 / tan t = +1400 lb (tension).
- *   Joint tcL, perpendicular to the chord: W1 * (-2 sin t cos t) - 420 cos t = 0
- *     -> W1 (tcL-bcL) = -420 / (2 sin t) = -469.6 lb (compression).
- *   Section through TC2, W2, BC2, moments about the peak for the left part:
- *     840*168 - 140*168 - 420*(168-56) = BC2 * (87.5 - 3.5) -> BC2 = +840 lb (tension).
- *   Joint bcL, horizontal: -BC1 + BC2 + (-W1) * (56/62.6) + W2 * (56/101.0) = 0 -> W2 = +252.4 lb.
- *   Section, horizontal forces on the left part: BC2 + W2 * (56/101.0) - TC2 * cos t = 0
- *     -> TC2 (tcL-peak) = -1095.6 lb (compression).
+ *   Heel joint: the 210 lb heel load goes straight into the support, so the chords see 840 - 210 = 630 lb up:
+ *     TC1 (heel-tcL) = -630 / sin t = -630 sqrt5 = -1408.6 lb (compression),
+ *     BC1 (heel-bcL) = +630 / tan t = +1260 lb (tension).
+ *   Joint tcL, forces perpendicular to the chord (TC1 and TC2 are collinear and drop out). With the chord
+ *   normal n = (-1, 2)/sqrt5, the load gives -420 * 2/sqrt5 and W1 (direction (2,-3)/sqrt13) gives
+ *   W1 * (-8/sqrt65):
+ *     W1 * (-8/sqrt65) - 840/sqrt5 = 0  ->  W1 = -105 sqrt13 = -378.6 lb (compression).
+ *   Section through TC2, W2, BC2, left part, moments about the peak (TC2 and W2 pass through it):
+ *     -840*168 + 210*168 + 420*(168 - 84) + 84 * BC2 = 0  ->  BC2 = 70560 / 84 = +840 lb (tension).
+ *   Joint bcL (no external load), vertical: 3/sqrt13 * (W1 + W2) = 0 -> W2 = +105 sqrt13 = +378.6 lb (tension).
+ *     Horizontal check: -1260 + 840 + 2/sqrt13 * (105 sqrt13 + 105 sqrt13) = -1260 + 840 + 420 = 0.
+ *   Section, horizontal forces on the left part: BC2 + W2 * 2/sqrt13 + TC2 * 2/sqrt5 = 0
+ *     -> TC2 (tcL-peak) = -1050 * sqrt5 / 2 = -525 sqrt5 = -1173.9 lb (compression).
+ *     Vertical check: 840 - 210 - 420 + 315 (W2) - 525 (TC2) = 0.
+ *   Joint peak, vertical: 2 * (525 - 315) - 420 = 0.
  */
-const s = Math.sqrt(1.25);
-const sinT = 0.5 / s;
-const cosT = 1 / s;
+const sqrt5 = Math.sqrt(5);
+const sqrt13 = Math.sqrt(13);
+const sinT = 1 / sqrt5;
+const cosT = 2 / sqrt5;
 const hand = (() => {
-  const R = (w * 336) / 2;
-  const heel = (56 / 2) * w;
-  const tc = ((56 + 112) / 2) * w;
-  const peak = 112 * w;
+  const R = (w * 336) / 2; // 840
+  const heel = (84 / 2) * w; // 210
+  const tc = ((84 + 84) / 2) * w; // 420
+  const peak = 84 * w; // 420
   const TC1 = -(R - heel) / sinT;
   const BC1 = (R - heel) / (sinT / cosT);
-  const W1 = -tc / (2 * sinT);
-  const BC2 = (R * 168 - heel * 168 - tc * (168 - 56)) / (87.5 - 3.5);
-  const w1h = 56 / Math.hypot(56, 28);
-  const w2 = Math.hypot(56, 84);
-  const W2 = (BC1 - BC2 + W1 * w1h) / (56 / w2); // from joint bcL: -BC1 + BC2 - W1*w1h... (W1 compressive)
-  const TC2 = (BC2 + W2 * (56 / w2)) / cosT;
-  return { R, heel, tc, peak, TC1, BC1, W1, BC2, W2, TC2: -TC2 };
+  // Perpendicular-to-chord equilibrium at tcL: W1 * (d1 . n) + tc * (down . n) = 0, down . n = -cos t
+  const W1 = (tc * cosT) / ((2 / sqrt13) * -sinT + (-3 / sqrt13) * cosT); // = -105 sqrt13
+  const BC2 = (R * 168 - heel * 168 - tc * (168 - 84)) / (87.5 - 3.5);
+  const W2 = -W1; // joint bcL, vertical equilibrium (no load at bcL; W1 and W2 both rise 3 per 2)
+  const TC2 = -(BC2 + W2 * (2 / sqrt13)) / cosT; // horizontal section, compression
+  return { R, heel, tc, peak, TC1, BC1, W1, BC2, W2, TC2 };
 })();
 
 describe('Fink 28 ft, 6/12, 30 psf snow @ 24" o.c. (Phase 3 acceptance)', () => {
@@ -72,8 +82,18 @@ describe('Fink 28 ft, 6/12, 30 psf snow @ 24" o.c. (Phase 3 acceptance)', () => 
   const sOnly = combo('S', ['S', 1]);
 
   it('hand panel loads add up', () => {
+    expect([hand.heel, hand.tc, hand.peak]).toEqual([210, 420, 420]);
     expect(2 * (hand.heel + hand.tc) + hand.peak).toBeCloseTo(1680, 9);
     expect(hand.R).toBeCloseTo(840, 9);
+  });
+
+  it('hand member forces match the closed forms written out above', () => {
+    expect(hand.TC1).toBeCloseTo(-630 * sqrt5, 9); // -1408.6
+    expect(hand.BC1).toBeCloseTo(1260, 9);
+    expect(hand.W1).toBeCloseTo(-105 * sqrt13, 9); // -378.6
+    expect(hand.BC2).toBeCloseTo(840, 9);
+    expect(hand.W2).toBeCloseTo(105 * sqrt13, 9); // +378.6
+    expect(hand.TC2).toBeCloseTo(-525 * sqrt5, 9); // -1173.9
   });
 
   it('pin-jointed equivalent with panel-point loads reproduces the hand numbers', () => {
@@ -145,8 +165,11 @@ describe('Fink 28 ft, 6/12, 30 psf snow @ 24" o.c. (Phase 3 acceptance)', () => 
   it('continuous-chord axial forces agree with the pin-jointed hand estimate (~10%)', () => {
     // The hand estimate is a member-average force. Continuous chords carry bending from the
     // load between panel points, which moves a little axial force around: the element-averaged
-    // axial force matches within 12%, and the governing (peak along the member, at the heel end
-    // of a top chord where the slope component of the load accumulates) within 20%.
+    // axial force matches within 11% (worst member W2, +10.7%; TCL.1 +5.0%, TCL.2 +5.7%, BC.1 +5.7%,
+    // BC.2 +4.2%, W1 +6.4%), and the governing (peak along the member, at the heel end of a top
+    // chord where the slope component of the load accumulates) within 15% (worst TCL.2, +13.7%).
+    // With the top chord panel points at mid-slope the agreement is better than the old third-point
+    // geometry, which needed 12% / 20%.
     const rows: [string, number][] = [
       ['TCL.1', hand.TC1],
       ['TCL.2', hand.TC2],
@@ -159,10 +182,10 @@ describe('Fink 28 ft, 6/12, 30 psf snow @ 24" o.c. (Phase 3 acceptance)', () => 
       const els = res.outcome.ok ? res.outcome.elements.filter((e) => e.member === id) : [];
       const mean = els.reduce((a, e) => a + e.axial, 0) / els.length;
       expect(Math.sign(mean)).toBe(Math.sign(h));
-      expect(Math.abs(mean / h - 1), `${id} mean`).toBeLessThan(0.12);
+      expect(Math.abs(mean / h - 1), `${id} mean`).toBeLessThan(0.11);
       const gov = mem(id).axial;
       expect(Math.abs(gov)).toBeGreaterThanOrEqual(Math.abs(mean) - 1e-9);
-      expect(Math.abs(gov / h - 1), `${id} governing`).toBeLessThan(0.2);
+      expect(Math.abs(gov / h - 1), `${id} governing`).toBeLessThan(0.15);
     }
     // Tension/compression split is right: chords and webs by sign.
     expect(mem('BC.1').axialMin).toBeGreaterThan(-1);
@@ -172,7 +195,11 @@ describe('Fink 28 ft, 6/12, 30 psf snow @ 24" o.c. (Phase 3 acceptance)', () => 
   it('top chords carry bending from the distributed load; webs and the bottom chord barely any', () => {
     expect(Math.abs(mem('TCL.2').moment)).toBeGreaterThan(2000);
     expect(Math.abs(mem('W1').moment)).toBeLessThan(1e-6);
-    expect(Math.abs(mem('BC.2').moment)).toBeLessThan(0.05 * Math.abs(mem('TCL.2').moment));
+    // Bottom chord middle panel: 173 lb-in against 3209 lb-in in the top chord (5.4%). The bound is 6%
+    // (it was 5%): the mid-slope panel points shorten and equalise the top chord panels, which roughly
+    // halves the top chord moment (5988 -> 3209) while the bottom chord moment, carried in through the
+    // heel joint, stays small in absolute terms.
+    expect(Math.abs(mem('BC.2').moment)).toBeLessThan(0.06 * Math.abs(mem('TCL.2').moment));
     expect(mem('TCL.2').fb).toBeCloseTo(Math.abs(mem('TCL.2').moment) / 3.0625, 6);
     expect(mem('TCL.2').fa).toBeCloseTo(mem('TCL.2').axial / 5.25, 6);
   });

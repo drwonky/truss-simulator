@@ -211,7 +211,7 @@ export function getLoadType(id: string): LoadTypeEntry | undefined {
 }
 
 /** The standard starting load set: TCDL 10, BCDL 10, snow (default region, 30 psf), roof live 20. */
-export function defaultLoadInputs(_ctx: AnalysisContext): LoadInput[] {
+export function defaultLoadInputs(_ctx?: AnalysisContext): LoadInput[] {
   const snow = getDefaultSnowRegion();
   return [
     { id: 'tcdl', type: 'tcdl', psf: 10 },

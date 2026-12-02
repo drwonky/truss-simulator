@@ -197,11 +197,13 @@ describe('hand-computed geometry', () => {
     expect(at('peak')).toMatchObject({ x: 168, y: 87.5 });
     expect(at('tailL')).toMatchObject({ x: -24, y: -8.5 });
     expect(at('tailR')).toMatchObject({ x: 360, y: -8.5 });
-    // panel points a third of the way along the chords
+    // Bottom chord panel points at the third points of the 336 in span: 336/3 = 112 and 2*336/3 = 224.
     expect(at('bcL')).toMatchObject({ x: 112, y: 3.5 });
     expect(at('bcR')).toMatchObject({ x: 224, y: 3.5 });
-    expect(at('tcL')).toMatchObject({ x: 56, y: 31.5 });
-    expect(at('tcR')).toMatchObject({ x: 280, y: 31.5 });
+    // Top chord panel points at mid-slope: half of the 168 in heel-to-peak run is 84 in (mirrored: 336 - 84 = 252),
+    // and rise = 84 * 6/12 = 42 above the heel, so y = 3.5 + 42 = 45.5. (Check: peak y = 3.5 + 168/2 = 87.5.)
+    expect(at('tcL')).toMatchObject({ x: 84, y: 45.5 });
+    expect(at('tcR')).toMatchObject({ x: 252, y: 45.5 });
     expect(m.members.map((x) => x.id)).toEqual([
       'TCL.1', 'TCL.2', 'TCL.3', 'TCR.1', 'TCR.2', 'TCR.3', 'BC.1', 'BC.2', 'BC.3', 'W1', 'W2', 'W3', 'W4',
     ]);

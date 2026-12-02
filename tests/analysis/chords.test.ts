@@ -35,15 +35,16 @@ describe('locateOnChord', () => {
   const ctx = buildAnalysisContext(build('fink', { overhang: 0 }), { chordSubdivisions: 4 });
 
   it('locates points on the left slope (6/12): at = dx * sqrt(1.25) from the element start', () => {
-    // TCL.1 runs heelL (0,3.5) -> tcL (56,31.5) in 4 elements of dx=14.
+    // Fink top chord panel points sit at mid-slope: tcL = heel + 50% of the 168 in run = (84, 3.5 + 84/2 = 45.5).
+    // TCL.1 runs heelL (0,3.5) -> tcL (84,45.5) in 4 elements of dx = 84/4 = 21.
     const loc = locateOnChord(ctx, 'top', 7);
     expect(loc.element.element).toBe('TCL.1:1');
     expect(loc.at).toBeCloseTo(7 * Math.sqrt(1.25), 9);
     expect(loc.x).toBeCloseTo(7, 9);
     expect(loc.y).toBeCloseTo(3.5 + 3.5, 9);
-    const loc2 = locateOnChord(ctx, 'top', 30); // 2nd element spans x in [14, 28]; 3rd [28, 42]
-    expect(loc2.element.element).toBe('TCL.1:3');
-    expect(loc2.at).toBeCloseTo(2 * Math.sqrt(1.25), 9);
+    const loc2 = locateOnChord(ctx, 'top', 30); // 1st element spans x in [0, 21]; 2nd [21, 42]
+    expect(loc2.element.element).toBe('TCL.1:2');
+    expect(loc2.at).toBeCloseTo((30 - 21) * Math.sqrt(1.25), 9);
   });
 
   it('measures from end i on the right slope, where members run peak -> eave', () => {

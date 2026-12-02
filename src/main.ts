@@ -1,5 +1,14 @@
 import Phaser from 'phaser';
 import { MainScene } from '@/render/MainScene';
+import type { SceneView } from '@/render/MainScene';
+import { runPipeline } from '@/app';
+import type { LoadInput } from '@/analysis/types';
+import { getSnowRegions } from '@/data';
+import { defaultLoadInputs } from '@/loads';
+import { builtInTemplates, getTemplate } from '@/templates';
+import type { TemplateParams } from '@/templates';
+import { createLoadsPanel, createResultsTable, createSchemaForm } from '@/ui';
+import '@/ui/ui.css';
 
 const TABS = [
   'Template',
@@ -18,19 +27,19 @@ function el(id: string): HTMLElement {
   return e;
 }
 
-function setupTabs(): void {
+type TabName = (typeof TABS)[number];
+
+/** Build one persistent panel per tab; returns the panel for each tab name. */
+function setupTabs(): Record<TabName, HTMLElement> {
   const strip = el('tab-strip');
   const content = el('tab-content');
   const buttons: HTMLButtonElement[] = [];
+  const panels = {} as Record<TabName, HTMLElement>;
   const select = (i: number): void => {
     buttons.forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
-    const name = TABS[i];
-    content.innerHTML = '';
-    const h = document.createElement('h2');
-    h.textContent = name ?? '';
-    const p = document.createElement('p');
-    p.textContent = `${name} controls will appear here.`;
-    content.append(h, p);
+    TABS.forEach((name, j) => {
+      panels[name].hidden = i !== j;
+    });
   };
   TABS.forEach((name, i) => {
     const b = document.createElement('button');
@@ -41,8 +50,91 @@ function setupTabs(): void {
     b.addEventListener('click', () => select(i));
     strip.append(b);
     buttons.push(b);
+    const panel = document.createElement('section');
+    panel.className = 'tab-panel';
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-label', name);
+    const h = document.createElement('h2');
+    h.textContent = name;
+    panel.append(h);
+    content.append(panel);
+    panels[name] = panel;
   });
+  for (const name of ['Geometry', 'Webs', 'Supports', 'Material & Connections', 'Checks'] as const) {
+    const p = document.createElement('p');
+    p.textContent = `${name} controls will appear here.`;
+    panels[name].append(p);
+  }
   select(0);
+  return panels;
+}
+
+interface AppState {
+  templateId: string;
+  params: Partial<TemplateParams>;
+  loads: LoadInput[];
+}
+
+function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: Partial<SceneView>) => void): void {
+  const state: AppState = { templateId: 'fink', params: {}, loads: defaultLoadInputs() };
+  const status = document.createElement('p');
+  status.className = 'app-status';
+  status.setAttribute('role', 'status');
+
+  const table = createResultsTable(panels.Results);
+  table.onSelect((id) => show({ selected: id }));
+
+  const recompute = (): void => {
+    const out = runPipeline(state);
+    show({ truss: out.truss ?? null, run: out.ok ? out.run : null });
+    table.update(out.ok ? out.run : null);
+    status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
+  };
+
+  // Template tab: picker + generated parameter form.
+  const tplPanel = panels.Template;
+  const label = document.createElement('label');
+  label.textContent = 'Truss type ';
+  const picker = document.createElement('select');
+  for (const t of builtInTemplates) picker.append(new Option(t.name, t.id, false, t.id === state.templateId));
+  label.append(picker);
+  const desc = document.createElement('p');
+  const formHost = document.createElement('div');
+  tplPanel.append(label, desc, formHost, status);
+  let form: { destroy(): void } | null = null;
+  const showTemplate = (): void => {
+    const t = getTemplate(state.templateId);
+    if (!t) return;
+    desc.textContent = t.description;
+    form?.destroy();
+    formHost.innerHTML = '';
+    form = createSchemaForm(formHost, t.paramSchema, state.params, (values) => {
+      state.params = values;
+      recompute();
+    });
+  };
+  picker.addEventListener('change', () => {
+    state.templateId = picker.value;
+    state.params = {};
+    showTemplate();
+    recompute();
+  });
+  showTemplate();
+
+  // Loads tab.
+  const regions = getSnowRegions()
+    .filter((r) => r.psf !== null)
+    .map((r) => ({ id: r.id, label: r.label, psf: r.psf as number }));
+  createLoadsPanel(panels.Loads, {
+    inputs: state.loads,
+    snowRegions: regions,
+    onChange: (inputs) => {
+      state.loads = inputs;
+      recompute();
+    },
+  });
+
+  recompute();
 }
 
 function setupSplitBar(onResize: () => void): void {
@@ -95,8 +187,14 @@ function start(): void {
   const refresh = (): void => {
     game.scale.resize(host.clientWidth, host.clientHeight);
   };
-  setupTabs();
+  const panels = setupTabs();
   setupSplitBar(refresh);
+  let view: SceneView = { truss: null, run: null, selected: null };
+  const show = (patch: Partial<SceneView>): void => {
+    view = { ...view, ...patch };
+    game.registry.set('view', view);
+  };
+  setupApp(panels, show);
   window.addEventListener('resize', refresh);
   new ResizeObserver(refresh).observe(host);
 }

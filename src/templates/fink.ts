@@ -4,13 +4,24 @@ import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topCho
 export const fink = defineTemplate({
   id: 'fink',
   name: 'Fink',
-  description: 'The common residential "W" truss: panel points a third of the way along each chord, with four webs.',
+  description:
+    'The common residential "W" truss: bottom chord panel points at the third points, top chord panel points at mid-slope, four webs.',
   properties: {
     ...commonParams(),
+    topPanelPoint: {
+      type: 'number',
+      title: 'Top chord panel point',
+      description: 'Position of the web panel point along each top chord, from the heel, as a percentage',
+      unit: 'percent',
+      default: 50,
+      minimum: 25,
+      maximum: 75,
+      step: 1,
+    },
     panelPoint: {
       type: 'number',
-      title: 'Panel point',
-      description: 'Position of the web panel points along each top chord and from each end of the bottom chord, as a percentage',
+      title: 'Bottom chord panel point',
+      description: 'Position of the web panel points from each end of the bottom chord, as a percentage of span',
       unit: 'percent',
       default: 100 / 3,
       minimum: 20,
@@ -21,6 +32,7 @@ export const fink = defineTemplate({
   define: (p) => {
     const o = { overhang: num(p, 'overhang') };
     const pp = num(p, 'panelPoint');
+    const tp = num(p, 'topPanelPoint');
     return {
       envelope: baseEnvelope({
         span: num(p, 'span'),
@@ -30,8 +42,8 @@ export const fink = defineTemplate({
       }),
       dsl: [
         ...baseNodes(o),
-        `tcL = onChord(topLeft, ${pct(pp)})`,
-        `tcR = onChord(topRight, ${pct(pp)})`,
+        `tcL = onChord(topLeft, ${pct(tp)})`,
+        `tcR = onChord(topRight, ${pct(tp)})`,
         `bcL = onChord(bottom, ${pct(pp)})`,
         `bcR = onChord(bottom, ${pct(100 - pp)})`,
         ...topChordLines(o, ['tcL'], ['tcR']),

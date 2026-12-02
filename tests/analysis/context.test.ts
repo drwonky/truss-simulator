@@ -59,11 +59,12 @@ describe('buildAnalysisContext', () => {
     }
     expect(prevNode).toBe('peak');
     expect(prevEnd).toBeCloseTo(tc.length, 9);
-    // 1/3 of the top chord run (168 in) is 56 in; TCL.2 runs from x=56 to 168 on a 6/12 slope.
-    expect(tc.length).toBeCloseTo(112 * Math.sqrt(1.25), 9);
+    // The top chord panel point is at mid-slope: half of the 168 in run is 84 in, so TCL.2 runs from
+    // x = 84 to 168 on a 6/12 slope: length = 84 * sqrt(1 + 0.5^2).
+    expect(tc.length).toBeCloseTo(84 * Math.sqrt(1.25), 9);
     // Interior node positions are evenly spaced.
     const mid = ctx.analysis.nodes.find((n) => n.id === 'TCL.2#1')!;
-    expect(mid.x).toBeCloseTo(56 + 112 / 3, 9);
+    expect(mid.x).toBeCloseTo(84 + 84 / 3, 9); // = 112
   });
 
   it('applies member releases only at the true member ends', () => {
