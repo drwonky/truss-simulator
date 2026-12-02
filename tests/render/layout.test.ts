@@ -82,3 +82,26 @@ it('labels the long Fink members and the roof load', () => {
   expect(long.filter((m) => m.label && shown.has(m.label)).length).toBeGreaterThanOrEqual(long.length - 2);
   expect([...shown].some((t) => t.endsWith('plf'))).toBe(true);
 });
+
+describe('ridge plate', () => {
+  it('comes to a point on the ridge line above the peak, symmetric for a symmetric roof', async () => {
+    const { shapedPlate } = await import('@/render/sketch/renderFrame');
+    const mk = (member: string, a: Pt, b: Pt) => ({
+      member, role: 'topChord' as const, depth: 3.5, centerline: [a, b], segmentColors: [], undeformed: [],
+      selected: false, intensity: 0,
+    });
+    const peak = { x: 0, y: 60 };
+    const near = [mk('L', { x: -120, y: 0 }, peak), mk('R', peak, { x: 120, y: 0 })];
+    const frame = { members: near } as unknown as Parameters<typeof shapedPlate>[0];
+    const poly = shapedPlate(frame, peak, near, 5, 1.1);
+    const top = poly.reduce((a, b) => (b.y < a.y ? b : a)); // world y is down
+    expect(top.x).toBeCloseTo(0, 6);
+    // On the line of the chords' outer edges: (half depth + pad) / cos(slope) above the node.
+    const cos = Math.cos(Math.atan(60 / 120));
+    expect(-top.y - 60).toBeCloseTo((1.75 + 1.1) / cos, 6);
+    // Only one vertex at the top: a point, not a flat or tilted edge.
+    expect(poly.filter((p) => Math.abs(p.y - top.y) < 0.5)).toHaveLength(1);
+    const xs = poly.map((p) => p.x);
+    expect(Math.min(...xs)).toBeCloseTo(-Math.max(...xs), 6);
+  });
+});

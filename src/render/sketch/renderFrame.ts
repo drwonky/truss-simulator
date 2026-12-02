@@ -325,6 +325,74 @@ function connectedMembers(frame: VizFrame, at: Pt): VizMember[] {
   return res;
 }
 
+/** True when two chords at this joint meet at an angle (not one continuous straight chord). */
+function chordAngleJoint(frame: VizFrame, at: Pt, near: VizMember[]): boolean {
+  const dirs = near.filter((m) => m.role !== 'web').map((m) => memberDirectionAt(m, at));
+  for (let i = 0; i < dirs.length; i++) {
+    for (let k = i + 1; k < dirs.length; k++) {
+      // Directions point away from the joint: a straight chord gives ~ -1, a bend anything above.
+      if (dirs[i]!.x * dirs[k]!.x + dirs[i]!.y * dirs[k]!.y > -0.985) return true;
+    }
+  }
+  void frame;
+  return false;
+}
+
+/** Convex hull (monotone chain), counter-clockwise. */
+function convexHull(points: Pt[]): Pt[] {
+  const p = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  if (p.length < 3) return p;
+  const cross = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Pt[] = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  const upper: Pt[] = [];
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/**
+ * Plate covering the ends of every member at a joint (world coords): the hull of a short pad over
+ * each member end, plus the points where the chords' edges meet, which make the sharp corners.
+ */
+export function shapedPlate(frame: VizFrame, atModel: Pt, near: VizMember[], length: number, pad: number): Pt[] {
+  const at = toWorld(atModel);
+  const pts: Pt[] = [];
+  const edges: { p: Pt; d: Pt }[] = [];
+  for (const m of near) {
+    const dm = memberDirectionAt(m, atModel);
+    const d = { x: dm.x, y: -dm.y };
+    const n = { x: -d.y, y: d.x };
+    const hw = m.depth / 2 + pad;
+    const len = m.role === 'web' ? length * 0.8 : length;
+    for (const side of [-1, 1]) {
+      const p0 = { x: at.x + n.x * hw * side, y: at.y + n.y * hw * side };
+      pts.push(p0, { x: p0.x + d.x * len, y: p0.y + d.y * len });
+      if (m.role !== 'web') edges.push({ p: p0, d });
+    }
+  }
+  // Where chord edges cross near the joint (e.g. the ridge line over a peak).
+  for (let i = 0; i < edges.length; i++) {
+    for (let k = i + 1; k < edges.length; k++) {
+      const a = edges[i]!;
+      const b = edges[k]!;
+      const den = a.d.x * b.d.y - a.d.y * b.d.x;
+      if (Math.abs(den) < 0.05) continue;
+      const u = ((b.p.x - a.p.x) * b.d.y - (b.p.y - a.p.y) * b.d.x) / den;
+      const x = { x: a.p.x + a.d.x * u, y: a.p.y + a.d.y * u };
+      if (Math.hypot(x.x - at.x, x.y - at.y) < length * 1.5) pts.push(x);
+    }
+  }
+  void frame;
+  return convexHull(pts);
+}
+
 function memberDirectionAt(m: VizMember, at: Pt): Pt {
   const c = m.centerline;
   const a = c[0]!;
@@ -359,6 +427,10 @@ function drawJoint(ctx: Ctx, frame: VizFrame, j: VizJoint, index: number): void 
   let poly: Pt[];
   if (j.plate && j.plate.length >= 3) {
     poly = j.plate.map(toWorld);
+  } else if (chordAngleJoint(frame, j.at, near)) {
+    // Chords meet at an angle (peak, heel, pitch break): the plate wraps the lumber ends and comes
+    // to a point along the outer edges, so a ridge plate follows the roof line.
+    poly = shapedPlate(frame, j.at, near, maxDepth * 1.05 + 1.2, 1.1);
   } else {
     // default gusset: aligned with the heaviest chord at the joint (or horizontal), a bit larger than the lumber
     const chords = near.filter((m) => m.role !== 'web');
