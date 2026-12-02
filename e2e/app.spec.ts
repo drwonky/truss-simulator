@@ -66,7 +66,8 @@ for (const [name, url] of Object.entries(targets)) {
       await expect(rows.first()).toBeVisible();
       const finkRows = await rows.count();
       expect(finkRows).toBeGreaterThan(5);
-      await expect(page.locator('.ui-results')).toContainText('BC.1');
+      // Rows carry the internal member id; the visible name follows the panel point numbers.
+      await expect(page.locator('.ui-results tr[data-member="BC.1"]')).toContainText(/^C\d+-\d+/);
 
       await page.getByRole('tab', { name: 'Template' }).click();
       await page.locator('.tab-panel:not([hidden]) select').first().selectOption('scissor');
@@ -91,7 +92,7 @@ test('heel fixity option changes the bottom chord moment', async ({ page }) => {
   await page.goto(targets['http (vite preview)']);
   const bc1 = async (): Promise<string> => {
     await page.getByRole('tab', { name: 'Results' }).click();
-    return page.locator('.ui-results tbody tr', { hasText: 'BC.1' }).first().innerText();
+    return page.locator('.ui-results tbody tr[data-member="BC.1"]').innerText();
   };
   const pinned = await bc1();
   await page.getByRole('tab', { name: 'Material & Connections' }).click();
@@ -227,6 +228,6 @@ test('Fink web count: 7 webs adds members to the results', async ({ page }) => {
   await webs.press('Enter');
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect.poll(() => rows.count()).toBeGreaterThan(before);
-  await expect(page.locator('.ui-results')).toContainText('W7');
+  await expect(page.locator('.ui-results tr[data-member="W7"]')).toContainText(/^W\d+-\d+/);
   expect(errors).toEqual([]);
 });
