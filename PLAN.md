@@ -165,7 +165,7 @@ definition to the nearest equivalent (keeps `onChord` as a percentage, otherwise
 - Bearing width is recorded for the bearing-crushing check (perpendicular-to-grain).
 - Uplift is reported (negative reaction) — matters once wind is added.
 
-### 4.4 Connections: nail plates vs. bolted
+### 4.4 Connections: truss connector plates vs. bolted
 
 The connection type changes both the **structural model** and the **checks**:
 
@@ -181,26 +181,12 @@ The connection type changes both the **structural model** and the **checks**:
 
 Connections are stored per joint, with a truss-wide default, so mixed assemblies are possible.
 
-### 4.5 Nail plate capacity and limitations
+### 4.5 Truss connector plate capacity and limitations
 
-**Two different products are often both called "nail plates":**
-
-1. **Truss connector plates** (gang-nail plates, e.g. MiTek MT20, 20 gauge): pressed into both
-   faces of the joint by hydraulic press in a truss plant. They carry engineered, tested design
-   values from ICC-ES evaluation reports (MiTek: ESR-1988), under ANSI/TPI 1. **This is what the
-   simulator models as "nail-plated".**
-2. **Mending / tie plates** (hardware-store plates such as Simpson TP35, TP37, TP45, TP57: 20 gauge,
-   hand-nailed with 8d nails). Simpson's own data describes them as **not load rated**, so they have
-   no capacity the simulator can use.
-
-**How the simulator treats each:**
-
-- *Truss connector plate*: full joint check (below).
-- *Mending/tie plate*: offered only as a **"field repair (unrated)"** connection type. The joint is
-  modelled as pinned with **zero rated capacity**, and every member through it is flagged: "No
-  published capacity — truss repairs need an engineered repair detail from the truss designer."
-  It is never allowed to "pass".
-- *Bolted*: as in 4.4.
+"Nail plate" in this simulator means a **truss connector plate** (gang-nail plate, e.g. MiTek MT20,
+20 gauge): pressed into both faces of the joint by hydraulic press in a truss plant, with tested
+design values from ICC-ES evaluation reports (MiTek: ESR-1988) under ANSI/TPI 1. Hand-nailed
+hardware-store mending/tie plates are a different, unrated product and are out of scope.
 
 **Truss plate checks (TPI 1 method, simplified).** A plate at a joint is checked four ways; the
 joint's utilization is the worst of them, and the plate is colored by it in the canvas:
@@ -250,8 +236,7 @@ guessing.
 
 **Data and extensibility:** each plate product is one JSON record in `src/data/plates/` (product,
 gauge, steel grade, lateral table by species, tension/shear tables, the report it came from, its
-revision date). Other makers' plates (Alpine, Eagle Metal, etc.) are added as new records. The
-mending-plate entries carry `rated: false`.
+revision date). Other makers' plates (Alpine, Eagle Metal, etc.) are added as new records.
 
 ---
 
@@ -621,7 +606,7 @@ docs updated (section 12).
 | **4. FEA visuals** | Stress colors, deflected shape with exaggeration, overlays, canvas↔table selection | Visual matches numbers |
 | **5. Sketch style** | Stroke renderer, cel shading pipeline, paper, handwritten labels | Art direction sign-off |
 | **6. Animation + physics props** | Load ramp, snow accumulation, walking person (real-time re-solve), solar install | Smooth 60 fps on a laptop |
-| **7. Connections + checks** | Built-in lumber data (verified), nail-plate vs bolted modelling, NDS checks, CSI, deflection limits, joint checks | Pass/fail shown per member and joint |
+| **7. Connections + checks** | Built-in lumber data (verified), truss connector plate vs bolted modelling, NDS checks, CSI, deflection limits, joint checks | Pass/fail shown per member and joint |
 | **8. Full catalog + editor polish** | Remaining templates, drag-to-edit nodes (mouse + touch), long-press menus, undo/redo, custom templates, save/share | All catalog templates verified |
 | **9. Full test suite** | Fill every layer in 11.1: golden masters for all templates × load cases, property-based tests, save-file compatibility library, full E2E + touch flows, visual baselines, performance baselines, coverage floors enforced | All layers green in CI; a deliberately introduced solver or rendering change is caught by the suite |
 | **10. Documentation** | Complete every document in section 12; review the engineering reference against the code and tests; publish the docs site | A new user can model a truss from the guide alone; a new contributor can add a template by following the extension guide |
@@ -646,9 +631,8 @@ Decided:
 
 - **Building code**: ASCE 7-22 loads, NDS 2024 allowable-stress design, ANSI/TPI 1 for plates.
 - **Snow default**: 30 psf preset, selected by default.
-- **Nail plates**: truss connector plates (MT20 as the first data set) with the four TPI 1 checks and
-  plate area computed from geometry; hardware-store mending/tie plates are unrated and always
-  flagged (section 4.5).
+- **Nail plates** means truss connector plates (MT20 as the first data set), with the four TPI 1
+  checks and plate area computed from geometry (section 4.5). Mending/tie plates are out of scope.
 
 - **Quality**: dedicated full test suite (Phase 9) and documentation (Phase 10) phases, plus tests
   and docs in every phase's definition of done.
