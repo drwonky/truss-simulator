@@ -43,3 +43,25 @@
 .ui-menu { position: absolute; z-index: 10; list-style: none; margin: 4px 0 0; padding: 4px; background: #fffdf6; border: 1px solid var(--line, #cfc6ad); border-radius: 4px; min-width: 220px; box-shadow: 0 4px 12px rgba(0, 0, 0, .15); }
 .ui-menu[hidden] { display: none; }
 .ui-menu-item { width: 100%; text-align: left; border: 0; cursor: pointer; }
+
+/* Canvas overlays (container must be position: relative) */
+.ui-viz { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 5; font-family: var(--font, system-ui, sans-serif); color: var(--ink, #2b2a26); font-size: 14px; pointer-events: none; }
+.ui-viz > * { pointer-events: auto; }
+.ui-viz-panel { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: flex-end; margin-top: 4px; padding: 6px 8px; background: rgba(255, 253, 246, .88); border: 1px solid var(--line, #cfc6ad); border-radius: 6px; max-height: 60vh; overflow-y: auto; }
+.ui-viz-panel[hidden] { display: none; }
+.ui-viz-group { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: flex-end; }
+.ui-viz-field { min-width: 0; }
+.ui-viz-field .ui-input { width: auto; min-width: 120px; }
+.ui-viz-row { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.ui-viz-range { width: 130px; min-height: 44px; }
+.ui-viz-value { min-width: 64px; font-variant-numeric: tabular-nums; }
+.ui-viz .ui-button[aria-pressed='true'] { background: var(--accent, #b5541c); border-color: var(--accent, #b5541c); color: #fff; }
+.ui-viz-toggle { background: rgba(255, 253, 246, .88); }
+.ui-legend { position: absolute; left: 8px; bottom: 8px; z-index: 5; max-width: 240px; padding: 8px 10px; background: rgba(255, 253, 246, .88); border: 1px solid var(--line, #cfc6ad); border-radius: 6px; font-family: var(--font, system-ui, sans-serif); font-size: 12px; color: var(--ink, #2b2a26); }
+.ui-legend[hidden] { display: none; }
+.ui-legend-title { font-weight: 600; margin-bottom: 4px; }
+.ui-legend-bands { list-style: none; margin: 0; padding: 0; }
+.ui-legend-band { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.ui-legend-swatch { width: 18px; height: 12px; border: 1px solid var(--ink, #2b2a26); flex: none; }
+.ui-legend-units, .ui-legend-note, .ui-legend-defl { color: var(--ink-soft, #6b665a); margin-top: 4px; }
+.ui-legend-message { margin-top: 4px; color: #7a1812; font-weight: 600; }

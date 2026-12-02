@@ -2,3 +2,4 @@ export { createResultsTable, type ResultsTable, type ResultsTableOptions } from 
 export { toCsv, csvEscape, downloadText, ENVELOPE_VIEW } from './csv';
 export { createSchemaForm, type SchemaForm } from './schemaForm';
 export { createLoadsPanel, type LoadsPanel, type LoadsPanelOptions, type SnowRegionOption } from './loadsPanel';
+export { createVizControls, createLegend, type VizControls, type VizControlsOptions, type Legend } from './vizControls';
