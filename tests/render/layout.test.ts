@@ -3,6 +3,7 @@ import { runPipeline } from '@/app';
 import { defaultLoadInputs } from '@/loads';
 import { buildVizFrame } from '@/viz';
 import type { DrawCommand, Pt, VizSettings } from '@/viz/types';
+import { boltedTruss, syntheticJointChecks } from '../viz/boltedFixtures';
 import { boardOutline, convexOverlap, DEFAULT_SKETCH_STYLE, LAYER, labelBox, renderFrame } from '@/render/sketch';
 
 const settings: VizSettings = {
@@ -22,6 +23,13 @@ function render(templateId: string) {
   const out = runPipeline({ templateId, params: {}, loads: defaultLoadInputs() });
   if (!out.ok) throw new Error(out.error);
   const frame = buildVizFrame(out.run, out.truss, settings);
+  return { frame, cmds: renderFrame(frame, DEFAULT_SKETCH_STYLE) };
+}
+
+function renderBolted(templateId: string) {
+  const { truss, run } = boltedTruss(templateId);
+  const checks = syntheticJointChecks(truss, (_n, i) => (i === 1 ? 1.5 : i === 2 ? 0.9 : 0.4));
+  const frame = buildVizFrame(run, truss, settings, checks);
   return { frame, cmds: renderFrame(frame, DEFAULT_SKETCH_STYLE) };
 }
 
@@ -69,6 +77,27 @@ describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'att
 
   it('reaction labels are always shown', () => {
     const { frame, cmds } = render(templateId);
+    for (const a of frame.arrows.filter((x) => x.kind === 'reaction')) {
+      expect(texts(cmds).some((t) => t.text === a.label)).toBe(true);
+    }
+  });
+});
+
+describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'attic', 'dual-pitch'])('layout, bolted: %s', (templateId) => {
+  it('labels never overlap each other or a plate', () => {
+    const { frame, cmds } = renderBolted(templateId);
+    const boxes = texts(cmds).map((t) => labelBox(t.text, t.size, { at: t.at, rotation: t.rotation }, 0.05));
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) expect(convexOverlap(boxes[i]!, boxes[j]!)).toBe(false);
+    }
+    const plates = frame.joints.map((j) => j.plate!.map((p) => ({ x: p.x, y: -p.y })));
+    for (const b of boxes) for (const pl of plates) expect(convexOverlap(b, pl)).toBe(false);
+  });
+
+  it('shows the failure marker and keeps the reaction labels', () => {
+    const { frame, cmds } = renderBolted(templateId);
+    expect(frame.failure).toBeDefined();
+    expect(texts(cmds).some((t) => t.text === 'BOLTS FAIL')).toBe(true);
     for (const a of frame.arrows.filter((x) => x.kind === 'reaction')) {
       expect(texts(cmds).some((t) => t.text === a.label)).toBe(true);
     }

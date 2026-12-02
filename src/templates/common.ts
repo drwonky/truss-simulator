@@ -1,3 +1,4 @@
+import { numberTruss } from '@/model/numbering';
 import { DiagnosticError } from '@/model/diagnostics';
 import {
   buildTruss,
@@ -201,7 +202,7 @@ export function defineTemplate(spec: TemplateSpec): Template {
     build(input = {}) {
       const def = definition(input);
       try {
-        return buildTruss(def).model;
+        return numberTruss(buildTruss(def).model);
       } catch (e) {
         if (e instanceof DiagnosticError) throw new TemplateParamError(`${spec.name}: ${e.message}`);
         throw e;

@@ -9,3 +9,4 @@ export {
   type VizSample,
 } from './modes';
 export { NEUTRAL_COLOR, relativeLuminance } from './palette';
+export { boltEndDistance, boltSpacing, layoutBoltRows, boltedPlate } from './bolts';

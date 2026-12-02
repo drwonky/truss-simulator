@@ -1,3 +1,4 @@
+import { memberName } from '@/model/numbering';
 import type { AnalysisRun, ComboResult, EnvelopeRow, MemberResult } from '@/analysis/types';
 import type { MemberRole } from '@/model/types';
 
@@ -50,7 +51,7 @@ export function toCsv(run: AnalysisRun, view: string = ENVELOPE_VIEW): string {
   for (const r of rowsForView(run, view)) {
     const gov = view === ENVELOPE_VIEW ? governing(run, r) : (findCombo(run, view)?.combo.label ?? '');
     lines.push(
-      [r.member, ROLE_LABEL[r.role], r.section, r.length, r.axial, r.moment, r.shear, r.fa, r.fb, gov]
+      [memberName(run.ctx.truss, r.member), ROLE_LABEL[r.role], r.section, r.length, r.axial, r.moment, r.shear, r.fa, r.fb, gov]
         .map(csvEscape)
         .join(','),
     );

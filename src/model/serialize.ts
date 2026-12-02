@@ -5,10 +5,16 @@ import { CURRENT_SCHEMA_VERSION, validateModel } from './validate';
 
 /** Plain-object copy with a fixed key order (stable diffs, stable golden files). */
 export function modelToJSON(model: TrussModel): TrussModel {
-  const nodes: TrussNode[] = model.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y }));
+  const nodes: TrussNode[] = model.nodes.map((n) => ({
+    id: n.id,
+    x: n.x,
+    y: n.y,
+    ...(n.point !== undefined ? { point: n.point } : {}),
+  }));
   const members: TrussMember[] = model.members.map((m) => ({
     id: m.id,
     role: m.role,
+    ...(m.name !== undefined ? { name: m.name } : {}),
     start: m.start,
     end: m.end,
     section: m.section,

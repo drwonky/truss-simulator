@@ -5,8 +5,10 @@
 import { getSection } from '@/data';
 import type { AnalysisRun, ComboResult, MemberResult } from '@/analysis/types';
 import { combineLoads } from '@/loads';
+import { DEFAULT_BOLT_SPEC, type BoltedPiece, type JointCheck, type JointChecks } from '@/design/types';
 import type { ElementResult, MemberId, NodeId, TrussMember, TrussModel } from '@/model/types';
 import { formatForce, formatLinearLoad, trimNumber, withThousands } from '@/units';
+import { boltedPlate, layoutBoltRows, type BoltMember } from './bolts';
 import { getVizMode, viewRows, type VizMode, type VizSample } from './modes';
 import type {
   ColorBand,
@@ -323,7 +325,51 @@ function numericExaggeration(e: number | 'auto'): number | 'auto' {
   return e === 'auto' ? 'auto' : Number.isFinite(e) && e > 0 ? e : 1;
 }
 
-export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null, settings: VizSettings): VizFrame {
+/** Two directions pointing away from a joint that run (nearly) straight through it. */
+const STRAIGHT_THROUGH = -0.985;
+
+/**
+ * Group the members at a node into bolted pieces: every member end is its own piece, except two
+ * chords that continue straight through the node (one piece of two members), as in the joint checks.
+ */
+function geometricPieces(node: NodeId, members: TrussMember[], dirOf: (m: TrussMember) => Pt): MemberId[][] {
+  const at = members.filter((m) => m.start === node || m.end === node);
+  const used = new Set<MemberId>();
+  const pieces: MemberId[][] = [];
+  const chords = at.filter((m) => m.role !== 'web');
+  for (let i = 0; i < chords.length; i++) {
+    const a = chords[i]!;
+    if (used.has(a.id)) continue;
+    for (let k = i + 1; k < chords.length; k++) {
+      const b = chords[k]!;
+      if (used.has(b.id) || a.role !== b.role) continue;
+      const da = dirOf(a);
+      const db = dirOf(b);
+      if (da.x * db.x + da.y * db.y < STRAIGHT_THROUGH) {
+        used.add(a.id);
+        used.add(b.id);
+        pieces.push([a.id, b.id]);
+        break;
+      }
+    }
+  }
+  for (const m of at) if (!used.has(m.id)) pieces.push([m.id]);
+  return pieces;
+}
+
+/** Worst piece of a joint check. */
+function worstPiece(check: JointCheck): BoltedPiece | null {
+  let worst: BoltedPiece | null = null;
+  for (const p of check.pieces) if (!worst || p.ratio > worst.ratio) worst = p;
+  return worst;
+}
+
+export function buildVizFrame(
+  run: AnalysisRun | null,
+  truss: TrussModel | null,
+  settings: VizSettings,
+  joints?: JointChecks,
+): VizFrame {
   const model = truss ?? run?.ctx.truss ?? null;
   const exagSetting = numericExaggeration(settings.exaggeration);
   if (!model) return emptyFrame('No truss to show.', exagSetting === 'auto' ? 1 : exagSetting);
@@ -424,9 +470,81 @@ export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null,
     members.push(vm);
   }
 
-  const joints: VizJoint[] = model.joints
+  // Joint checks of the shown view: the envelope, or the combination that supplies the colours.
+  const checkList: readonly JointCheck[] | undefined = joints
+    ? view.viewId === 'envelope'
+      ? joints.envelope
+      : joints.byCombo[view.viewId]
+    : undefined;
+  const checkOf = new Map<NodeId, JointCheck>((checkList ?? []).map((c) => [c.node, c]));
+  const spec = joints?.spec ?? DEFAULT_BOLT_SPEC;
+  const memberById = new Map(model.members.map((m) => [m.id, m]));
+  let failure: VizFrame['failure'];
+  let failureRatio = 1;
+
+  const vizJoints: VizJoint[] = model.joints
     .filter((j) => nodeById.has(j.node))
-    .map((j) => ({ node: j.node, at: nodeAt(j.node, true), connection: j.connection }));
+    .map((j) => {
+      const at = nodeAt(j.node, true);
+      const vj: VizJoint = { node: j.node, at, connection: j.connection };
+      if (j.connection !== 'bolted') return vj;
+
+      // Walk along a member's drawn (deflected) centreline from this joint.
+      const boltMember = (id: MemberId): BoltMember | null => {
+        const m = memberById.get(id);
+        const tr = tracks.get(id);
+        if (!m || !tr || tr.pts.length < 2) return null;
+        const atStart = m.start === j.node;
+        if (!atStart && m.end !== j.node) return null;
+        const s0 = tr.s[0]!;
+        const s1 = tr.s[tr.s.length - 1]!;
+        return {
+          member: id,
+          depth: members.find((x) => x.member === id)?.depth ?? DEFAULT_DEPTH,
+          chord: m.role !== 'web',
+          at: (d) => pointAt(tr, atStart ? Math.min(s1, s0 + d) : Math.max(s0, s1 - d)),
+        };
+      };
+      const dirAway = (m: TrussMember): Pt => {
+        const tr = tracks.get(m.id);
+        if (!tr) return { x: 1, y: 0 };
+        const atStart = m.start === j.node;
+        const a = atStart ? tr.pts[0]! : tr.pts[tr.pts.length - 1]!;
+        const b = pointAt(tr, atStart ? tr.s[0]! + 12 : tr.s[tr.s.length - 1]! - 12);
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        return { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+      };
+
+      const check = checkOf.get(j.node);
+      const memberGroups =
+        check && check.pieces.length > 0
+          ? check.pieces.map((p) => p.members)
+          : geometricPieces(j.node, model.members, dirAway);
+      const pieces = memberGroups.map((g) => g.map(boltMember).filter((x): x is BoltMember => x !== null));
+      const rows = layoutBoltRows(at, pieces, spec.diameter, spec.perPiece);
+      vj.bolts = rows.flatMap((r) => r.bolts);
+      vj.boltDiameter = spec.diameter;
+      vj.plate = boltedPlate(at, rows, spec.diameter);
+
+      if (check) {
+        const ratio = check.ratio;
+        vj.ratio = ratio;
+        let stress = 0;
+        for (const p of check.pieces) stress = Math.max(stress, p.boltShearStress);
+        vj.stressLabel = `${fmtCount(Math.round(stress * lf))} psi`;
+        vj.failed = ratio * lf > 1;
+        if (ratio > failureRatio) {
+          const worst = worstPiece(check);
+          failureRatio = ratio;
+          failure = {
+            node: j.node,
+            members: worst ? [...worst.members] : [],
+            atLoadFactor: 1 / ratio,
+          };
+        }
+      }
+      return vj;
+    });
   const supports: VizSupport[] = model.supports
     .filter((s) => nodeById.has(s.node))
     .map((s) => ({ node: s.node, at: nodeAt(s.node, false), type: s.type }));
@@ -497,7 +615,10 @@ export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null,
     for (const p of m.centerline) add(p, m.depth / 2);
     if (settings.showUndeformedGhost) for (const p of m.undeformed) add(p, m.depth / 2);
   }
-  for (const j of joints) add(j.at);
+  for (const j of vizJoints) {
+    add(j.at);
+    if (j.plate) for (const p of j.plate) add(p);
+  }
   for (const s of supports) add(s.at);
   for (const a of arrows) {
     add(a.from);
@@ -516,7 +637,7 @@ export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null,
 
   const frame: VizFrame = {
     members,
-    joints,
+    joints: vizJoints,
     supports,
     arrows,
     loadBands,
@@ -526,6 +647,7 @@ export function buildVizFrame(run: AnalysisRun | null, truss: TrussModel | null,
     bounds,
   };
   if (view.message) frame.message = view.message;
+  if (failure) frame.failure = failure;
   return frame;
 }
 

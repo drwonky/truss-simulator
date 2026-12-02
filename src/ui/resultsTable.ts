@@ -1,3 +1,4 @@
+import { memberName } from '@/model/numbering';
 import type { AnalysisRun } from '@/analysis/types';
 import { formatForce, formatLength, formatStress, trimNumber, withThousands } from '@/units';
 import { ENVELOPE_VIEW, ROLE_LABEL, downloadText, findCombo, governing, rowsForView, toCsv } from './csv';
@@ -53,7 +54,7 @@ export function createResultsTable(container: HTMLElement, opts: ResultsTableOpt
 
   function sortValue(r: ReturnType<typeof rowsForView>[number], key: SortKey): string | number {
     switch (key) {
-      case 'member': return r.member;
+      case 'member': return run ? memberName(run.ctx.truss, r.member) : r.member;
       case 'type': return ROLE_LABEL[r.role];
       case 'section': return r.section;
       case 'length': return r.length;
@@ -156,7 +157,7 @@ export function createResultsTable(container: HTMLElement, opts: ResultsTableOpt
       const tr = el('tr', { 'data-member': m.member, tabindex: '0', 'aria-selected': 'false' });
       const axial = `${num0(Math.abs(m.axial))} ${m.axial < 0 ? 'C' : m.axial > 0 ? 'T' : ''}`.trim();
       const cells: string[] = [
-        m.member,
+        memberName(r.ctx.truss, m.member),
         ROLE_LABEL[m.role],
         m.section,
         formatLength(m.length),

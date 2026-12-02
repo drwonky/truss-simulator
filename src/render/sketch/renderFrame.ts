@@ -10,6 +10,7 @@ import { hatchPolygon, shadeBoard } from './cel';
 import { lighten, mix } from './color';
 import { CHAR_WIDTH, LabelPlacer, type LabelCandidate } from './labels';
 import { createRng } from './rng';
+import { clipConvex, clipHalfPlane, edgeNormal, extentAlong, hexRadius, hexagon, offsetConvex } from './steel';
 import {
   sketchyArrow,
   sketchyCircle,
@@ -59,6 +60,14 @@ export interface RenderTuning {
   /** Colors of the squeeze / pull arrows on force labels (match the tension / compression scale). */
   compressionColor: string;
   tensionColor: string;
+  /** Bolted joints: steel side plate (dark), bolt hardware, utilisation warning outline. */
+  boltPlateColor: string;
+  boltSteelColor: string;
+  boltWarnColor: string;
+  /** Utilisation (ratio) from which a bolted joint is outlined in amber. */
+  boltWarnRatio: number;
+  /** Bolt hardware is drawn at least this big (inches of bolt diameter) so it reads when zoomed out. */
+  boltMinDiameter: number;
 }
 
 export const DEFAULT_TUNING: RenderTuning = {
@@ -85,6 +94,11 @@ export const DEFAULT_TUNING: RenderTuning = {
   arrowClearance: 2,
   compressionColor: '#c4561a',
   tensionColor: '#16407a',
+  boltPlateColor: '#3a3d42',
+  boltSteelColor: '#9097a0',
+  boltWarnColor: '#e8a317',
+  boltWarnRatio: 0.8,
+  boltMinDiameter: 0.9,
 };
 
 const ROLE_ORDER: Record<string, number> = { web: 0, bottomChord: 1, topChord: 2 };
@@ -413,6 +427,11 @@ function drawJoint(ctx: Ctx, frame: VizFrame, j: VizJoint, index: number): void 
   const near = connectedMembers(frame, j.at);
   const maxDepth = Math.max(t.defaultDepth, ...near.map((m) => m.depth));
 
+  if (j.connection === 'bolted' && j.bolts && j.bolts.length > 0) {
+    drawBoltedJoint(ctx, frame, j, near, layer, rng);
+    return;
+  }
+
   if (j.connection === 'bolted') {
     const washer = Math.max(1.8, maxDepth * 0.42);
     ctx.out.push({ kind: 'fill', polygon: circlePoly(at, washer), color: steel, alpha: 1, layer });
@@ -487,6 +506,155 @@ function drawJoint(ctx: Ctx, frame: VizFrame, j: VizJoint, index: number): void 
     }
   }
   pushStrokes(ctx, sketchyPolygon(poly, style, rng.fork('outline'), { width: 0.55, alpha: 0.9, layer: layer + 0.003, overshootStart: 0.9, overshootEnd: 0.9 }));
+}
+
+type BoltState = 'ok' | 'warn' | 'fail';
+
+/** Shade a convex plate: darker strips along the lower-right edges, a thin light edge on the upper-left. */
+function shadePlate(ctx: Ctx, poly: Pt[], base: string, layer: number, shadowWidth: number, edgeWidth: number): void {
+  const shadow = mix(base, '#000000', 0.5);
+  const lit = mix(base, '#ffffff', 0.32);
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const n = edgeNormal(poly, i);
+    const facing = n.x * 0.45 + n.y * 0.89; // light comes from the upper left (world y is down)
+    if (Math.abs(facing) < 0.25) continue;
+    const w = facing > 0 ? shadowWidth : edgeWidth;
+    const strip = [a, b, { x: b.x - n.x * w, y: b.y - n.y * w }, { x: a.x - n.x * w, y: a.y - n.y * w }];
+    const clipped = clipConvex(strip, poly);
+    if (clipped.length >= 3) {
+      ctx.out.push({ kind: 'fill', polygon: clipped, color: facing > 0 ? shadow : lit, alpha: 1, layer: layer + (facing > 0 ? 0.001 : 0.0015) });
+    }
+  }
+}
+
+/** One through-bolt: washer, hex nut and a highlight; a failed bolt is sheared in two. */
+function drawBolt(ctx: Ctx, c: Pt, radial: Pt, D: number, state: BoltState, layer: number, rng: ReturnType<typeof createRng>): void {
+  const { style, t } = ctx;
+  const failed = state === 'fail';
+  const steel = failed ? mix(t.boltSteelColor, t.overstressColor, 0.45) : t.boltSteelColor;
+  const washerFill = lighten(steel, 0.06);
+  const nutFill = mix(steel, '#000000', 0.12);
+  const washerR = 1.1 * D;
+  const nutR = hexRadius(1.6 * D);
+  const rot = rng.fork('rot').range(0, Math.PI / 3);
+  const washer = circlePoly(c, washerR, 16);
+  const nut = hexagon(c, nutR, rot);
+  const ink = { ...style, passes: 1, wobble: Math.min(style.wobble * 0.3, D * 0.12), overshoot: D * 0.12 };
+  const w = Math.max(0.22, D * 0.3);
+
+  if (!failed) {
+    ctx.out.push({ kind: 'fill', polygon: washer, color: washerFill, alpha: 1, layer });
+    ctx.out.push({ kind: 'fill', polygon: nut, color: nutFill, alpha: 1, layer: layer + 0.0001 });
+    // shine on the upper-left of the nut and a small lit spot on the washer
+    ctx.out.push({ kind: 'fill', polygon: hexagon({ x: c.x - nutR * 0.12, y: c.y - nutR * 0.14 }, nutR * 0.5, rot), color: lighten(nutFill, 0.1), alpha: 1, layer: layer + 0.0002 });
+    ctx.out.push({ kind: 'stroke', points: [{ x: c.x - nutR * 0.72, y: c.y - nutR * 0.1 }, { x: c.x - nutR * 0.3, y: c.y - nutR * 0.68 }], width: w * 0.8, color: '#e3e7ec', alpha: 0.9, layer: layer + 0.0004 });
+    pushStrokes(ctx, sketchyCircle(c, washerR, ink, rng.fork('w'), { width: w, color: style.ink, alpha: 0.9, layer: layer + 0.0003 }));
+    pushStrokes(ctx, sketchyPolygon(nut, ink, rng.fork('n'), { width: w, color: style.ink, alpha: 0.95, layer: layer + 0.0003, overshootStart: 0, overshootEnd: 0 }));
+    return;
+  }
+
+  // Sheared: both halves of washer and nut slide apart along the member axis, split by a jagged crack.
+  const dir = radial;
+  const across = { x: -dir.y, y: dir.x };
+  const slip = D * 0.5;
+  const halves: [number, Pt][] = [[1, { x: dir.x * slip * 0.5, y: dir.y * slip * 0.5 }], [-1, { x: -dir.x * slip * 0.5, y: -dir.y * slip * 0.5 }]];
+  for (const [sign, off] of halves) {
+    const normal = { x: dir.x * sign, y: dir.y * sign };
+    const shift = (poly: Pt[]): Pt[] => clipHalfPlane(poly, c, normal).map((p) => ({ x: p.x + off.x, y: p.y + off.y }));
+    const wh = shift(washer);
+    const nh = shift(nut);
+    if (wh.length >= 3) ctx.out.push({ kind: 'fill', polygon: wh, color: mix(t.boltSteelColor, t.overstressColor, 0.7), alpha: 1, layer });
+    if (nh.length >= 3) ctx.out.push({ kind: 'fill', polygon: nh, color: lighten(t.overstressColor, 0.08), alpha: 1, layer: layer + 0.0001 });
+    for (const poly of [wh, nh]) {
+      if (poly.length >= 3) {
+        pushStrokes(ctx, sketchyPolygon(poly, ink, rng.fork('h', sign * (poly === wh ? 1 : 2)), { width: w, color: style.ink, alpha: 0.95, layer: layer + 0.0003, overshootStart: 0, overshootEnd: 0 }));
+      }
+    }
+  }
+  // the crack: a zig-zag across the bolt, in red over a dark gap
+  const R = washerR * 1.15;
+  const pts = [-1, -0.5, -0.1, 0.35, 0.7, 1].map((k, i) => {
+    const jig = (i % 2 ? 1 : -1) * D * 0.14;
+    return { x: c.x + across.x * R * k + dir.x * jig, y: c.y + across.y * R * k + dir.y * jig };
+  });
+  ctx.out.push({ kind: 'stroke', points: pts, width: w * 1.5, color: '#14100f', alpha: 1, layer: layer + 0.0004 });
+}
+
+/** Candidate spots for a joint label: a ring around the plate, open directions (away from members) first. */
+function jointLabelCandidates(plate: Pt[], centre: Pt, near: VizMember[], at: Pt, text: string, size: number): LabelCandidate[] {
+  const dirs = near.map((m) => {
+    const d = memberDirectionAt(m, at);
+    return Math.atan2(-d.y, d.x);
+  });
+  const hw = (text.length * CHAR_WIDTH * size) / 2 + 0.15 * size;
+  const hh = size * 0.65;
+  const cands: { c: LabelCandidate; score: number }[] = [];
+  const N = 24;
+  for (let k = 0; k < N; k++) {
+    const a = (k / N) * Math.PI * 2;
+    const u = { x: Math.cos(a), y: Math.sin(a) };
+    let gap = Math.PI;
+    for (const d of dirs) {
+      let diff = Math.abs(a - d) % (Math.PI * 2);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      gap = Math.min(gap, diff);
+    }
+    const base = extentAlong(plate.map((p) => ({ x: p.x - centre.x, y: p.y - centre.y })), u) + Math.abs(u.x) * hw + Math.abs(u.y) * hh;
+    for (const [ring, extra] of [1, size * 0.9, size * 2, size * 3.4].entries()) {
+      cands.push({ c: { at: { x: centre.x + u.x * (base + extra), y: centre.y + u.y * (base + extra) }, rotation: 0 }, score: gap - ring * 0.3 });
+    }
+  }
+  return cands.sort((p, q) => q.score - p.score).map((x) => x.c);
+}
+
+function drawBoltedJoint(ctx: Ctx, frame: VizFrame, j: VizJoint, near: VizMember[], layer: number, rng: ReturnType<typeof createRng>): void {
+  const { style, t } = ctx;
+  const bolts = (j.bolts ?? []).map(toWorld);
+  const centre = toWorld(j.at);
+  const D = Math.max(j.boltDiameter ?? 0.625, t.boltMinDiameter);
+  const maxDepth = Math.max(t.defaultDepth, ...near.map((m) => m.depth));
+  const state: BoltState = j.failed ? 'fail' : (j.ratio ?? 0) >= t.boltWarnRatio ? 'warn' : 'ok';
+  let plate = j.plate && j.plate.length >= 3 ? j.plate.map(toWorld) : shapedPlate(frame, j.at, near, maxDepth * 1.05 + 1.2, 1.1);
+  if (plate.length < 3) plate = circlePoly(centre, maxDepth * 0.6, 12);
+  // Draw the plate big enough to take the (possibly enlarged) hardware.
+  const base = j.color ?? t.boltPlateColor;
+
+  ctx.out.push({ kind: 'fill', polygon: plate, color: base, alpha: 1, layer });
+  shadePlate(ctx, plate, base, layer, 1.0, 0.45);
+
+  // Utilisation outline: amber glow when close to the limit, red when it fails.
+  if (state !== 'ok') {
+    const col = state === 'fail' ? t.overstressColor : t.boltWarnColor;
+    const halo = offsetConvex(plate, 0.9);
+    ctx.out.push({ kind: 'fill', polygon: halo, color: col, alpha: 0.35, layer: layer - 0.0005 });
+    pushStrokes(ctx, sketchyPolygon(halo, { ...style, passes: 1, wobble: style.wobble * 0.5, overshoot: 0.8 }, rng.fork('halo'), { width: 1.15, color: col, alpha: 0.95, layer: layer + 0.0025, overshootStart: 0.8, overshootEnd: 0.8 }));
+  }
+  // crisp ink outline, no teeth
+  pushStrokes(ctx, sketchyPolygon(plate, { ...style, passes: 1, wobble: style.wobble * 0.4, overshoot: 0.5 }, rng.fork('outline'), { width: 0.7, alpha: 0.95, layer: layer + 0.003, overshootStart: 0.5, overshootEnd: 0.5 }));
+
+  bolts.forEach((b, i) => {
+    let radial = { x: b.x - centre.x, y: b.y - centre.y };
+    const rl = Math.hypot(radial.x, radial.y);
+    radial = rl < 1e-6 ? { x: 1, y: 0 } : { x: radial.x / rl, y: radial.y / rl };
+    drawBolt(ctx, b, radial, D, state, layer + 0.004 + i * 0.00001, rng.fork('bolt', i));
+  });
+
+  ctx.placer.addObstacle(plate);
+  if (j.failed) {
+    const text = 'BOLTS FAIL';
+    ctx.labels.push({ text, color: t.overstressColor, candidates: jointLabelCandidates(plate, centre, near, j.at, text, t.labelSize), priority: -1 });
+  }
+  if (j.stressLabel) {
+    const text = `τ ${j.stressLabel}`;
+    ctx.labels.push({
+      text,
+      color: j.failed ? t.overstressColor : mix(t.boltPlateColor, style.ink, 0.5),
+      candidates: jointLabelCandidates(plate, centre, near, j.at, text, t.labelSize),
+      priority: 1.5,
+    });
+  }
 }
 
 function lowestEdge(poly: Pt[]): number {

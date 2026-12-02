@@ -32,11 +32,15 @@ export type SectionId = '2x3' | '2x4' | '2x6' | '2x8' | '2x10' | '2x12';
 
 export interface TrussNode extends Point {
   id: NodeId;
+  /** Panel point number: 1 at the left end, then clockwise around the outside (see numbering.ts). */
+  point?: number;
 }
 
 export interface TrussMember {
   id: MemberId;
   role: MemberRole;
+  /** Display name from the panel point numbers: chord segments "C6-7", webs "W1-7". */
+  name?: string;
   /** Start and end node. Chords are split at every node they pass through. */
   start: NodeId;
   end: NodeId;
