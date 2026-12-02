@@ -54,7 +54,7 @@ for (const [name, url] of Object.entries(targets)) {
       await page.goto(url);
       await expect(page.locator('#game canvas')).toBeVisible();
       await expect(page.locator('.tab')).toHaveCount(8);
-      await expect.poll(() => canvasHasTruss(page), { timeout: 5000 }).toBe(true);
+      await expect.poll(() => canvasHasTruss(page), { timeout: 10_000 }).toBe(true);
       expect(errors).toEqual([]);
     });
 
@@ -170,12 +170,11 @@ function expectCenteredAndFitted(
 test('view re-fits and re-centres when the truss type or size changes', async ({ page }) => {
   await page.goto(targets['http (vite preview)']);
   await expect.poll(() => canvasHasTruss(page)).toBe(true);
-  expectCenteredAndFitted(await trussExtent(page), await freeLeft(page));
+  await expect(async () => expectCenteredAndFitted(await trussExtent(page), await freeLeft(page))).toPass({ timeout: 10_000 });
 
   // Smaller truss type (mono, 16 ft default) must not stay tiny or off-centre.
   await page.locator('.tab-panel:not([hidden]) select').first().selectOption('mono');
-  await page.waitForTimeout(300);
-  expectCenteredAndFitted(await trussExtent(page), await freeLeft(page));
+  await expect(async () => expectCenteredAndFitted(await trussExtent(page), await freeLeft(page))).toPass({ timeout: 10_000 });
 
   // Change the span: back to Fink, then set a 40 ft span.
   await page.locator('.tab-panel:not([hidden]) select').first().selectOption('fink');
@@ -183,6 +182,19 @@ test('view re-fits and re-centres when the truss type or size changes', async ({
   await span.fill(`40'-0"`);
   await span.press('Enter');
   await span.blur();
-  await page.waitForTimeout(300);
-  expectCenteredAndFitted(await trussExtent(page), await freeLeft(page));
+  await expect(async () => expectCenteredAndFitted(await trussExtent(page), await freeLeft(page))).toPass({ timeout: 10_000 });
+});
+
+test('view toolbar changes the color mode, legend and drawing; load ramp replays', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await expect(page.locator('.ui-legend')).toContainText('Axial force');
+  await page.getByRole('button', { name: '⋯ View' }).click();
+  const before = await page.locator('#game canvas').screenshot();
+  await page.getByLabel('Color by').selectOption('bending');
+  await expect(page.locator('.ui-legend')).not.toContainText('Axial force');
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  await page.getByRole('button', { name: 'Replay' }).click();
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 5000 });
+  expect(errors).toEqual([]);
 });

@@ -9,6 +9,9 @@ export default defineConfig({
   testDir: 'e2e',
   globalSetup: './e2e/global-setup.ts',
   fullyParallel: true,
+  // Each test runs a WebGL canvas in software rendering; too many at once starve each other.
+  workers: process.env.CI ? 2 : 4,
+  expect: { timeout: 10_000 },
   reporter: process.env.CI ? 'github' : 'list',
   use: { channel: 'chrome', headless: true, trace: 'off', viewport: { width: 1200, height: 900 } },
   webServer: {
