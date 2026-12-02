@@ -213,3 +213,20 @@ test('deflected shape is a visible toggle, off by default', async ({ page }) => 
   await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('Fink web count: 7 webs adds members to the results', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Results' }).click();
+  const rows = page.locator('.ui-results tbody tr');
+  await expect(rows.first()).toBeVisible();
+  const before = await rows.count();
+  await page.getByRole('tab', { name: 'Template' }).click();
+  const webs = page.locator('.tab-panel:not([hidden])').getByLabel('Webs', { exact: true });
+  await webs.fill('7');
+  await webs.press('Enter');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  await expect(page.locator('.ui-results')).toContainText('W7');
+  expect(errors).toEqual([]);
+});
