@@ -116,13 +116,6 @@ function oneTrain(inp: SpanInput, centers: number[], sh?: ShearOptions): SpanEnv
   const total = ps.reduce((a, p) => a + p, 0);
   const RA = xs.reduce((a, x, i) => a + ps[i]! * (L - x), 0) / L + (w * L) / 2;
   const RB = total + w * L - RA;
-  const moment = (x: number): number => {
-    let m = RA * x - (w * x * x) / 2;
-    xs.forEach((xi, i) => {
-      if (xi < x) m -= ps[i]! * (x - xi);
-    });
-    return m;
-  };
   const shear = (x: number): number => {
     let v = RA - w * x;
     xs.forEach((xi, i) => {
@@ -130,20 +123,26 @@ function oneTrain(inp: SpanInput, centers: number[], sh?: ShearOptions): SpanEnv
     });
     return v;
   };
+  // One pass left to right (the loads are in order): running shear and moment at each load, and the
+  // zero-shear point of the uniform load inside each segment between loads. O(n) instead of O(n²).
   let M = 0;
-  for (const x of xs) M = Math.max(M, moment(x));
-  if (w > 0 || (inp.patch ?? 0) > 0) {
-    // zero shear inside each segment between loads (loads are slices, so just scan)
-    const pts = [0, ...xs, L];
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const a = pts[i]!;
-      const b = pts[i + 1]!;
-      const v0 = shear((a + b) / 2);
-      if (w > 0) {
-        const x0 = (a + b) / 2 - v0 / w;
-        if (x0 > a && x0 < b) M = Math.max(M, moment(x0));
-      }
+  let sumP = 0; // loads to the left of the current point
+  let sumPx = 0; // their first moment about x = 0
+  const mAt = (x: number): number => RA * x - (w * x * x) / 2 - (sumP * x - sumPx);
+  let a = 0;
+  for (let i = 0; i <= xs.length; i++) {
+    const b = i < xs.length ? xs[i]! : L;
+    if (w > 0) {
+      // shear in (a, b) is RA - w x - sumP; zero at x0
+      const x0 = (RA - sumP) / w;
+      if (x0 > a && x0 < b) M = Math.max(M, mAt(x0));
     }
+    if (i < xs.length) {
+      M = Math.max(M, mAt(b)); // moment at the load itself (loads to its left only)
+      sumP += ps[i]!;
+      sumPx += ps[i]! * b;
+    }
+    a = b;
   }
   let V = Math.max(RA, RB);
   if (sh?.reduceShear) {
@@ -159,8 +158,25 @@ function oneTrain(inp: SpanInput, centers: number[], sh?: ShearOptions): SpanEnv
   return { M, V, R: Math.max(RA, RB) };
 }
 
+/**
+ * Small memo for the sweeps below: sizing re-checks the same beam span with every post size, so the
+ * same inputs repeat many times. Pure functions of their arguments; bounded so it never grows unchecked.
+ */
+const memo = new Map<string, unknown>();
+function cached<T>(key: string, f: () => T): T {
+  if (memo.has(key)) return memo.get(key) as T;
+  if (memo.size > 4000) memo.clear();
+  const v = f();
+  memo.set(key, v);
+  return v;
+}
+
 /** Worst bending moment, design shear and end reaction over all positions of the load train. */
 export function spanEnvelope(inp: SpanInput, sh?: ShearOptions): SpanEnvelope {
+  return cached(`e|${JSON.stringify(inp)}|${JSON.stringify(sh ?? null)}`, () => ({ ...spanEnvelopeUncached(inp, sh) }));
+}
+
+function spanEnvelopeUncached(inp: SpanInput, sh?: ShearOptions): SpanEnvelope {
   let best: SpanEnvelope = { M: 0, V: 0, R: 0 };
   for (const ph of phases(inp, sh)) {
     const e = oneTrain(inp, loadPositions(inp.L, inp.spacing, ph), sh);
@@ -179,6 +195,10 @@ function pointDeflection(P: number, a: number, x: number, L: number, EI: number)
 
 /** Largest deflection (in) over all positions of the train and all points of the span. */
 export function spanDeflection(inp: SpanInput, EI: number): number {
+  return cached(`d|${JSON.stringify(inp)}|${EI}`, () => spanDeflectionUncached(inp, EI));
+}
+
+function spanDeflectionUncached(inp: SpanInput, EI: number): number {
   const { L, P, w } = inp;
   let best = 0;
   const grid: number[] = [];
