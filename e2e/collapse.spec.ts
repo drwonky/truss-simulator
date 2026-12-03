@@ -5,6 +5,7 @@ interface TrussHook {
   forceFailure(node: string | null, members?: string[]): void;
   nodes(): string[];
   collapsed(): boolean;
+  settled(): boolean;
 }
 declare global {
   interface Window {
@@ -13,6 +14,9 @@ declare global {
 }
 
 const URL = 'http://localhost:4319/';
+
+// The physics plays in simulated time; on GPU-less CI runners the frames come slowly.
+test.slow();
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -84,20 +88,13 @@ async function inkProfile(page: Page, from = 0.6): Promise<{ meanY: number; belo
 }
 
 /** Wait until the canvas stops changing (the pieces have come to rest): two shots 1.2 s apart are identical. */
+/**
+ * Wait until the collapse has come to rest. The scene reports it (simulated time, not wall time),
+ * so this works however slowly the machine draws: CI runners render WebGL in software.
+ */
 async function waitForRest(page: Page): Promise<void> {
-  let prev = await shot(page);
-  await expect
-    .poll(
-      async () => {
-        await page.waitForTimeout(1200);
-        const cur = await shot(page);
-        const same = Buffer.compare(prev, cur) === 0;
-        prev = cur;
-        return same;
-      },
-      { timeout: 40_000, intervals: [100] },
-    )
-    .toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__truss?.settled() ?? false), { timeout: 90_000, intervals: [250] }).toBe(true);
+  await page.waitForTimeout(200); // let the last frame reach the canvas
 }
 
 async function open(page: Page): Promise<void> {
@@ -142,7 +139,7 @@ test('a failing joint collapses the truss during Replay, settles, and restores o
   expect(Buffer.compare(frames[0]!, intact)).not.toBe(0);
 
   // ...then comes to rest: two shots a moment apart are identical and differ from the intact truss
-  await page.waitForTimeout(4500);
+  await waitForRest(page);
   const rest = await shot(page);
   await page.waitForTimeout(700);
   expect(Buffer.compare(rest, await shot(page))).toBe(0);

@@ -384,3 +384,24 @@ test('Checks tab: summary, tables, snow until it FAILS, failing member row selec
   await expect(panel.locator('.ui-checks-banner')).toContainText('deflection');
   expect(errors).toEqual([]);
 });
+
+test('legend: collapsed on a phone-sized screen, opens and closes from its title', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  const toggle = page.getByRole('button', { name: /Force in each member/ });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.ui-legend-bands')).toBeHidden();
+  const closed = await page.locator('.ui-legend').boundingBox();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.ui-legend-bands')).toBeVisible();
+  const opened = await page.locator('.ui-legend').boundingBox();
+  expect(opened!.height).toBeGreaterThan(closed!.height * 3);
+  await toggle.click();
+  await expect(page.locator('.ui-legend-bands')).toBeHidden();
+  expect(errors).toEqual([]);
+  await context.close();
+});

@@ -44,6 +44,8 @@ export interface TrussDebug {
   nodes(): string[];
   /** True while a collapse is showing. */
   collapsed(): boolean;
+  /** True once a showing collapse has come to rest (the canvas stops changing). */
+  settled(): boolean;
 }
 
 const MIN_ZOOM = 0.05;
@@ -102,6 +104,7 @@ export class MainScene extends Phaser.Scene {
       },
       nodes: () => this.lastFrame?.joints.map((j) => j.node) ?? [],
       collapsed: () => this.collapse?.active ?? false,
+      settled: () => this.collapse?.settled ?? false,
     };
     this.events.once('shutdown', () => {
       this.collapse?.destroy();

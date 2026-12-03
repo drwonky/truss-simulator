@@ -48,6 +48,14 @@ export class CollapseAnimation {
     return this.sim !== null;
   }
 
+  /** True once the collapse has finished moving: the picture no longer changes. */
+  get settled(): boolean {
+    const sim = this.sim;
+    if (!sim) return false;
+    const last = Math.max(0, ...(this.model?.plan.map((p) => p.time) ?? []));
+    return sim.done && sim.time > last + BURST_MS;
+  }
+
   /** Floor level (world y) while active, for framing the camera. */
   get floorTop(): number | null {
     return this.model?.floor.top ?? null;
