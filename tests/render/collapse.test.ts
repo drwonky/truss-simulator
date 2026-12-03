@@ -4,7 +4,9 @@ import { runPipeline } from '@/app';
 import { defaultLoadInputs } from '@/loads';
 import { buildVizFrame, registerVizModes, type VizFrame } from '@/viz';
 import { DEFAULT_SKETCH_STYLE } from '@/render/sketch';
+import { builtInTemplates } from '@/templates';
 import {
+  MAX_SPEED,
   ROLLER_ROD,
   buildCollapseModel,
   createCollapseSim,
@@ -209,4 +211,66 @@ describe('collapse simulation', () => {
       expect(Math.hypot(p.x - b.x, p.y - b.y)).toBeLessThan(4);
     }
   });
+});
+
+describe('collapse with real bolted failures', () => {
+  const settings = {
+    mode: 'tensionCompression',
+    view: 'envelope',
+    exaggeration: 'auto',
+    showDeflected: false,
+    showUndeformedGhost: false,
+    showLoads: true,
+    showReactions: true,
+    showForceLabels: false,
+    loadFactor: 0.6,
+    selected: null,
+  } as const;
+
+  for (const template of builtInTemplates) {
+    it(`${template.id}: both heels and the peak fail without anything leaving the scene`, () => {
+      const out = runPipeline({
+        templateId: template.id,
+        params: {},
+        loads: defaultLoadInputs(),
+        connection: 'bolted',
+        bolt: { diameter: 0.5, perPiece: 1, plateThickness: 0.25 },
+      });
+      if (!out.ok || !out.joints) throw new Error('pipeline failed');
+      const f = buildVizFrame(out.run, out.truss, settings, out.joints);
+      const supports = f.supports.slice().sort((a, b) => a.at.x - b.at.x);
+      const peak = f.joints.slice().sort((a, b) => b.at.y - a.at.y)[0]!;
+      const targets = [supports[0]!.node, supports[supports.length - 1]!.node, peak.node];
+      const cases: CollapseFailure[] = targets.flatMap((node) => {
+        const check = out.joints!.envelope.find((c) => c.node === node);
+        const worst = check?.pieces.slice().sort((a, b) => b.ratio - a.ratio)[0];
+        return worst ? [{ node, members: [...worst.members], atLoadFactor: 0.5 }] : [];
+      });
+      if (f.failure) cases.push(f.failure); // the one the app would animate
+      expect(cases.length).toBeGreaterThan(0);
+
+      const xs = f.joints.map((j) => j.at.x);
+      const span = Math.max(...xs) - Math.min(...xs);
+      for (const failure of cases) {
+        const model = buildCollapseModel(f, failure);
+        const sim = createCollapseSim(Matter, model);
+        const top = Math.min(...model.bodies.map((b) => b.y - b.length / 2));
+        for (let t = 0; t < 4500 && !sim.done; t += 16) {
+          sim.advance(16);
+          for (const b of model.bodies) {
+            const p = sim.pose(b.id)!;
+            const where = `${template.id} ${failure.node}/${failure.members.join('+')} ${b.member}`;
+            expect(p.x, where).toBeGreaterThan(Math.min(...xs) - span);
+            expect(p.x, where).toBeLessThan(Math.max(...xs) + span);
+            expect(p.y, where).toBeGreaterThan(top - 0.25 * span);
+            expect(p.y, where).toBeLessThan(model.floor.top + 2);
+          }
+        }
+        const where = `${template.id} ${failure.node}`;
+        expect(sim.peakSpeed, where).toBeLessThan(MAX_SPEED); // never needed the safety limit
+        expect(sim.done, where).toBe(true);
+        expect(sim.speed, where).toBeLessThan(1); // pieces are (nearly) at rest
+      }
+    });
+  }
 });

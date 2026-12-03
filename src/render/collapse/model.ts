@@ -344,35 +344,39 @@ export function buildCollapseModel(frame: VizFrame, failure: CollapseFailure, op
 
   /* ---- collision filters ---- */
   // Members that touch (share a joint) or overlap at the start must not collide with each other, or
-  // the joint would blow apart. Group members with a distance-2 colouring of that "conflict" graph;
-  // each group is one filter bit, and a member's mask leaves out the groups of its conflicts.
+  // the joint would blow apart. Matter filters whole (compound) bodies, so this works on rigid
+  // groups: colour the groups with a distance-2 colouring of the "conflict" graph; each colour is one
+  // filter bit, and a group's mask leaves out the colours of the groups it conflicts with.
   const n = bodies.length;
-  const conflict: Set<number>[] = Array.from({ length: n }, () => new Set<number>());
+  const conflict = new Map<number, Set<number>>();
+  for (const b of bodies) conflict.set(b.group, new Set<number>());
   const link = (a: number, b: number): void => {
-    if (a === b) return;
-    conflict[a]!.add(b);
-    conflict[b]!.add(a);
+    const ga = bodies[a]!.group;
+    const gb = bodies[b]!.group;
+    if (ga === gb) return;
+    conflict.get(ga)!.add(gb);
+    conflict.get(gb)!.add(ga);
   };
   for (const list of byNode.values()) for (const a of list) for (const b of list) link(a.body, b.body);
   const polys = bodies.map((b) => corners(b));
   for (let i = 0; i < n; i++) for (let k = i + 1; k < n; k++) if (penetration(polys[i]!, polys[k]!) > 0.05) link(i, k);
-  const colour: number[] = Array.from({ length: n }, () => -1);
-  for (let i = 0; i < n; i++) {
+  const colour = new Map<number, number>();
+  for (const [g, near] of conflict) {
     const used = new Set<number>();
-    for (const a of conflict[i]!) {
-      if (colour[a]! >= 0) used.add(colour[a]!);
-      for (const b of conflict[a]!) if (b !== i && colour[b]! >= 0) used.add(colour[b]!);
+    for (const a of near) {
+      if (colour.has(a)) used.add(colour.get(a)!);
+      for (const b of conflict.get(a)!) if (b !== g && colour.has(b)) used.add(colour.get(b)!);
     }
     let c = 0;
     while (used.has(c)) c++;
-    colour[i] = c % MEMBER_BITS;
+    colour.set(g, c % MEMBER_BITS);
   }
   const bit = (c: number): number => (1 << (FIRST_MEMBER_BIT + c)) >>> 0;
-  for (let i = 0; i < n; i++) {
+  for (const b of bodies) {
     let mask = (GROUND_CATEGORY | (((1 << MEMBER_BITS) - 1) << FIRST_MEMBER_BIT)) >>> 0;
-    for (const a of conflict[i]!) if (colour[a] !== colour[i]) mask = (mask & ~bit(colour[a]!)) >>> 0;
-    bodies[i]!.category = bit(colour[i]!);
-    bodies[i]!.mask = mask;
+    for (const a of conflict.get(b.group)!) if (colour.get(a) !== colour.get(b.group)) mask = (mask & ~bit(colour.get(a)!)) >>> 0;
+    b.category = bit(colour.get(b.group)!);
+    b.mask = mask;
   }
 
   /* ---- the failing joint ---- */
