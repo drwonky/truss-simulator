@@ -14,8 +14,15 @@ export interface TrussDefaults {
   lumber?: string;
   /** Section for every member unless overridden below or per member. Default '2x4'. */
   section?: SectionId;
+  /** Both chords (legacy shorthand); topChordSection / bottomChordSection take precedence. */
   chordSection?: SectionId;
+  topChordSection?: SectionId;
+  bottomChordSection?: SectionId;
   webSection?: SectionId;
+  /** Lumber record per role; each falls back to `lumber`. Overhang tails count as top chord. */
+  topChordLumber?: string;
+  bottomChordLumber?: string;
+  webLumber?: string;
   /** Truss spacing on center, inches. Default 24. */
   spacing?: number;
   /** Joint type for every joint. Default 'plate'. */

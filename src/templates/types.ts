@@ -12,12 +12,16 @@ export interface ParamCondition {
   min?: number;
   max?: number;
   equals?: ParamValue;
+  /** The other parameter's value is anything but this. */
+  notEquals?: ParamValue;
 }
 
 interface ParamBase {
   /** Label for the generated form. */
   title: string;
   description?: string;
+  /** Section heading the field is listed under in forms (consecutive fields with the same group share one heading). */
+  group?: string;
   /** Show this field only while the condition holds (forms only). */
   visibleWhen?: ParamCondition;
   /** Shown but greyed out (read-only) unless the condition holds (forms only). */

@@ -18,6 +18,9 @@ import mt20Json from './plates/mitek-mt20.json';
 import tpi1FactorsJson from './plates/tpi1-factors.json';
 import snowRegionsJson from './snow-regions.json';
 import boltsJson from './bolts.json';
+import engineeredJson from './walls/engineered.json';
+import postsJson from './walls/posts.json';
+import wallDesignJson from './walls/wall-design.json';
 
 import lumberSchema from './schemas/lumber.schema.json';
 import adjustmentsSchema from './schemas/adjustments.schema.json';
@@ -26,6 +29,9 @@ import plateSchema from './schemas/plate.schema.json';
 import tpi1FactorsSchema from './schemas/tpi1-factors.schema.json';
 import snowRegionsSchema from './schemas/snow-regions.schema.json';
 import boltsSchema from './schemas/bolts.schema.json';
+import engineeredSchema from './schemas/engineered-beams.schema.json';
+import postsSchema from './schemas/posts.schema.json';
+import wallDesignSchema from './schemas/wall-design.schema.json';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -238,6 +244,133 @@ export interface BoltData {
     EsSource: string;
   };
   groupAction: { gammaCoefficient: number; gammaSource: string };
+  /** Group action constant for wood side members (NDS 11.3.6). */
+  woodGroupAction: { gammaCoefficient: number; gammaSource: string };
+  /** Bolt spacing, end and edge distance multipliers of D (NDS Tables 12.5.1A-D). */
+  spacing: {
+    source: string;
+    parallel: { inRowD: number; betweenRowsD: number; edgeD: number; endCompressionD: number; endTensionD: number };
+    perpendicular: {
+      inRowD: number;
+      loadedEdgeD: number;
+      unloadedEdgeD: number;
+      endD: number;
+      betweenRows: { lowRatio: number; lowD: number; highRatio: number; highD: number };
+    };
+  };
+}
+
+/** Reference design values (psi) of an engineered beam product or of timber posts. */
+export interface BeamValues {
+  Fb: number;
+  Ft: number;
+  Fv: number;
+  FcPerp: number;
+  Fc: number;
+  E: number;
+  Emin: number;
+  G: number;
+}
+
+/** An engineered beam product (LVL or glulam) from walls/engineered.json. */
+export interface EngineeredProduct {
+  id: string;
+  kind: 'lvl' | 'glulam';
+  label: string;
+  source: string;
+  layup?: string;
+  values: BeamValues;
+  /** LVL: Fb x (referenceDepth / d)^exponent. */
+  depthAdjustment?: { referenceDepthIn: number; exponent: number };
+  /** Glulam: volume factor CV (NDS 5.3.6). */
+  volumeFactor?: { exponent: number; referenceWidthIn: number; referenceDepthIn: number; referenceLengthFt: number };
+  /** Whether the NDS bearing area factor Cb applies to Fc,perp. */
+  bearingAreaFactor: boolean;
+  unitWeightPcf: number;
+  unitWeightSource: string;
+  plyThicknessIn?: number;
+  plyCounts?: number[];
+  widthsIn?: number[];
+  depthsIn: number[];
+  notes?: string[];
+}
+
+export interface EngineeredFile {
+  provenance: { source: string; checked: string; illustrative: string };
+  products: EngineeredProduct[];
+}
+
+export interface PostSpecies {
+  id: string;
+  label: string;
+  /** Lumber record used for the dimension lumber sizes (4x4, 4x6). */
+  dimensionLumber: string;
+  /** Posts and Timbers values (NDS Supplement Table 4D) for 5x5 and larger. */
+  timbers: {
+    grade: string;
+    G: number;
+    values: Omit<BeamValues, 'G'>;
+    sizeFactorFc: number;
+    tables: string;
+  };
+}
+
+export interface PostSize {
+  id: string;
+  nominal: string;
+  /** Dimension through which bolts pass when a beam sandwiches the post (in). */
+  thicknessIn: number;
+  /** Dimension along the beam (in). */
+  widthIn: number;
+  kind: 'dimension' | 'timber';
+}
+
+export interface PostsFile {
+  provenance: { source: string; checked: string; illustrative: string };
+  species: PostSpecies[];
+  sizes: PostSize[];
+}
+
+export interface WallDesignData {
+  provenance: { source: string; checked: string; illustrative: string };
+  studWall: {
+    studs: { id: string; wallDepthIn: number; flatUseFactor: number }[];
+    flatUseSource: string;
+    spacingsIn: number[];
+    defaultHeightIn: number;
+    heightNote: string;
+    plateCount: number;
+    plateThicknessIn: number;
+    defaultWallWeightPsf: number;
+    wallWeightNote: string;
+    irc: {
+      source: string;
+      tableNote: string;
+      table: { id: string; maxHeightFt: number; maxSpacingRoofOnlyIn: number; maxSpacingRoofAndOneFloorIn: number }[];
+      bearingRule: {
+        section: string;
+        text: string;
+        trussSpacingOverIn: number;
+        studSpacingIn: number;
+        withinIn: number;
+        /** A double top plate at least this wide (two 2x6) is exempt. */
+        exemptWallDepthIn: number;
+        reading: string;
+      };
+    };
+  };
+  postBeam: {
+    defaultPostHeightIn: number;
+    defaultNotchDepthIn: number;
+    defaultLateralPercent: number;
+    lateralNote: string;
+    boltDiametersIn: number[];
+    steelCapThicknessIn: number;
+    dimensionBeam: { nominalSizes: string[]; pliesPerSide: number[]; pliesTop: number[]; unitWeightPcf: number; unitWeightSource: string };
+    maxBoltsPerRow: number;
+    maxBoltColumns: number;
+    maxCapBolts: number;
+  };
 }
 
 export class DataValidationError extends Error {
@@ -268,6 +401,9 @@ const validatePlate = compileSchema('plate', plateSchema);
 const validateTpi1 = compileSchema('tpi1-factors', tpi1FactorsSchema);
 const validateSnow = compileSchema('snow-regions', snowRegionsSchema);
 const validateBolts = compileSchema('bolts', boltsSchema);
+const validateEngineered = compileSchema('engineered-beams', engineeredSchema);
+const validatePosts = compileSchema('posts', postsSchema);
+const validateWallDesign = compileSchema('wall-design', wallDesignSchema);
 
 function check<T>(file: string, validate: ValidateFunction, data: unknown): T {
   if (!validate(data)) {
@@ -443,6 +579,46 @@ const BOLTS = check<BoltData>('bolts.json', validateBolts, boltsJson);
 
 export function getBoltData(): BoltData {
   return BOLTS;
+}
+
+// ---------------------------------------------------------------------------
+// Walls and beams: engineered beams, posts, wall design inputs
+// ---------------------------------------------------------------------------
+
+const ENGINEERED = check<EngineeredFile>('walls/engineered.json', validateEngineered, engineeredJson);
+assertUniqueIds('engineered beam product', ENGINEERED.products.map((p) => p.id));
+const POSTS = check<PostsFile>('walls/posts.json', validatePosts, postsJson);
+assertUniqueIds('post species', POSTS.species.map((p) => p.id));
+assertUniqueIds('post size', POSTS.sizes.map((p) => p.id));
+const WALL_DESIGN = check<WallDesignData>('walls/wall-design.json', validateWallDesign, wallDesignJson);
+for (const sp of POSTS.species) getLumber(sp.dimensionLumber);
+
+export function getEngineeredFile(): EngineeredFile {
+  return ENGINEERED;
+}
+
+export function listEngineeredProducts(): EngineeredProduct[] {
+  return [...ENGINEERED.products];
+}
+
+export function getEngineeredProduct(id: string): EngineeredProduct {
+  const p = ENGINEERED.products.find((x) => x.id === id);
+  if (!p) throw new Error(`Unknown engineered beam product "${id}"`);
+  return p;
+}
+
+export function getPostsFile(): PostsFile {
+  return POSTS;
+}
+
+export function getPostSpecies(id: string): PostSpecies {
+  const s = POSTS.species.find((x) => x.id === id);
+  if (!s) throw new Error(`Unknown post species "${id}"`);
+  return s;
+}
+
+export function getWallDesignData(): WallDesignData {
+  return WALL_DESIGN;
 }
 
 // ---------------------------------------------------------------------------

@@ -50,6 +50,23 @@ describe('schema form', () => {
     expect(field.classList.contains('ui-disabled')).toBe(false);
   });
 
+  it('notEquals: a field is hidden while another one has that value', () => {
+    const cond: ParamSchema = {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', title: 'Mode', enum: ['a', 'b'], default: 'a' },
+        extra: { type: 'number', title: 'Extra', unit: 'none', default: 1, visibleWhen: { param: 'mode', notEquals: 'a' } },
+      },
+    };
+    createSchemaForm(host, cond, {}, () => undefined);
+    const wrap = (): HTMLElement => input('Extra').closest('.ui-field') as HTMLElement;
+    expect(wrap().hidden).toBe(true);
+    const sel = host.querySelector('select') as HTMLSelectElement;
+    sel.value = 'b';
+    sel.dispatchEvent(new Event('change'));
+    expect(wrap().hidden).toBe(false);
+  });
+
   it('shows a field only while its visibleWhen condition holds', () => {
     const cond: ParamSchema = {
       type: 'object',

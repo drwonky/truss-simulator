@@ -9,6 +9,7 @@
 import type { Checks, MemberCheck } from '@/design';
 import { DEFAULT_BEARING_WIDTH, DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design';
 import { trimNumber, withThousands } from '@/units';
+import { lumberShortLabel } from '@/data/lumberLabel';
 import { ROLE_LABEL } from './csv';
 import { el, nextId } from './dom';
 
@@ -40,6 +41,8 @@ export interface ChecksPanel {
   getSettings(): ChecksSettings;
   destroy(): void;
 }
+
+const sizeLabel = (m: { section: string; lumber: string }): string => `${m.section} ${lumberShortLabel(m.lumber)}`;
 
 type SortKey = 'member' | 'type' | 'section' | 'combo' | 'axial' | 'fb' | 'fv' | 'csi' | 'governs' | 'result';
 
@@ -129,7 +132,7 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     switch (key) {
       case 'member': return m.name;
       case 'type': return ROLE_LABEL[m.role];
-      case 'section': return m.section;
+      case 'section': return sizeLabel(m);
       case 'combo': return m.comboLabel;
       case 'axial': return m.fc > m.ft ? -m.fc : m.ft;
       case 'fb': return m.fb;
@@ -208,7 +211,7 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     for (const m of rows) {
       const tr = el('tr', { 'data-member': m.member, tabindex: '0', 'aria-selected': 'false', class: m.ok ? '' : 'fails' });
       const axial = m.fc > m.ft ? `${n0(m.fc)} C` : m.ft > 0 ? `${n0(m.ft)} T` : '0';
-      const cells = [m.name, ROLE_LABEL[m.role], m.section, m.comboLabel, axial, n0(m.fb), n0(m.fv), ratioText(m.csi), m.mode, resultText(m.ok)];
+      const cells = [m.name, ROLE_LABEL[m.role], sizeLabel(m), m.comboLabel, axial, n0(m.fb), n0(m.fv), ratioText(m.csi), m.mode, resultText(m.ok)];
       cells.forEach((text, i) => tr.append(el('td', { class: COLS[i]?.numeric ? 'num' : '' }, text)));
       tr.addEventListener('click', () => choose(m.member));
       tr.addEventListener('keydown', (e) => {

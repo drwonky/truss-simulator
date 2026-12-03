@@ -72,7 +72,7 @@ describe('parameter schemas', () => {
   it('shares the default envelope: 28 ft span, 6/12, 24" overhang, 3.5" heel, 24" spacing', () => {
     for (const id of ['queen-post', 'fink', 'howe', 'pratt', 'fan']) {
       const d = defaultParams((getTemplate(id) as Template).paramSchema);
-      expect(d).toMatchObject({ span: 336, overhang: 24, heelHeight: 3.5, spacing: 24, chordSection: '2x4', webSection: '2x4' });
+      expect(d).toMatchObject({ span: 336, overhang: 24, heelHeight: 3.5, spacing: 24, topChordSection: '2x4', bottomChordSection: '2x4', webSection: '2x4', topChordLumber: 'spf-no2' });
       expect(d.pitch).toBeCloseTo(riseToAngle(6), 12);
     }
   });
@@ -325,7 +325,7 @@ describe('hand-computed geometry', () => {
   });
 
   it('applies spacing, sections and heel height', () => {
-    const m = getTemplate('fink')?.build({ spacing: 16, chordSection: '2x6', webSection: '2x3', heelHeight: 12 }) as TrussModel;
+    const m = getTemplate('fink')?.build({ spacing: 16, topChordSection: '2x6', bottomChordSection: '2x6', webSection: '2x3', heelHeight: 12 }) as TrussModel;
     expect(m.spacing).toBe(16);
     expect(new Set(m.members.filter((x) => x.role !== 'web').map((x) => x.section))).toEqual(new Set(['2x6']));
     expect(new Set(m.members.filter((x) => x.role === 'web').map((x) => x.section))).toEqual(new Set(['2x3']));

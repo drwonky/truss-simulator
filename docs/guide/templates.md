@@ -4,6 +4,12 @@ How to pick a starting truss shape from the catalog (common, scissor, and other 
 
 > To be written in Phase 10.
 
+## Lumber for each part
+
+Every template has three groups of lumber fields at the bottom of the Template tab: **Top chord**, **Bottom chord** and **Webs**. Each group has its own **Size** (default 2x4) and its own **Species / grade** (default Spruce-Pine-Fir No. 1/No. 2; Douglas Fir-Larch, Hem-Fir and Southern Pine No. 2 and two machine stress rated grades are also listed). Overhang tails count as top chord. For example, a 2x6 Southern Pine top chord over a 2x4 SPF bottom chord and webs is a normal choice.
+
+Each member is analysed and checked with its own size and species: its own modulus of elasticity, design values and specific gravity. At a plate joint where different species meet, the plate check uses the lowest plate value of the members in each piece; at a bolted joint each member's own dowel bearing strength is used. The Results and Checks tables show the size and species / grade of each member (for example "2x6 SYP No.2"). Older saved settings that have a single chord size load as the same size for both chords.
+
 ## Scissor
 
 A scissor truss has bottom chords that slope up toward the middle, giving a vaulted ceiling. Set the top chord pitch and the (flatter) bottom chord pitch.

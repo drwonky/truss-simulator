@@ -12,7 +12,7 @@ import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { runChecks } from '@/design';
-import { createChecksPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { createChecksPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -20,6 +20,7 @@ const TABS = [
   'Geometry',
   'Webs',
   'Supports',
+  'Walls & Beams',
   'Material & Connections',
   'Loads',
   'Results',
@@ -119,6 +120,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     settings: DEFAULT_CHECKS_SETTINGS,
     onSettings: () => recompute(),
   });
+  const wallsPanel = createWallsPanel(panels['Walls & Beams']);
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
   const jointTable = createJointTable(jointPanel);
@@ -142,6 +144,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     checksPanel.update(
       out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}) }) : null,
     );
+    wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
   };
 
@@ -353,7 +356,15 @@ function start(): void {
       return e.getBoundingClientRect();
     };
     const bar = inset(area.querySelector('.ui-viz'));
-    const leg = inset(area.querySelector('.ui-legend'));
+    let leg = inset(area.querySelector('.ui-legend'));
+    // A short canvas (phone with the split bar dragged up): the legend would sit on top of the toolbar.
+    // Hide it (visibility keeps its size, so this does not flicker) until there is room for both.
+    const legendNode = area.querySelector('.ui-legend');
+    if (legendNode instanceof HTMLElement && leg) {
+      const squeezed = bar !== null && leg.top < bar.bottom + 4;
+      legendNode.classList.toggle('ui-legend-squeezed', squeezed);
+      if (squeezed) leg = null;
+    }
     const next: FitInsets = { top: bar ? bar.bottom - box.top + 4 : 0, right: 0, bottom: 0, left: 0 };
     // Wide canvas: keep the legend's column clear. Narrow: keep its rows clear instead.
     if (leg && box.width >= 2.5 * leg.width) next.left = leg.right - box.left + 4;

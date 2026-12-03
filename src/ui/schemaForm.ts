@@ -29,6 +29,7 @@ export function createSchemaForm(
   const holds = (c: ParamCondition): boolean => {
     const v = current[c.param];
     if (c.equals !== undefined && v !== c.equals) return false;
+    if (c.notEquals !== undefined && v === c.notEquals) return false;
     if (c.min !== undefined && Number(v) < c.min) return false;
     if (c.max !== undefined && Number(v) > c.max) return false;
     return true;
@@ -46,7 +47,17 @@ export function createSchemaForm(
     }
   };
 
+  let host: HTMLElement = form;
+  let lastGroup: string | undefined;
   for (const [key, spec] of Object.entries(schema.properties)) {
+    if (spec.group !== lastGroup) {
+      lastGroup = spec.group;
+      if (spec.group) {
+        host = el('div', { class: 'ui-group' });
+        host.append(el('div', { class: 'ui-group-title' }, spec.group));
+        form.append(host);
+      } else host = form;
+    }
     const init = values[key] ?? spec.default;
     current[key] = init;
     const fire = (v: ParamValue): void => {
@@ -69,7 +80,7 @@ export function createSchemaForm(
       });
       numeric.set(key, f);
       fields.set(key, f.el);
-      form.append(f.el);
+      host.append(f.el);
     } else if (spec.type === 'string') {
       const id = nextId('ui-sel');
       const wrap = el('div', { class: 'ui-field' });
@@ -86,7 +97,7 @@ export function createSchemaForm(
         select.value = String(v);
       });
       fields.set(key, wrap);
-      form.append(wrap);
+      host.append(wrap);
     } else {
       const id = nextId('ui-chk');
       const wrap = el('div', { class: 'ui-field ui-check' });
@@ -98,8 +109,8 @@ export function createSchemaForm(
         box.checked = Boolean(v);
       });
       fields.set(key, wrap);
-      form.append(wrap);
-      if (spec.description) form.append(el('div', { class: 'ui-hint ui-check-hint' }, spec.description));
+      host.append(wrap);
+      if (spec.description) host.append(el('div', { class: 'ui-hint ui-check-hint' }, spec.description));
     }
   }
   updateVisibility();

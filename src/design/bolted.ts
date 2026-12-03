@@ -69,14 +69,31 @@ export interface SingleBoltResult {
   Kth: number;
 }
 
-/** Reference lateral design value of one bolt in double shear (NDS Table 12.3.1A, 12.3.1B). */
-export function singleBoltZ(inp: SingleBoltInput): SingleBoltResult {
-  const { D, lm, ls, G, theta } = inp;
-  const { Fyb } = getBoltData().bolts;
-  const { Fes } = getBoltData().sidePlates;
-  const Fem = femAtAngle(G, D, theta);
+export interface DoubleShearInput {
+  /** Bolt diameter, in. */
+  D: number;
+  /** Main member thickness, in. */
+  lm: number;
+  /** Side member thickness (each side), in. */
+  ls: number;
+  /** Dowel bearing strengths of the main and side members at their load angles, psi. */
+  Fem: number;
+  Fes: number;
+  /** Bolt bending yield strength, psi. */
+  Fyb: number;
+  /** Largest angle between the load and the grain of any member in the connection, degrees (Table 12.3.1B). */
+  thetaMax: number;
+}
+
+/**
+ * Reference lateral design value of one bolt in double shear (NDS Table 12.3.1A, equations
+ * 12.3-7 to 12.3-10, with Rd from Table 12.3.1B), for any combination of side members: steel
+ * plates (Fes = steel bearing strength) or wood (Fes from the side member's grain angle).
+ */
+export function doubleShearZ(inp: DoubleShearInput): SingleBoltResult {
+  const { D, lm, ls, Fem, Fes, Fyb, thetaMax } = inp;
   const Re = Fem / Fes;
-  const Kth = kTheta(theta);
+  const Kth = kTheta(thetaMax);
   const RdIm = 4 * Kth;
   const RdIs = 4 * Kth;
   const RdIIIs = 3.2 * Kth;
@@ -93,6 +110,42 @@ export function singleBoltZ(inp: SingleBoltInput): SingleBoltResult {
   return { Z: modes[mode], mode, modes, Fem, Fes, Re, Kth };
 }
 
+/** Reference lateral design value of one bolt in double shear, steel side plates (NDS Table 12.3.1A, 12.3.1B). */
+export function singleBoltZ(inp: SingleBoltInput): SingleBoltResult {
+  const { D, lm, ls, G, theta } = inp;
+  const { Fyb } = getBoltData().bolts;
+  const { Fes } = getBoltData().sidePlates;
+  return doubleShearZ({ D, lm, ls, Fem: femAtAngle(G, D, theta), Fes, Fyb, thetaMax: theta });
+}
+
+export interface WoodBoltInput {
+  D: number;
+  /** Main member thickness and side member thickness (each side), in. */
+  lm: number;
+  ls: number;
+  /** Specific gravities of the main and side members. */
+  Gm: number;
+  Gs: number;
+  /** Angles of the load to the grain in the main and in the side members, degrees. */
+  thetaM: number;
+  thetaS: number;
+}
+
+/** Bolt in double shear through a main member and two wood side members (NDS 12.3, wood-to-wood). */
+export function woodBoltZ(inp: WoodBoltInput): SingleBoltResult {
+  const { D, lm, ls, Gm, Gs, thetaM, thetaS } = inp;
+  const { Fyb } = getBoltData().bolts;
+  return doubleShearZ({
+    D,
+    lm,
+    ls,
+    Fem: femAtAngle(Gm, D, thetaM),
+    Fes: femAtAngle(Gs, D, thetaS),
+    Fyb,
+    thetaMax: Math.max(thetaM, thetaS),
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Group action factor (NDS 11.3.6)                                    */
 /* ------------------------------------------------------------------ */
@@ -106,16 +159,20 @@ export interface GroupActionInput {
   Em: number;
   /** Main member gross area, in^2. */
   Am: number;
-  /** Total steel side plate area (both plates), in^2. */
+  /** Total side member area (both sides), in^2. */
   As: number;
+  /** Side member modulus, psi (default: steel). */
+  Es?: number;
+  /** Load/slip modulus coefficient (gamma = coefficient D^1.5; default: steel side plates). */
+  gammaCoefficient?: number;
 }
 
-/** Group action factor Cg for a row of n bolts, steel side plates (NDS eq. 11.3-1). */
+/** Group action factor Cg for a row of n bolts (NDS eq. 11.3-1); steel side plates unless Es and gammaCoefficient are given. */
 export function groupActionFactor(inp: GroupActionInput): number {
   const { n, D, s, Em, Am, As } = inp;
   if (n <= 1) return 1;
-  const { Es } = getBoltData().sidePlates;
-  const gamma = getBoltData().groupAction.gammaCoefficient * D ** 1.5;
+  const Es = inp.Es ?? getBoltData().sidePlates.Es;
+  const gamma = (inp.gammaCoefficient ?? getBoltData().groupAction.gammaCoefficient) * D ** 1.5;
   const EmAm = Em * Am;
   const EsAs = Es * As;
   const u = 1 + gamma * (s / 2) * (1 / EmAm + 1 / EsAs);

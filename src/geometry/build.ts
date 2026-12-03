@@ -56,7 +56,16 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
 
   const d = { ...BUILD_DEFAULTS, ...def.defaults };
   const chordSection: SectionId = def.defaults?.chordSection ?? d.section;
-  const webSection: SectionId = def.defaults?.webSection ?? d.section;
+  const roleSection: Record<TrussMember['role'], SectionId> = {
+    topChord: def.defaults?.topChordSection ?? chordSection,
+    bottomChord: def.defaults?.bottomChordSection ?? chordSection,
+    web: def.defaults?.webSection ?? d.section,
+  };
+  const roleLumber: Record<TrussMember['role'], string> = {
+    topChord: def.defaults?.topChordLumber ?? d.lumber,
+    bottomChord: def.defaults?.bottomChordLumber ?? d.lumber,
+    web: def.defaults?.webLumber ?? d.lumber,
+  };
 
   /* 1. envelope */
   let envelope: Envelope;
@@ -244,8 +253,8 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
         role,
         start: s.start,
         end: s.end,
-        section: m.section ?? (m.kind === 'chord' ? chordSection : webSection),
-        lumber: m.lumber ?? d.lumber,
+        section: m.section ?? roleSection[role],
+        lumber: m.lumber ?? roleLumber[role],
         releaseStart: m.kind === 'web',
         releaseEnd: m.kind === 'web',
       });

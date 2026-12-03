@@ -53,7 +53,7 @@ for (const [name, url] of Object.entries(targets)) {
       const errors = watchErrors(page);
       await page.goto(url);
       await expect(page.locator('#game canvas')).toBeVisible();
-      await expect(page.locator('.tab')).toHaveCount(8);
+      await expect(page.locator('.tab')).toHaveCount(9);
       await expect.poll(() => canvasHasTruss(page), { timeout: 10_000 }).toBe(true);
       expect(errors).toEqual([]);
     });
@@ -253,6 +253,60 @@ test('bolted joints: options, joint table, and undersized bolts fail', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('Walls & Beams tab: stud wall verdict, post and beam sizes change with the post spacing, sketch, no console errors', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await expect(page.locator('.tab').nth(4)).toHaveText('Walls & Beams');
+  await page.getByRole('tab', { name: 'Walls & Beams' }).click();
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('2x6 studs at 16 in o.c. are fine');
+  await expect(panel.locator('table[aria-label="Wall loads"] tbody tr')).toHaveCount(2);
+  await expect(panel.locator('svg.ui-wall-sketch')).toBeVisible();
+  await panel.getByLabel('Wall type').selectOption('postBeam');
+  await panel.getByLabel('Beam material').selectOption('dimension');
+  const banner = panel.locator('.ui-checks-banner');
+  await expect(banner).toContainText('3-ply 2x12 on 4x6 posts at 8 ft');
+  const before = (await panel.locator('svg.ui-wall-sketch').innerHTML()).length;
+  const spacing = panel.getByRole('textbox', { name: 'Post spacing, center to center' });
+  await spacing.fill('12 ft');
+  await expect(banner).toContainText('FAILS');
+  await panel.getByLabel('Beam material').selectOption('lvl');
+  await expect(banner).toContainText('LVL');
+  await expect(banner).toContainText('at 12 ft');
+  for (const c of ['sandwich', 'saddle', 'top']) {
+    await panel.getByLabel('Beam connection').selectOption(c);
+    await expect(panel.locator('svg.ui-wall-sketch')).toBeVisible();
+  }
+  expect((await panel.locator('svg.ui-wall-sketch').innerHTML()).length).not.toBe(before);
+  // The wall follows the truss: a mono truss has two different walls.
+  await page.getByRole('tab', { name: 'Template' }).click();
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('mono');
+  await page.getByRole('tab', { name: 'Walls & Beams' }).click();
+  await expect(panel.locator('table[aria-label="Wall loads"] tbody tr')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test('phone, short canvas: the legend never sits on top of the view toolbar', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Walls & Beams' }).click();
+  const overlap = async (): Promise<boolean> =>
+    page.evaluate(() => {
+      const bar = document.querySelector('.ui-viz')?.getBoundingClientRect();
+      const leg = document.querySelector('.ui-legend') as HTMLElement | null;
+      if (!bar || !leg || leg.hidden || getComputedStyle(leg).visibility === 'hidden') return false;
+      const r = leg.getBoundingClientRect();
+      return r.top < bar.bottom && r.bottom > bar.top && r.left < bar.right && r.right > bar.left;
+    });
+  for (const flex of ['0 0 90px', '0 0 110px', '0 0 140px', '0 0 60%']) {
+    await page.evaluate((f) => { document.getElementById('canvas-area')!.style.flex = f; }, flex);
+    await page.waitForTimeout(400);
+    expect(await overlap(), flex).toBe(false);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('Fink web panel points: automatic by default (real positions shown, greyed out); untick to position them', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(targets['http (vite preview)']);
@@ -404,4 +458,30 @@ test('legend: collapsed on a phone-sized screen, opens and closes from its title
   await expect(page.locator('.ui-legend-bands')).toBeHidden();
   expect(errors).toEqual([]);
   await context.close();
+});
+
+test('Template tab: top chord size and species/grade are set separately and change the Checks and Results', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Template' }).click();
+  const tpl = page.locator('.tab-panel:not([hidden])');
+  for (const g of ['Top chord', 'Bottom chord', 'Webs']) {
+    await expect(tpl.locator('.ui-group', { hasText: g }).first()).toBeVisible();
+  }
+  const top = tpl.locator('.ui-group', { hasText: 'Top chord' });
+  await top.getByLabel('Size').selectOption('2x6');
+  await top.getByLabel('Species / grade').selectOption({ label: 'Southern Pine, No. 2' });
+  // Bottom chord and webs keep their defaults.
+  await expect(tpl.locator('.ui-group', { hasText: 'Bottom chord' }).getByLabel('Size')).toHaveValue('2x4');
+  await expect(tpl.locator('.ui-group', { hasText: 'Webs' }).getByLabel('Species / grade')).toHaveValue('spf-no2');
+
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('.ui-results tbody').first()).toContainText('2x6 SYP No.2');
+  await expect(page.locator('.ui-results tbody').first()).toContainText('2x4 SPF No.2');
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  const members = page.locator('.ui-checks-members tbody');
+  await expect(members).toContainText('2x6 SYP No.2');
+  await expect(members).toContainText('2x4 SPF No.2');
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-banner')).toBeVisible();
+  expect(errors).toEqual([]);
 });

@@ -6,3 +6,5 @@ export { createVizControls, createLegend, type VizControls, type VizControlsOpti
 export * from './jointTable';
 export * from './failureSequence';
 export * from './checksPanel';
+export * from './wallsPanel';
+export * from './wallSketch';

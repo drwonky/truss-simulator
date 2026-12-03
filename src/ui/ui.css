@@ -105,3 +105,39 @@
 .ui-checks .ui-table thead th { padding: 6px 8px; }
 .ui-checks .ui-table thead th:has(.ui-sort) { padding: 0; }
 .ui-checks .ui-heading { margin: 14px 0 4px; font-size: 14px; }
+
+/* Walls & Beams tab */
+.ui-walls { font-family: var(--font, system-ui, sans-serif); color: var(--ink, #2b2a26); font-size: 14px; }
+.ui-walls-forms { margin-bottom: 8px; }
+.ui-walls-forms .ui-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 16px; }
+.ui-walls-forms [hidden] { display: none; }
+.ui-walls .ui-heading { margin: 14px 0 4px; font-size: 14px; }
+.ui-walls .ui-table thead th { padding: 6px 8px; }
+.ui-walls .ui-table td { white-space: normal; }
+.ui-walls tr.fails td { color: #a3261b; font-weight: 600; }
+.ui-walls tr.selected { background: rgba(181, 84, 28, .14); }
+.ui-walls-facts { margin: 4px 0 8px; padding-left: 20px; font-size: 13px; }
+.ui-walls-facts li { margin: 3px 0; }
+.ui-wall-sketch { display: block; margin: 6px 0; }
+.ui-walls .ui-table[aria-label$='checks'] td:last-child { min-width: 260px; }
+/* Phones: each check becomes a small card (name, use and result on the first line, the numbers under it) instead of a sideways scroll. */
+@media (max-width: 700px) {
+  .ui-walls .ui-table[aria-label$='checks'] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ui-walls .ui-table[aria-label$='checks'], .ui-walls .ui-table[aria-label$='checks'] tbody { display: block; }
+  .ui-walls .ui-table[aria-label$='checks'] tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: 'check use result' 'gov gov gov' 'numbers numbers numbers'; gap: 2px 10px; padding: 8px 4px; border-bottom: 1px solid var(--line, #cfc6ad); }
+  .ui-walls .ui-table[aria-label$='checks'] td { display: block; padding: 0; border: 0; min-width: 0; white-space: normal; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(1) { grid-area: check; font-weight: 600; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(2) { grid-area: gov; color: var(--ink-soft, #6b665a); }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(2):not(:empty)::before { content: 'Governing load: '; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(3) { grid-area: use; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(4) { grid-area: result; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(5) { grid-area: numbers; font-size: 13px; overflow-wrap: anywhere; }
+}
+
+/* Grouped form fields (e.g. member size + species/grade per chord/web group) */
+.ui-group { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr); gap: 0 8px; margin: 2px 0 6px; padding-top: 6px; border-top: 1px solid var(--line, #d8d5cc); }
+.ui-group-title { grid-column: 1 / -1; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #6b685f); margin-bottom: 4px; }
+.ui-group .ui-field { margin-bottom: 6px; }
+.ui-walls-irc { margin: 8px 0; padding: 8px 10px; border-left: 3px solid #8a6d3b; background: #f6f0e3; font-size: 0.9rem; }
+.ui-walls-irc details { margin-top: 4px; }
+.ui-legend-squeezed { visibility: hidden; pointer-events: none; }

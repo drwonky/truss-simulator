@@ -245,7 +245,7 @@ describe('bearing', () => {
 
 describe('deflection', () => {
   it('total ratio = L / delta with L the span between bearings; limits are settings', () => {
-    const out = pipeline({ params: { chordSection: '2x6' } });
+    const out = pipeline({ params: { topChordSection: '2x6', bottomChordSection: '2x6' } });
     const c = runChecks(out.run, out.truss);
     const worst = Math.max(...out.run.combos.map((x) => x.maxDeflection));
     expect(c.deflection.total!.where).toBe('span');
@@ -350,7 +350,7 @@ describe('plate joints of the default Fink', () => {
 
 describe('envelope and governing combination', () => {
   it('each member\'s envelope check is its worst combination', () => {
-    const out = pipeline({ params: { chordSection: '2x6' } });
+    const out = pipeline({ params: { topChordSection: '2x6', bottomChordSection: '2x6' } });
     const c = runChecks(out.run, out.truss);
     for (const [i, m] of c.members.envelope.entries()) {
       const all = Object.values(c.members.byCombo).map((l) => l[i]!);
@@ -360,9 +360,9 @@ describe('envelope and governing combination', () => {
   });
 
   it('snow decides under D + S (CD 1.15); with no snow roof live D + Lr (CD 1.25) governs', () => {
-    const snowy = runChecks(pipeline({ params: { chordSection: '2x6' } }).run, pipeline().truss);
+    const snowy = runChecks(pipeline({ params: { topChordSection: '2x6', bottomChordSection: '2x6' } }).run, pipeline().truss);
     expect(snowy.members.envelope.find((m) => m.role === 'topChord')!.comboLabel).toBe('D + S');
-    const dry = pipeline({ params: { chordSection: '2x6' }, loads: withSnow(0) });
+    const dry = pipeline({ params: { topChordSection: '2x6', bottomChordSection: '2x6' }, loads: withSnow(0) });
     const c = runChecks(dry.run, dry.truss);
     const top = c.members.envelope.find((m) => m.name === 'C3-4')!;
     expect(top.comboLabel).toBe('D + Lr');
@@ -417,7 +417,7 @@ describe('default Fink at the default loads (30 psf snow, 24 in spacing, 28 ft s
   });
 
   it('deeper chords (2x6) carry it with room to spare', () => {
-    const out = pipeline({ params: { chordSection: '2x6' } });
+    const out = pipeline({ params: { topChordSection: '2x6', bottomChordSection: '2x6' } });
     const c = runChecks(out.run, out.truss);
     expect(c.summary.ok).toBe(true);
     expect(c.summary.worstMember!.ratio).toBeLessThan(0.7);
@@ -427,7 +427,7 @@ describe('default Fink at the default loads (30 psf snow, 24 in spacing, 28 ft s
 
 describe('bolted trusses', () => {
   it('reuse the bolted joint results and report no plates', () => {
-    const out = pipeline({ connection: 'bolted', params: { chordSection: '2x6' } });
+    const out = pipeline({ connection: 'bolted', params: { topChordSection: '2x6', bottomChordSection: '2x6' } });
     const c = runChecks(out.run, out.truss, { bolted: out.joints! });
     expect(c.plates).toBeNull();
     expect(c.bolted).toBe(out.joints);

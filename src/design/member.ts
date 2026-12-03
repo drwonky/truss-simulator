@@ -480,6 +480,8 @@ export interface MemberCheck extends MemberComboCheck {
   name: string;
   role: MemberInfo['role'];
   section: string;
+  /** Lumber record id of this member. */
+  lumber: string;
   length: number;
 }
 
@@ -600,7 +602,7 @@ export function checkMembers(run: AnalysisRun, truss: TrussModel = run.ctx.truss
     }
     if (!worst) continue;
     const info = run.ctx.members[m.id]!;
-    envelope.push({ ...worst, name: m.name ?? m.id, role: info.role, section: info.section, length: info.length });
+    envelope.push({ ...worst, name: m.name ?? m.id, role: info.role, section: info.section, lumber: info.lumber, length: info.length });
   }
   return { envelope, byCombo };
 }

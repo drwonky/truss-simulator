@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 
 function checks(over: Partial<Parameters<typeof runPipeline>[0]> = {}, opts: Parameters<typeof runChecks>[2] = {}) {
-  const out = runPipeline({ templateId: 'fink', params: { chordSection: '2x6' }, loads: defaultLoadInputs(), ...over });
+  const out = runPipeline({ templateId: 'fink', params: { topChordSection: '2x6', bottomChordSection: '2x6' }, loads: defaultLoadInputs(), ...over });
   if (!out.ok) throw new Error(out.error);
   return runChecks(out.run, out.truss, { ...(out.joints ? { bolted: out.joints } : {}), ...opts });
 }

@@ -3,6 +3,8 @@ export {
   checkBoltedJoints,
   checkCombo,
   singleBoltZ,
+  doubleShearZ,
+  woodBoltZ,
   groupActionFactor,
   femParallel,
   femPerpendicular,
@@ -13,6 +15,8 @@ export {
   BOLT_SPACING_FACTOR,
   type SingleBoltInput,
   type SingleBoltResult,
+  type DoubleShearInput,
+  type WoodBoltInput,
   type GroupActionInput,
 } from './bolted';
 export {
@@ -83,3 +87,4 @@ export {
   type PlateSize,
 } from './plates';
 export { runChecks, describeMember, type BoltedJointRow, type Checks, type ChecksOptions, type ChecksSummary, type CheckIssue } from './checks';
+export * as walls from './walls';
