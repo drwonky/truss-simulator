@@ -18,13 +18,13 @@ import {
 import { riseToAngle } from '@/units';
 import { memberKeys, mirrorMap, pinJointedRigidity } from './helpers';
 
-const IDS = ['king-post', 'queen-post', 'fink', 'howe', 'pratt', 'fan', 'scissor', 'mono', 'dual-pitch', 'attic'];
+const IDS = ['king-post', 'queen-post', 'fink', 'howe', 'pratt', 'fan', 'scissor', 'mono', 'dual-pitch', 'gambrel', 'attic'];
 const node = (m: TrussModel, id: string) => m.nodes.find((n) => n.id === id) as { id: string; x: number; y: number };
 
 describe('catalog and registry', () => {
   beforeAll(() => registerTemplates());
 
-  it('lists all ten templates in catalog order', () => {
+  it('lists all eleven templates in catalog order', () => {
     expect(builtInTemplates.map((t) => t.id)).toEqual(IDS);
     for (const t of builtInTemplates) {
       expect(getTemplate(t.id)).toBe(t);
@@ -183,7 +183,7 @@ describe('default models', () => {
   });
 
   it('determinate templates have exactly 2j unknowns', () => {
-    for (const id of ['king-post', 'fink', 'howe', 'pratt', 'fan', 'scissor', 'mono', 'dual-pitch']) {
+    for (const id of ['king-post', 'fink', 'howe', 'pratt', 'fan', 'scissor', 'mono', 'dual-pitch', 'gambrel']) {
       const r = pinJointedRigidity(getTemplate(id)?.build() as TrussModel);
       expect(r.unknowns, id).toBe(r.equations);
     }
@@ -259,34 +259,55 @@ describe('hand-computed geometry', () => {
     expect(m.nodes.filter((n) => n.id.startsWith('tcL'))).toHaveLength(3);
   });
 
-  it('Scissor: vaulted bottom chord with a center post', () => {
+  it('Scissor: vaulted bottom chord, angled Fink-style webs and a center post', () => {
     const m = getTemplate('scissor')?.build({ overhang: 0 }) as TrussModel;
-    // default 7/12 top, 3/12 bottom: apex (168, 3.5 + 42) under peak (168, 3.5 + 98)
-    expect(node(m, 'bcMid')).toMatchObject({ x: 168, y: 45.5 });
+    // default 7/12 top, 3/12 bottom, 5 webs: apex (168, 3.5 + 42) under peak (168, 3.5 + 98)
+    expect(node(m, 'bmid')).toMatchObject({ x: 168, y: 45.5 });
     expect(node(m, 'peak')).toMatchObject({ x: 168, y: 101.5 });
-    expect(node(m, 'bcL')).toMatchObject({ x: 84, y: 24.5 });
+    // W layout: top panel point at mid-slope, bottom panel point at a third of the span
     expect(node(m, 'tcL')).toMatchObject({ x: 84, y: 52.5 });
-    expect(m.members.find((x) => x.id === 'CP')).toMatchObject({ start: 'peak', end: 'bcMid' });
+    expect(node(m, 'bcL').x).toBeCloseTo(112, 9);
+    expect(m.members.find((x) => x.id === 'W5')).toMatchObject({ start: 'peak', end: 'bmid' });
+    expect(m.members.filter((x) => x.role === 'web')).toHaveLength(5);
   });
 
   it('Mono: high end on either side', () => {
     const right = getTemplate('mono')?.build({ overhang: 0 }) as TrussModel;
     expect(node(right, 'peak')).toMatchObject({ x: 192, y: 67.5 });
     expect(right.members.find((x) => x.id === 'EP')).toMatchObject({ start: 'heelR', end: 'peak', role: 'web' });
-    expect(node(right, 't1')).toMatchObject({ x: 48, y: 19.5 });
+    // 5 webs: t1 on the top chord (first gap 1.5 of 6.5 units), b2 on the bottom chord, ..., last web to the high heel
+    const x1 = (192 * 1.5) / 6.5;
+    expect(node(right, 't1').x).toBeCloseTo(x1, 9);
+    expect(node(right, 't1').y).toBeCloseTo(3.5 + x1 / 3, 9);
+    expect(node(right, 'b2')).toMatchObject({ y: 3.5 });
+    expect(right.members.find((x) => x.id === 'W5')).toMatchObject({ start: 't5', end: 'heelR' });
+    expect(right.members.filter((x) => x.role === 'web')).toHaveLength(6); // 5 webs + the end post
     const left = getTemplate('mono')?.build({ overhang: 0, highEnd: 'left' }) as TrussModel;
     expect(node(left, 'peak')).toMatchObject({ x: 0, y: 67.5 });
-    expect(node(left, 't1')).toMatchObject({ x: 144, y: 19.5 });
+    expect(node(left, 't1').x).toBeCloseTo(192 - x1, 9);
     expect(left.members.find((x) => x.id === 'EP')).toMatchObject({ start: 'heelL', end: 'peak' });
   });
 
-  it('Dual-pitch: break at 40% of the run, webs drop vertically', () => {
+  it('Dual-pitch: flat 3/12 lower slope, 6/12 above a break at 35% of the run, a W from the break', () => {
     const m = getTemplate('dual-pitch')?.build({ overhang: 0 }) as TrussModel;
-    expect(node(m, 'brL')).toMatchObject({ x: 67.2, y: 70.7 });
-    expect(node(m, 'bcL')).toMatchObject({ x: 67.2, y: 3.5 });
+    // break at 35% of the 168" half span: 58.8" from the bearing
+    expect(node(m, 'breakL1').x).toBeCloseTo(58.8, 9);
+    expect(node(m, 'breakL1').y).toBeCloseTo(3.5 + 58.8 / 4, 9);
     expect(node(m, 'peak').x).toBe(168);
-    expect(node(m, 'peak').y).toBeCloseTo(121.1, 9);
-    expect(m.members.map((x) => x.id)).toEqual(['TCL.1', 'TCL.2', 'TCR.1', 'TCR.2', 'BC.1', 'BC.2', 'BC.3', 'V1', 'D1', 'D2', 'V2']);
+    expect(node(m, 'peak').y).toBeCloseTo(3.5 + 58.8 / 4 + (168 - 58.8) / 2, 9);
+    expect(m.members.map((x) => x.id)).toEqual([
+      'TCL.1', 'TCL.2', 'TCR.1', 'TCR.2', 'BC.1', 'BC.2', 'BC.3', 'W1', 'W2', 'W3', 'W4',
+    ]);
+  });
+
+  it('Gambrel: 21/12 lower slope, 7/12 above a break at 35%, knee posts and a W', () => {
+    const m = getTemplate('gambrel')?.build({ overhang: 0 }) as TrussModel;
+    expect(node(m, 'breakL1').x).toBeCloseTo(58.8, 9);
+    expect(node(m, 'breakL1').y).toBeCloseTo(3.5 + (58.8 * 21) / 12, 9);
+    expect(node(m, 'bcL')).toMatchObject({ y: 3.5 });
+    expect(node(m, 'bcL').x).toBeCloseTo(58.8, 9);
+    expect(m.members.find((x) => x.id === 'KL')).toMatchObject({ start: 'breakL1', end: 'bcL', role: 'web' });
+    expect(m.members.filter((x) => x.role === 'web')).toHaveLength(6);
   });
 
   it('Attic: floor, knee-wall posts and a ceiling joist', () => {
@@ -383,11 +404,29 @@ function paramsArb(t: Template): fc.Arbitrary<TemplateParams> {
       out.bottomPitch = Math.min(out.bottomPitch as number, Math.atan(top * 0.45));
       if ((out.bottomPitch as number) < (props.bottomPitch as { minimum: number }).minimum) out.bottomPitch = (props.bottomPitch as { minimum: number }).minimum;
     }
-    if (t.id === 'fink') {
+    if (t.id === 'scissor' && (out.webs as number) % 2 === 0) out.webs = (out.webs as number) - 1; // odd only
+    if (t.id === 'fink' || t.id === 'scissor' || t.id === 'mono') {
       // web panel points must be in order and apart: either all automatic, or an evenly stepped run
+      const count = t.id === 'mono' ? 9 : 4;
+      const stepPct = t.id === 'mono' ? 10 : 20;
       const base = Math.min(Math.max(out.point1 as number, 6), 15);
-      const explicit = (out.point4 as number) > 47;
-      for (let i = 1; i <= 4; i++) out[`point${i}`] = explicit ? base + (i - 1) * 20 : 0;
+      const explicit = (out[`point${count}`] as number) > 47;
+      for (let i = 1; i <= count; i++) out[`point${i}`] = explicit ? base + (i - 1) * stepPct : 0;
+    }
+    if (t.id === 'dual-pitch' || t.id === 'gambrel') {
+      // the lower slope is flatter (dual-pitch) or steeper (gambrel) than the upper one; web points automatic
+      const lower = Math.tan(out.lowerPitch as number);
+      const upper = Math.tan(out.upperPitch as number);
+      if (t.id === 'dual-pitch') out.upperPitch = Math.atan(Math.max(upper, lower + 0.1));
+      if (t.id === 'dual-pitch') {
+        // keep the chords at least 2" apart at the break (flat lower slope, short span)
+        const need = (100 * 2.2) / (Math.tan(out.lowerPitch as number) * ((out.span as number) / 2));
+        out.breakPosition = Math.min(70, Math.max(out.breakPosition as number, need));
+      }
+      else out.upperPitch = Math.atan(Math.min(upper, lower - 0.1));
+      out.autoPoints = true;
+      if (t.id === 'gambrel') out.overhang = Math.min(out.overhang as number, 36);
+      for (let i = 1; i <= 3; i++) if (`point${i}` in out) out[`point${i}`] = 0;
     }
     if (t.id === 'attic') {
       const span = out.span as number;

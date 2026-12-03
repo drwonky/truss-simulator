@@ -258,9 +258,9 @@ test('Fink web panel points: automatic by default (real positions shown, greyed 
   await page.goto(targets['http (vite preview)']);
   const panel = page.locator('.tab-panel:not([hidden])');
   const auto = panel.getByLabel('Automatic web positions');
-  const p1 = panel.getByLabel('Web point 1 (top chord)', { exact: true });
-  const p2 = panel.getByLabel('Web point 2 (bottom chord)', { exact: true });
-  const p3 = panel.getByLabel('Web point 3 (top chord)', { exact: true });
+  const p1 = panel.getByLabel('Web point 1', { exact: true });
+  const p2 = panel.getByLabel('Web point 2', { exact: true });
+  const p3 = panel.getByLabel('Web point 3', { exact: true });
   // 4 webs, automatic: the classic W positions are shown, read-only; point 3 does not exist.
   await expect(auto).toBeChecked();
   await expect(p1).toHaveValue('50%');
@@ -274,7 +274,7 @@ test('Fink web panel points: automatic by default (real positions shown, greyed 
   await expect(p3).toBeVisible();
   await expect(p1).toHaveValue('25%');
   await expect(p3).toHaveValue('75%');
-  await expect(panel.getByLabel('Web point 4 (bottom chord)', { exact: true })).toBeHidden();
+  await expect(panel.getByLabel('Web point 4', { exact: true })).toBeHidden();
   // Untick: the fields unlock, starting from the positions shown; moving one redraws the truss.
   await auto.uncheck();
   await expect(p1).toBeEnabled();
@@ -295,5 +295,40 @@ test('Fink web panel points: automatic by default (real positions shown, greyed 
   await auto.check();
   await expect(p1).toHaveValue('25%');
   await expect(p1).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('Scissor web count: changing Webs redraws the truss', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('scissor');
+  const panel = page.locator('.tab-panel:not([hidden])');
+  const webs = panel.getByLabel('Webs', { exact: true });
+  await expect(webs).toHaveValue('5');
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await webs.fill('7');
+  await webs.press('Enter');
+  await expect(panel.getByLabel('Web point 3', { exact: true })).toBeVisible();
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  await expect(page.locator('.app-status')).toHaveText('');
+  expect(errors).toEqual([]);
+});
+
+test('Gambrel: pick it in the truss type picker, it renders and web count redraws it', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('gambrel');
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.getByLabel('Lower pitch', { exact: true })).toBeVisible();
+  const webs = panel.getByLabel('Webs', { exact: true });
+  await expect(webs).toHaveValue('6');
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await webs.fill('8');
+  await webs.press('Enter');
+  await expect(panel.getByLabel('Web point 2', { exact: true })).toBeVisible();
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  await expect(page.locator('.app-status')).toHaveText('');
   expect(errors).toEqual([]);
 });

@@ -1,11 +1,23 @@
-import { commonParams, defineTemplate, num, pct, topChordLines, baseEnvelope, baseNodes } from './common';
+import { commonParams, defineTemplate, num, baseEnvelope, baseNodes } from './common';
+import { gablePointLayout, gableWebLines, normalizePoints, resolvePoints, webPointParams } from './webs';
 import { riseToAngle } from '@/units';
+import { TemplateParamError } from './types';
 
-/** Scissor: a sloped bottom chord (vaulted ceiling) meeting at a central apex. */
+const layout = gablePointLayout(
+  5,
+  'Standard layout: the classic W for 4 or 5 webs, evenly spaced panel points otherwise. Untick to position each web panel point yourself.',
+);
+
+/**
+ * Scissor: a sloped bottom chord (vaulted ceiling) meeting at a central apex. Webs zig-zag between
+ * the top chords and the sloped bottom chords exactly as in a Fink (see webs.ts); an odd count adds
+ * the traditional center post from the peak to the bottom chord apex.
+ */
 export const scissor = defineTemplate({
   id: 'scissor',
   name: 'Scissor',
-  description: 'Bottom chords slope up to the middle for a vaulted ceiling. Fink-style webs plus a center post.',
+  description:
+    'Bottom chords slope up to the middle for a vaulted ceiling. Angled Fink-style webs (five by default, with the traditional center post); choose the web count and positions.',
   properties: {
     ...commonParams({ pitch: { default: riseToAngle(7), minimum: riseToAngle(3) } }),
     bottomPitch: {
@@ -18,20 +30,29 @@ export const scissor = defineTemplate({
       maximum: riseToAngle(10),
       step: 0.005,
     },
-    panelPoint: {
-      type: 'number',
-      title: 'Panel point',
-      description: 'Position of the web panel points along each half of the top and bottom chords, as a percentage',
-      unit: 'percent',
-      default: 50,
-      minimum: 30,
-      maximum: 70,
-      step: 1,
+    webs: {
+      type: 'integer',
+      title: 'Webs',
+      description:
+        'Number of web members, zig-zagging between the top and the sloped bottom chords. Must be odd (3, 5, 7 or 9): the vertical center post from the peak to the bottom chord apex is what keeps the kinked bottom chord rigid.',
+      unit: 'count',
+      default: 5,
+      minimum: 3,
+      maximum: 9,
+      step: 2,
     },
+    ...webPointParams(layout),
+  },
+  normalize: normalizePoints(layout),
+  validate: (p) => {
+    if (num(p, 'webs') % 2 === 0) {
+      throw new TemplateParamError('Scissor needs an odd number of webs (the center post braces the vaulted bottom chord)', 'webs');
+    }
   },
   define: (p) => {
     const o = { overhang: num(p, 'overhang') };
-    const pp = num(p, 'panelPoint');
+    const n = num(p, 'webs');
+    const f = resolvePoints(layout, p, Math.floor(n / 2));
     return {
       envelope: {
         ...baseEnvelope({
@@ -42,21 +63,7 @@ export const scissor = defineTemplate({
         }),
         bottomPitch: num(p, 'bottomPitch'),
       },
-      dsl: [
-        ...baseNodes(o),
-        'bcMid = onChord(bottom, 50%)',
-        `tcL = onChord(topLeft, ${pct(pp)})`,
-        `tcR = onChord(topRight, ${pct(pp)})`,
-        `bcL = onChord(bottom, ${pct(pp / 2)})`,
-        `bcR = onChord(bottom, ${pct(100 - pp / 2)})`,
-        ...topChordLines(o, ['tcL'], ['tcR']),
-        'chord BC: heelL - bcL - bcMid - bcR - heelR',
-        'web W1: tcL - bcL',
-        'web W2: bcL - peak',
-        'web CP: peak - bcMid',
-        'web W3: peak - bcR',
-        'web W4: bcR - tcR',
-      ],
+      dsl: [...baseNodes(o), ...gableWebLines(o, n, f, true)],
     };
   },
 });
