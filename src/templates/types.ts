@@ -10,6 +10,8 @@ interface ParamBase {
   /** Label for the generated form. */
   title: string;
   description?: string;
+  /** Show this field only while another numeric parameter is within [min, max] (forms only). */
+  visibleWhen?: { param: string; min?: number; max?: number };
 }
 
 export interface NumberParamSpec extends ParamBase {

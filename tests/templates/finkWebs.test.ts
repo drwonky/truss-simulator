@@ -60,3 +60,71 @@ describe('Fink web count', () => {
     expect(() => build(4.5)).toThrow();
   });
 });
+
+describe('Fink web panel point positions', () => {
+  const x = (t: TrussModel, id: string): number => t.nodes.find((n) => n.id === id)!.x;
+  const span = 336;
+
+  it('default 4-web W: top point at mid-slope, bottom points at the third points', () => {
+    const t = build(4, { overhang: 0 });
+    expect(x(t, 'tcL')).toBeCloseTo(span / 4, 6);
+    expect(x(t, 'bcL')).toBeCloseTo(span / 3, 6);
+  });
+
+  it('point 1 and 2 move the 4-web panel points (% of the half span from the heel)', () => {
+    const t = build(4, { overhang: 0, point1: 40, point2: 80 });
+    expect(x(t, 'tcL')).toBeCloseTo(0.4 * (span / 2), 6);
+    expect(x(t, 'bcL')).toBeCloseTo(0.8 * (span / 2), 6);
+    expect(x(t, 'tcR')).toBeCloseTo(span - 0.4 * (span / 2), 6);
+    expect(x(t, 'bcR')).toBeCloseTo(span - 0.8 * (span / 2), 6);
+  });
+
+  it('7 webs: all three panel points per half are positionable', () => {
+    const half = span / 2;
+    const t = build(7, { overhang: 0, point1: 20, point2: 45, point3: 70 });
+    expect(x(t, 'tL0')).toBeCloseTo(0.2 * half, 6);
+    expect(x(t, 'bL1')).toBeCloseTo(0.45 * half, 6);
+    expect(x(t, 'tL2')).toBeCloseTo(0.7 * half, 6);
+    // Mirrored on the right.
+    expect(x(t, 'tR2')).toBeCloseTo(span - 0.7 * half, 6);
+    // Different positions give a different truss than the automatic ones.
+    expect(x(build(7, { overhang: 0 }), 'tL0')).not.toBeCloseTo(0.2 * half, 3);
+  });
+
+  it('0 means automatic per point (the others stay as set)', () => {
+    const half = span / 2;
+    const t = build(7, { overhang: 0, point2: 60 });
+    expect(x(t, 'bL1')).toBeCloseTo(0.6 * half, 6);
+    expect(x(t, 'tL0')).toBeCloseTo(0.25 * half, 6); // 1/4 of the half span, evenly spaced
+  });
+
+  it('8 webs: four points per half, the last bottom point is joined to the peak', () => {
+    const t = build(8, { overhang: 0, point1: 15, point2: 35, point3: 55, point4: 80 });
+    expect(x(t, 'bL3')).toBeCloseTo(0.8 * (span / 2), 6);
+    const peak = t.nodes.find((n) => n.id === 'peak')!;
+    expect(t.members.some((m) => m.role === 'web' && [m.start, m.end].includes('bL3') && [m.start, m.end].includes(peak.id))).toBe(true);
+  });
+
+  it('points beyond the web count are ignored', () => {
+    const a = build(4, { overhang: 0 });
+    const b = build(4, { overhang: 0, point3: 70, point4: 90 });
+    expect(b.nodes.map((n) => [n.id, n.x, n.y])).toEqual(a.nodes.map((n) => [n.id, n.x, n.y]));
+  });
+
+  it('every positioned layout still analyses cleanly', () => {
+    const out = runPipeline({ templateId: 'fink', params: { webs: 7, point1: 15, point2: 40, point3: 70 }, loads: defaultLoadInputs() });
+    expect(out.ok).toBe(true);
+  });
+
+  it('rejects points that are out of order or too close, naming the parameter', () => {
+    expect(() => build(7, { point1: 40, point2: 42 })).toThrow(/Web point 2 must be at least 5%/);
+    expect(() => build(7, { point2: 60, point3: 50 })).toThrow(/Web point 3/);
+    expect(() => build(4, { point1: 2 })).toThrow(/Web point 1 must be at least 5%/);
+    expect(() => build(4, { point2: 99 })).toThrow();
+    try {
+      build(7, { point1: 40, point2: 42 });
+    } catch (e) {
+      expect((e as { param?: string }).param).toBe('point2');
+    }
+  });
+});

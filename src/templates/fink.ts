@@ -1,7 +1,68 @@
+import { TemplateParamError, type ParamSpec, type TemplateParams } from './types';
 import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines } from './common';
 
-/**
- * Fink ("W") truss: the common residential truss. Four webs forming a W by default; the web count
+const MAX_POINTS = 4;
+/** Closest two web panel points may be, and how near the heel / the middle, in % of the half span. */
+const MIN_GAP = 5;
+
+function pointKey(i: number): string {
+  return `point${i}`;
+}
+
+/** Position parameters for the web panel points: 1 = nearest the heel, alternating top / bottom chord. */
+function webPointParams(): Record<string, ParamSpec> {
+  const out: Record<string, ParamSpec> = {};
+  for (let i = 1; i <= MAX_POINTS; i++) {
+    out[pointKey(i)] = {
+      type: 'number',
+      title: `Web point ${i} (${i % 2 === 1 ? 'top' : 'bottom'} chord)`,
+      description:
+        'Horizontal position from the heel, as a percentage of the half span (0 = automatic). Points must be in order from the heel toward the middle.',
+      unit: 'percent',
+      default: 0,
+      minimum: 0,
+      maximum: 95,
+      step: 1,
+      visibleWhen: { param: 'webs', min: 2 * i },
+    };
+  }
+  return out;
+}
+
+/** Automatic positions for `k` panel points per half: the classic W for 4 webs, else even spacing. */
+export function autoPoints(k: number): number[] {
+  if (k === 2) return [50, 200 / 3];
+  return Array.from({ length: k }, (_, i) => ((i + 1) / (k + 1)) * 100);
+}
+
+/** Panel point positions (% of half span from the heel): the user's value, or the automatic one. */
+function resolvePoints(p: TemplateParams, k: number): number[] {
+  const auto = autoPoints(k);
+  const f = auto.map((a, i) => {
+    const v = num(p, pointKey(i + 1));
+    return v > 0 ? v : a;
+  });
+  for (let i = 0; i < f.length; i++) {
+    const lo = i === 0 ? MIN_GAP : f[i - 1]! + MIN_GAP;
+    if (f[i]! < lo - 1e-9) {
+      throw new TemplateParamError(
+        i === 0
+          ? `Web point 1 must be at least ${MIN_GAP}% from the heel`
+          : `Web point ${i + 1} must be at least ${MIN_GAP}% beyond web point ${i}`,
+        pointKey(i + 1),
+      );
+    }
+  }
+  if (f[f.length - 1]! > 100 - MIN_GAP + 1e-9) {
+    throw new TemplateParamError(
+      `Web point ${f.length} must be at most ${100 - MIN_GAP}% of the half span`,
+      pointKey(f.length),
+    );
+  }
+  return f;
+}
+
+/** Fink ("W") truss: the common residential truss. Four webs forming a W by default; the web count
  * can be raised for longer spans (double Fink and friends).
  *
  * Web layout for `n` webs: each half has k = floor(n / 2) webs zig-zagging from a top chord panel
@@ -21,33 +82,14 @@ export const fink = defineTemplate({
       type: 'integer',
       title: 'Webs',
       description:
-        'Number of web members. Odd numbers add a vertical post in the middle, from the peak to the bottom chord. The panel point positions below apply to 4 or 5 webs; other counts space the panel points evenly.',
+        'Number of web members. Odd numbers add a vertical post in the middle, from the peak to the bottom chord. Each web panel point on the chords can be positioned below.',
       unit: 'count',
       default: 4,
       minimum: 3,
       maximum: 9,
       step: 1,
     },
-    topPanelPoint: {
-      type: 'number',
-      title: 'Top chord panel point',
-      description: 'Position of the web panel point along each top chord, from the heel, as a percentage',
-      unit: 'percent',
-      default: 50,
-      minimum: 25,
-      maximum: 75,
-      step: 1,
-    },
-    panelPoint: {
-      type: 'number',
-      title: 'Bottom chord panel point',
-      description: 'Position of the web panel points from each end of the bottom chord, as a percentage of span',
-      unit: 'percent',
-      default: 100 / 3,
-      minimum: 20,
-      maximum: 48,
-      step: 1,
-    },
+    ...webPointParams(),
   },
   define: (p) => {
     const o = { overhang: num(p, 'overhang') };
@@ -60,18 +102,17 @@ export const fink = defineTemplate({
     });
     const post = n % 2 === 1;
     const k = Math.floor(n / 2);
+    const f = resolvePoints(p, k);
     if (k === 2) {
-      // The classic W, at the adjustable panel points (plus a center post for 5 webs).
-      const pp = num(p, 'panelPoint');
-      const tp = num(p, 'topPanelPoint');
+      // The classic W (plus a center post for 5 webs).
       return {
         envelope,
         dsl: [
           ...baseNodes(o),
-          `tcL = onChord(topLeft, ${pct(tp)})`,
-          `tcR = onChord(topRight, ${pct(tp)})`,
-          `bcL = onChord(bottom, ${pct(pp)})`,
-          `bcR = onChord(bottom, ${pct(100 - pp)})`,
+          `tcL = onChord(topLeft, ${pct(f[0]!)})`,
+          `tcR = onChord(topRight, ${pct(f[0]!)})`,
+          `bcL = onChord(bottom, ${pct(f[1]! / 2)})`,
+          `bcR = onChord(bottom, ${pct(100 - f[1]! / 2)})`,
           ...(post ? ['bmid = onChord(bottom, 50%)'] : []),
           ...topChordLines(o, ['tcL'], ['tcR']),
           `chord BC: ${['heelL', 'bcL', ...(post ? ['bmid'] : []), 'bcR', 'heelR'].join(' - ')}`,
@@ -83,20 +124,20 @@ export const fink = defineTemplate({
         ],
       };
     }
-    // Zig-zag points per half, from the heel: index i is on the top chord when i is even. They are
-    // spread evenly across the half span; the last one is the peak or the bottom chord middle.
+    // Zig-zag points per half, from the heel: index i is on the top chord when i is even. The last
+    // web ends at the peak or at the middle of the bottom chord.
     const endsAtPeak = k % 2 === 0;
     const left: string[] = [];
     const right: string[] = [];
     const nodes: string[] = [];
     for (let i = 0; i < k; i++) {
-      const f = ((i + 1) / (k + 1)) * 100; // percent of the half span
+      const fi = f[i]!; // percent of the half span, from the heel
       if (i % 2 === 0) {
-        nodes.push(`tL${i} = onChord(topLeft, ${pct(f)})`, `tR${i} = onChord(topRight, ${pct(f)})`);
+        nodes.push(`tL${i} = onChord(topLeft, ${pct(fi)})`, `tR${i} = onChord(topRight, ${pct(fi)})`);
         left.push(`tL${i}`);
         right.push(`tR${i}`);
       } else {
-        nodes.push(`bL${i} = onChord(bottom, ${pct(f / 2)})`, `bR${i} = onChord(bottom, ${pct(100 - f / 2)})`);
+        nodes.push(`bL${i} = onChord(bottom, ${pct(fi / 2)})`, `bR${i} = onChord(bottom, ${pct(100 - fi / 2)})`);
         left.push(`bL${i}`);
         right.push(`bR${i}`);
       }

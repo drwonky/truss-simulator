@@ -81,7 +81,8 @@ describe('parameter schemas', () => {
     const fink = (getTemplate('fink') as Template).paramSchema.properties;
     expect(fink.span).toMatchObject({ unit: 'length', default: 336 });
     expect(fink.pitch).toMatchObject({ unit: 'pitch' });
-    expect(fink.panelPoint).toMatchObject({ unit: 'percent' });
+    expect(fink.point1).toMatchObject({ unit: 'percent', visibleWhen: { param: 'webs', min: 2 } });
+    expect(fink.point4).toMatchObject({ unit: 'percent', visibleWhen: { param: 'webs', min: 8 } });
     const howe = (getTemplate('howe') as Template).paramSchema.properties;
     expect(howe.panels).toMatchObject({ type: 'integer', unit: 'count', default: 6 });
   });
@@ -381,6 +382,12 @@ function paramsArb(t: Template): fc.Arbitrary<TemplateParams> {
       const top = Math.tan(out.pitch as number);
       out.bottomPitch = Math.min(out.bottomPitch as number, Math.atan(top * 0.45));
       if ((out.bottomPitch as number) < (props.bottomPitch as { minimum: number }).minimum) out.bottomPitch = (props.bottomPitch as { minimum: number }).minimum;
+    }
+    if (t.id === 'fink') {
+      // web panel points must be in order and apart: either all automatic, or an evenly stepped run
+      const base = Math.min(Math.max(out.point1 as number, 6), 15);
+      const explicit = (out.point4 as number) > 47;
+      for (let i = 1; i <= 4; i++) out[`point${i}`] = explicit ? base + (i - 1) * 20 : 0;
     }
     if (t.id === 'attic') {
       const span = out.span as number;

@@ -30,6 +30,25 @@ const type = (i: HTMLInputElement, v: string): void => {
 };
 
 describe('schema form', () => {
+  it('shows a field only while its visibleWhen condition holds', () => {
+    const cond: ParamSchema = {
+      type: 'object',
+      properties: {
+        webs: { type: 'integer', title: 'Webs', unit: 'count', default: 4, minimum: 3, maximum: 9 },
+        p3: { type: 'number', title: 'Point 3', unit: 'percent', default: 0, visibleWhen: { param: 'webs', min: 6 } },
+      },
+    };
+    const f = createSchemaForm(host, cond, {}, () => undefined);
+    const field = (): HTMLElement => input('Point 3').closest('.ui-field') as HTMLElement;
+    expect(field().hidden).toBe(true);
+    type(input('Webs'), '7');
+    expect(field().hidden).toBe(false);
+    type(input('Webs'), '5');
+    expect(field().hidden).toBe(true);
+    f.setValues({ webs: 8 });
+    expect(field().hidden).toBe(false);
+  });
+
   it('renders defaults with inputmode decimal', () => {
     const f = createSchemaForm(host, schema, {}, () => undefined);
     expect(input('Span').value).toBe(`24'-0"`);

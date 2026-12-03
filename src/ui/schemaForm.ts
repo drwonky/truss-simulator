@@ -25,12 +25,23 @@ export function createSchemaForm(
   const form = el('div', { class: 'ui-form' });
   const numeric = new Map<string, QuantityField>();
   const setters = new Map<string, (v: ParamValue) => void>();
+  const fields = new Map<string, HTMLElement>();
+  const updateVisibility = (): void => {
+    for (const [key, spec] of Object.entries(schema.properties)) {
+      const w = spec.visibleWhen;
+      const host = fields.get(key);
+      if (!w || !host) continue;
+      const v = Number(current[w.param]);
+      host.hidden = (w.min !== undefined && v < w.min) || (w.max !== undefined && v > w.max);
+    }
+  };
 
   for (const [key, spec] of Object.entries(schema.properties)) {
     const init = values[key] ?? spec.default;
     current[key] = init;
     const fire = (v: ParamValue): void => {
       current[key] = v;
+      updateVisibility();
       onChange({ ...current });
     };
     if (spec.type === 'number' || spec.type === 'integer') {
@@ -47,6 +58,7 @@ export function createSchemaForm(
         onValue: fire,
       });
       numeric.set(key, f);
+      fields.set(key, f.el);
       form.append(f.el);
     } else if (spec.type === 'string') {
       const id = nextId('ui-sel');
@@ -63,6 +75,7 @@ export function createSchemaForm(
       setters.set(key, (v) => {
         select.value = String(v);
       });
+      fields.set(key, wrap);
       form.append(wrap);
     } else {
       const id = nextId('ui-chk');
@@ -74,9 +87,11 @@ export function createSchemaForm(
       setters.set(key, (v) => {
         box.checked = Boolean(v);
       });
+      fields.set(key, wrap);
       form.append(wrap);
     }
   }
+  updateVisibility();
   container.append(form);
 
   return {
@@ -89,6 +104,7 @@ export function createSchemaForm(
         if (f) f.set(v as number);
         else setters.get(key)?.(v);
       }
+      updateVisibility();
     },
     getErrors() {
       const out: Record<string, string> = {};
