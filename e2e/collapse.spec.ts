@@ -53,6 +53,53 @@ async function inkPixels(page: Page, region: [number, number, number, number] = 
   }, [png, region] as const);
 }
 
+/** Vertical distribution of the ink on the canvas: its mean height (0 = top, 1 = bottom) and the share below `from` (0..1). */
+async function inkProfile(page: Page, from = 0.6): Promise<{ meanY: number; below: number; ink: number }> {
+  const png = (await shot(page)).toString('base64');
+  return page.evaluate(async ([b64, f]) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let ink = 0;
+    let sumY = 0;
+    let below = 0;
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        const i = (y * c.width + x) * 4;
+        if (d[i]! + d[i + 1]! + d[i + 2]! < 450 || Math.max(d[i]!, d[i + 1]!, d[i + 2]!) - Math.min(d[i]!, d[i + 1]!, d[i + 2]!) > 90) {
+          ink++;
+          sumY += y / c.height;
+          if (y >= f! * c.height) below++;
+        }
+      }
+    }
+    return { meanY: ink ? sumY / ink : 0, below: ink ? below / ink : 0, ink };
+  }, [png, from] as const);
+}
+
+/** Wait until the canvas stops changing (the pieces have come to rest): two shots 1.2 s apart are identical. */
+async function waitForRest(page: Page): Promise<void> {
+  let prev = await shot(page);
+  await expect
+    .poll(
+      async () => {
+        await page.waitForTimeout(1200);
+        const cur = await shot(page);
+        const same = Buffer.compare(prev, cur) === 0;
+        prev = cur;
+        return same;
+      },
+      { timeout: 40_000, intervals: [100] },
+    )
+    .toBe(true);
+}
+
 async function open(page: Page): Promise<void> {
   await page.goto(URL);
   await expect(page.locator('#game canvas')).toBeVisible();
@@ -127,7 +174,7 @@ test('a real bolted failure (undersized bolts) collapses and settles near the tr
   await page.getByRole('button', { name: '⋯ View' }).click();
   await page.getByRole('button', { name: 'Replay' }).click();
   await expect.poll(() => collapsed(page), { timeout: 10_000 }).toBe(true);
-  await page.waitForTimeout(6000);
+  await waitForRest(page); // the whole failure sequence plays first (a few seconds), then the pieces settle
 
   // settled: the picture no longer changes, and the pieces are still around the middle of the canvas
   const rest = await shot(page);
@@ -138,5 +185,68 @@ test('a real bolted failure (undersized bolts) collapses and settles near the tr
   // and not scattered: the outer edges of the canvas stay (nearly) empty
   const edges = (await inkPixels(page, [0, 0.4, 0.05, 1])) + (await inkPixels(page, [0.95, 0.4, 1, 1]));
   expect(edges).toBeLessThan(200);
+  expect(errors).toEqual([]);
+});
+
+test('bolted 1/2 in x 1: heel lets go, boards break, the truss comes down onto the walls and floor, and the list says so', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(URL);
+  await expect(page.locator('#game canvas')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__truss?.nodes().length ?? 0)).toBeGreaterThan(0);
+  await page.getByRole('tab', { name: 'Material & Connections' }).click();
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await panel.getByLabel('Joints').selectOption('bolted');
+  await panel.getByLabel('Bolt diameter').selectOption('0.5');
+  const n = panel.getByLabel('Bolts per member', { exact: true });
+  await n.fill('1');
+  await n.press('Enter');
+  // the failure sequence: the heel first, then boards, ending in a collapse
+  const list = panel.locator('.ui-failures');
+  await expect(list).toBeVisible();
+  await expect(list.locator('li').first()).toContainText('lets go');
+  await expect(list.locator('li').first()).toContainText('38% load');
+  await expect(list).toContainText('breaks in bending');
+  await expect(list).toContainText('collapses');
+  expect(await list.locator('li').count()).toBeGreaterThan(3);
+
+  const intact = await inkProfile(page);
+  expect(intact.ink).toBeGreaterThan(2000);
+
+  await page.getByRole('button', { name: '⋯ View' }).click();
+  await page.getByRole('button', { name: 'Replay' }).click();
+  await expect.poll(() => collapsed(page), { timeout: 10_000 }).toBe(true);
+  await waitForRest(page);
+
+  // collapsed: the ink has dropped towards the floor compared with the intact drawing
+  const after = await inkProfile(page);
+  expect(after.ink).toBeGreaterThan(2000);
+  expect(after.meanY).toBeGreaterThan(intact.meanY + 0.08);
+  expect(after.below).toBeGreaterThan(intact.below + 0.2);
+  expect(after.below).toBeGreaterThan(0.5);
+  // and nothing has flown off to the sides
+  const edges = (await inkPixels(page, [0, 0.4, 0.05, 1])) + (await inkPixels(page, [0.95, 0.4, 1, 1]));
+  expect(edges).toBeLessThan(200);
+  expect(errors).toEqual([]);
+});
+
+test('truss plates with a very high snow load: a board breaks (no joint can fail), the list shows it', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(URL);
+  await expect(page.locator('#game canvas')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__truss?.nodes().length ?? 0)).toBeGreaterThan(0);
+  // nothing fails with the defaults
+  await page.getByRole('tab', { name: 'Material & Connections' }).click();
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-failures')).toBeHidden();
+  // 200 psf of snow
+  await page.getByRole('tab', { name: 'Loads' }).click();
+  const snow = page.locator('.tab-panel:not([hidden])').getByLabel('Snow load');
+  await snow.fill('200');
+  await snow.press('Enter');
+  await page.getByRole('tab', { name: 'Material & Connections' }).click();
+  const list = page.locator('.tab-panel:not([hidden]) .ui-failures');
+  await expect(list).toBeVisible();
+  await expect(list.locator('li').first()).toContainText('breaks in bending');
+  await expect(list.locator('li').first()).not.toContainText('Joint');
+  await expect(list).toContainText('collapses');
   expect(errors).toEqual([]);
 });

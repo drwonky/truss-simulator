@@ -8,6 +8,7 @@
  * Both stages are pure (no DOM / Phaser) so they can be unit-tested and snapshot-tested.
  */
 import type { MemberId, MemberRole, NodeId, SupportType } from '@/model/types';
+import type { ProgressiveEvent, ProgressiveStatus } from '@/design/progressive';
 
 /* ------------------------------------------------------------------ */
 /* View settings (UI -> viz)                                           */
@@ -151,6 +152,12 @@ export interface VizFrame {
    * The scene animates a collapse when the load ramp passes it.
    */
   failure?: { node: NodeId; members: MemberId[]; atLoadFactor: number };
+  /**
+   * The whole failure sequence of the shown view (progressive analysis): every joint and member
+   * failure in order with the load factor at which it happens, and whether what is left stands or
+   * collapses. `failure` is its first event when that is a joint. The scene animates all of it.
+   */
+  failures?: { events: ProgressiveEvent[]; status: ProgressiveStatus };
 }
 
 /* ------------------------------------------------------------------ */

@@ -6,6 +6,7 @@ import { getSection } from '@/data';
 import type { AnalysisRun, ComboResult, MemberResult } from '@/analysis/types';
 import { combineLoads } from '@/loads';
 import { DEFAULT_BOLT_SPEC, type BoltedPiece, type JointCheck, type JointChecks } from '@/design/types';
+import type { ProgressiveResults } from '@/design/progressive';
 import type { ElementResult, MemberId, NodeId, TrussMember, TrussModel } from '@/model/types';
 import { formatForce, formatLinearLoad, trimNumber, withThousands } from '@/units';
 import { boltedPlate, layoutBoltRows, type BoltMember } from './bolts';
@@ -369,6 +370,7 @@ export function buildVizFrame(
   truss: TrussModel | null,
   settings: VizSettings,
   joints?: JointChecks,
+  progressive?: ProgressiveResults,
 ): VizFrame {
   const model = truss ?? run?.ctx.truss ?? null;
   const exagSetting = numericExaggeration(settings.exaggeration);
@@ -654,6 +656,18 @@ export function buildVizFrame(
     bounds,
   };
   if (view.message) frame.message = view.message;
+  if (progressive) {
+    // The progressive analysis supersedes the single worst joint: its first event is the failure.
+    const seq = view.viewId === 'envelope' ? progressive.envelope : progressive.byCombo[view.viewId];
+    failure = undefined;
+    if (seq && seq.events.length > 0) {
+      frame.failures = { events: seq.events, status: seq.status };
+      const first = seq.events[0]!;
+      if (first.kind === 'joint' && first.node !== undefined) {
+        failure = { node: first.node, members: [...first.members], atLoadFactor: first.atLoadFactor };
+      }
+    }
+  }
   if (failure) frame.failure = failure;
   return frame;
 }

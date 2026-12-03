@@ -131,7 +131,7 @@ export function groupActionFactor(inp: GroupActionInput): number {
 /* Pieces                                                              */
 /* ------------------------------------------------------------------ */
 
-interface End {
+export interface End {
   member: TrussMember;
   /** Unit vector from the node along the member. */
   u: { x: number; y: number };
@@ -142,7 +142,7 @@ interface End {
   N: number;
 }
 
-interface Piece {
+export interface Piece {
   ends: End[];
 }
 
@@ -169,7 +169,7 @@ function endsAtNode(run: AnalysisRun, truss: TrussModel, combo: ComboResult, nod
 }
 
 /** Group member ends into pieces: collinear chord segments pair up, everything else is alone. */
-function groupPieces(ends: End[]): Piece[] {
+export function groupPieces(ends: End[]): Piece[] {
   const used = new Set<End>();
   const pieces: Piece[] = [];
   for (const a of ends) {
@@ -264,7 +264,7 @@ function pieceWarnings(piece: Piece, infos: MemberInfo[], spec: BoltSpec, fallba
   return out;
 }
 
-function checkPiece(run: AnalysisRun, piece: Piece, spec: BoltSpec, CD: number): BoltedPiece {
+export function checkPiece(run: AnalysisRun, piece: Piece, spec: BoltSpec, CD: number): BoltedPiece {
   const fx = piece.ends.reduce((s, e) => s + e.fx, 0);
   const fy = piece.ends.reduce((s, e) => s + e.fy, 0);
   const force = Math.hypot(fx, fy);

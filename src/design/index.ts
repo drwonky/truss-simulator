@@ -15,3 +15,17 @@ export {
   type SingleBoltResult,
   type GroupActionInput,
 } from './bolted';
+export {
+  runProgressive,
+  runProgressiveAll,
+  memberAllowables,
+  combinedStressIndex,
+  MAX_EVENTS,
+  BLOWUP_SPAN_FRACTION,
+  type Allowables,
+  type ProgressiveAnalysis,
+  type ProgressiveEvent,
+  type ProgressiveInput,
+  type ProgressiveResults,
+  type ProgressiveStatus,
+} from './progressive';

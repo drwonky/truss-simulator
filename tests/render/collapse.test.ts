@@ -6,6 +6,7 @@ import { buildVizFrame, registerVizModes, type VizFrame } from '@/viz';
 import { DEFAULT_SKETCH_STYLE } from '@/render/sketch';
 import { builtInTemplates } from '@/templates';
 import {
+  EVENT_SPACING_MS,
   MAX_SPEED,
   ROLLER_ROD,
   buildCollapseModel,
@@ -71,9 +72,15 @@ describe('collapse model', () => {
     expect(web.loadFactor).toBe(1);
   });
 
-  it('connects the members at every joint, except those released at the failed node', () => {
+  it('connects the members at every joint, except those released at the failed node once the event has played', () => {
     const released = new Set(tcL.members.map((m) => `m:${m}`));
-    for (const c of model.constraints.filter((k) => k.kind === 'joint' && k.id.startsWith('j:'))) {
+    const step = model.plan[0]!;
+    expect(step).toMatchObject({ kind: 'joint', node: 'tcL', time: 0 });
+    expect(new Set(step.released)).toEqual(released);
+    // before the event every joint is pinned; the event removes the pins of the released members
+    const dropped = new Set(step.drop);
+    const after = model.constraints.filter((c) => !dropped.has(c.id)).concat(step.add);
+    for (const c of after.filter((k) => k.kind === 'joint' && k.id.startsWith('j:'))) {
       if (c.node === tcL.node) {
         expect(released.has(c.bodyA!)).toBe(false);
         expect(released.has(c.bodyB)).toBe(false);
@@ -81,7 +88,7 @@ describe('collapse model', () => {
     }
     for (const n of model.nodes) {
       const joined = new Set<string>();
-      for (const c of model.constraints) if (c.id.startsWith('j:') && c.node === n.node) [c.bodyA!, c.bodyB].forEach((b) => joined.add(b));
+      for (const c of after) if (c.id.startsWith('j:') && c.node === n.node) [c.bodyA!, c.bodyB].forEach((b) => joined.add(b));
       const expected = n.failed ? n.members.filter((m) => !tcL.members.includes(m)) : n.members;
       if (expected.length > 1) for (const m of expected) expect(joined.has(`m:${m}`)).toBe(true);
       else expect(joined.size).toBe(0);
@@ -95,7 +102,7 @@ describe('collapse model', () => {
     const group = (m: string): number => model.bodies.find((b) => b.member === m)!.group;
     expect(group('TCL.1')).toBe(group('TCL.2')); // straight through the heel
     expect(group('TCR.1')).not.toBe(group('TCL.3')); // the peak is a real bend
-    expect(group('TCL.2')).not.toBe(group('TCL.3')); // released at the failed joint
+    expect(group('TCL.2')).toBe(group('TCL.3')); // a joint that lets go leaves the board whole
     expect(group('BC.1')).toBe(group('BC.2'));
     expect(group('W1')).not.toBe(group('BC.1')); // webs are pinned, never welded
   });
@@ -112,8 +119,22 @@ describe('collapse model', () => {
 
   it('does not hold released members at a failed support', () => {
     const m = buildCollapseModel(frame, { node: 'heelL', members: ['BC.1', 'TCL.1', 'TCL.2'], atLoadFactor: 0.5 });
-    expect(m.constraints.some((c) => c.id === 's:heelL')).toBe(false);
+    expect(m.plan[0]!.drop).toContain('s:heelL');
+    expect(m.plan[0]!.add.some((c) => c.id.startsWith('s:heelL'))).toBe(false);
+    expect(m.plan[0]!.drop).not.toContain('s:heelR');
     expect(m.constraints.some((c) => c.id === 's:heelR')).toBe(true);
+  });
+
+  it('moves the support to the member that stays when the one holding it lets go', () => {
+    // the heel joint holds the top chord (first) and the bottom chord; the top chord lets go
+    const m = buildCollapseModel(frame, { node: 'heelL', members: ['TCL.1', 'TCL.2'], atLoadFactor: 0.5 });
+    const hold = m.constraints.find((c) => c.id === 's:heelL')!;
+    const step = m.plan[0]!;
+    expect(step.drop).toContain('s:heelL');
+    const again = step.add.find((c) => c.id.startsWith('s:heelL'))!;
+    expect(again).toMatchObject({ kind: 'pin', bodyA: null });
+    expect(again.bodyB).not.toBe(hold.bodyB);
+    expect(again.bodyB).toBe('m:BC.1');
   });
 
   it('puts the floor below the lowest point of the truss and the supports', () => {
@@ -273,4 +294,147 @@ describe('collapse with real bolted failures', () => {
       }
     });
   }
+});
+
+describe('collapse of a failure sequence (progressive analysis)', () => {
+  const bolt = { diameter: 0.5, perPiece: 1, plateThickness: 0.25 };
+  let seqFrame: VizFrame;
+  let events: NonNullable<VizFrame['failures']>['events'];
+  beforeAll(() => {
+    const out = runPipeline({ templateId: 'fink', params: {}, loads: defaultLoadInputs(), connection: 'bolted', bolt });
+    if (!out.ok || !out.joints) throw new Error('pipeline failed');
+    seqFrame = buildVizFrame(
+      out.run,
+      out.truss,
+      {
+        mode: 'tensionCompression',
+        view: 'envelope',
+        exaggeration: 'auto',
+        showDeflected: false,
+        showUndeformedGhost: false,
+        showLoads: true,
+        showReactions: true,
+        showForceLabels: false,
+        loadFactor: 0.2,
+        selected: null,
+      },
+      out.joints,
+      out.progressive,
+    );
+    events = seqFrame.failures!.events;
+  });
+
+  const lengthOf = (m: VizFrame['members'][number]): number => {
+    let l = 0;
+    for (let i = 1; i < m.centerline.length; i++) l += Math.hypot(m.centerline[i]!.x - m.centerline[i - 1]!.x, m.centerline[i]!.y - m.centerline[i - 1]!.y);
+    return l;
+  };
+
+  it('the frame carries the whole sequence and ends in a collapse', () => {
+    expect(events.length).toBeGreaterThan(3);
+    expect(events[0]!.kind).toBe('joint');
+    expect(events.some((e) => e.kind === 'member')).toBe(true);
+    expect(seqFrame.failures!.status).toBe('collapse');
+    expect(seqFrame.failure).toMatchObject({ node: events[0]!.node, atLoadFactor: events[0]!.atLoadFactor });
+  });
+
+  it('plays the events 0.35 s apart, in order', () => {
+    const model = buildCollapseModel(seqFrame, { events });
+    expect(model.plan).toHaveLength(events.length);
+    model.plan.forEach((p, k) => {
+      expect(p.index).toBe(k);
+      expect(p.time).toBeCloseTo(k * EVENT_SPACING_MS, 6);
+      expect(p.kind).toBe(events[k]!.kind);
+    });
+  });
+
+  it('cuts a member that breaks into two bodies at the break point, welded until it breaks', () => {
+    const brk = events.findIndex((e) => e.kind === 'member');
+    const e = events[brk]!;
+    const member = seqFrame.members.find((m) => m.member === e.members[0])!;
+    const model = buildCollapseModel(seqFrame, { events });
+    const step = model.plan[brk]!;
+    expect(step.split).toBeDefined();
+    const a = model.bodies.find((b) => b.id === step.split!.a)!;
+    const b = model.bodies.find((x) => x.id === step.split!.b)!;
+    expect(a.parent).toBe(member.member);
+    expect(b.parent).toBe(member.member);
+    expect(b.member).toBe(`${member.member}@1`);
+    // one more body than members, the pieces together are as long as the member, and they are one board at first
+    expect(model.bodies).toHaveLength(seqFrame.members.length + new Set(events.filter((x) => x.kind === 'member').map((x) => x.members[0])).size);
+    expect(a.length + b.length).toBeCloseTo(lengthOf(member), 3);
+    expect(a.group).toBe(b.group);
+    expect(a.order).toBeLessThan(b.order);
+    // the break point is the shared end of the two pieces (world: y down)
+    const end = { x: a.x + (Math.cos(a.angle) * a.length) / 2, y: a.y + (Math.sin(a.angle) * a.length) / 2 };
+    const start = { x: b.x - (Math.cos(b.angle) * b.length) / 2, y: b.y - (Math.sin(b.angle) * b.length) / 2 };
+    expect(Math.hypot(end.x - start.x, end.y - start.y)).toBeLessThan(0.01);
+    expect(Math.hypot(step.at.x - end.x, step.at.y - end.y)).toBeLessThan(0.01);
+    // the cut is not a joint: no pin between the pieces
+    expect(model.constraints.some((c) => c.bodyA === a.id && c.bodyB === b.id)).toBe(false);
+    // pieces are drawn separately
+    const pieces = pieceCommands(seqFrame, model, DEFAULT_SKETCH_STYLE);
+    expect(pieces.get(a.id)!.length).toBeGreaterThan(0);
+    expect(pieces.get(b.id)!.length).toBeGreaterThan(0);
+  });
+
+  it('breaks the board in the simulation when its event plays, and everything ends up down on the floor and walls', () => {
+    const model = buildCollapseModel(seqFrame, { events, status: 'collapse' });
+    const sim = createCollapseSim(Matter, model);
+    const boardsAtStart = sim.boards;
+    const brk = model.plan.find((p) => p.split)!;
+    const a = model.bodies.find((b) => b.id === brk.split!.a)!;
+    const b = model.bodies.find((x) => x.id === brk.split!.b)!;
+    const gap = (): number => {
+      const pa = sim.pose(a.id)!;
+      const pb = sim.pose(b.id)!;
+      const ea = { x: pa.x + (Math.cos(pa.angle) * a.length) / 2, y: pa.y + (Math.sin(pa.angle) * a.length) / 2 };
+      const sb = { x: pb.x - (Math.cos(pb.angle) * b.length) / 2, y: pb.y - (Math.sin(pb.angle) * b.length) / 2 };
+      return Math.hypot(ea.x - sb.x, ea.y - sb.y);
+    };
+    expect(gap()).toBeLessThan(0.5); // intact
+    const xs = model.bodies.map((q) => q.x);
+    const span = Math.max(...xs) - Math.min(...xs);
+    const top = Math.min(...model.bodies.map((q) => q.y - q.length / 2));
+    let peak = 0;
+    for (let t = 0; t < 9000 && !sim.done; t += 16) {
+      sim.advance(16);
+      if (sim.time < brk.time - 40) expect(gap()).toBeLessThan(1.5);
+      for (const q of model.bodies) {
+        const p = sim.pose(q.id)!;
+        expect(p.x).toBeGreaterThan(Math.min(...xs) - span);
+        expect(p.x).toBeLessThan(Math.max(...xs) + span);
+        expect(p.y).toBeGreaterThan(top - 0.25 * span);
+        expect(p.y).toBeLessThan(model.floor.top + 2);
+      }
+      peak = Math.max(peak, sim.peakSpeed);
+    }
+    expect(sim.played).toBe(model.plan.length);
+    expect(sim.boards).toBeGreaterThan(boardsAtStart); // the break made more boards
+    expect(gap()).toBeGreaterThan(1);
+    expect(sim.done).toBe(true);
+    expect(sim.speed).toBeLessThan(1);
+    expect(peak).toBeLessThan(MAX_SPEED);
+    // collapsed: the pieces are, on the whole, much lower than they started (y is down), near the floor
+    const lower = model.bodies.map((q) => sim.pose(q.id)!.y - q.y);
+    const mean = lower.reduce((s, v) => s + v, 0) / lower.length;
+    const rise = Math.max(...model.bodies.map((q) => q.y)) - top; // truss height incl. chords
+    expect(mean).toBeGreaterThan(0.3 * rise);
+    // ...and nothing stands up any more: the highest point is back down near the level of the supports
+    const reach = (q: (typeof model.bodies)[number], y: number, angle: number): number =>
+      y - Math.abs(Math.sin(angle)) * (q.length / 2) - Math.abs(Math.cos(angle)) * (q.thickness / 2);
+    const finalTop = Math.min(...model.bodies.map((q) => reach(q, sim.pose(q.id)!.y, sim.pose(q.id)!.angle)));
+    const supportY = model.supports[0]!.at.y;
+    expect(finalTop).toBeGreaterThan(top + 0.6 * (supportY - top));
+  });
+
+  it('is deterministic: the same sequence gives the same final poses', () => {
+    const fin = (): string => {
+      const model = buildCollapseModel(seqFrame, { events });
+      const sim = createCollapseSim(Matter, model);
+      for (let t = 0; t < 9000 && !sim.done; t += 16) sim.advance(16);
+      return model.bodies.map((b) => `${sim.pose(b.id)!.x.toFixed(4)},${sim.pose(b.id)!.y.toFixed(4)}`).join(';');
+    };
+    expect(fin()).toBe(fin());
+  });
 });

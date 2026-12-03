@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { AnalysisRun } from '@/analysis/types';
 import type { TrussModel } from '@/model/types';
 import type { JointChecks } from '@/design/types';
+import type { ProgressiveResults } from '@/design/progressive';
 import { buildVizFrame } from '@/viz';
 import type { VizFrame, VizSettings } from '@/viz';
 import { DEFAULT_SKETCH_STYLE, LAYER, renderFrame } from '@/render/sketch';
@@ -9,7 +10,7 @@ import type { DrawCommand } from '@/viz';
 import { addPaperBackground, drawCommands, TextPool, type PaperBackground } from '@/render/phaserAdapter';
 import { ensureFontsLoaded } from '@/render/fonts';
 import { CollapseAnimation } from '@/render/collapse/animation';
-import { defaultFailureMembers, type CollapseFailure } from '@/render/collapse';
+import { defaultFailureMembers, type CollapseInput } from '@/render/collapse';
 
 /** What the app asks the scene to show; set as game.registry 'view'. */
 export interface SceneView {
@@ -18,6 +19,8 @@ export interface SceneView {
   settings: VizSettings;
   /** Bolted joint checks (only when the truss is bolted). */
   joints?: JointChecks | null;
+  /** Progressive failure analysis of every combination (what fails, in order, as the load grows). */
+  progressive?: ProgressiveResults | null;
 }
 
 /** Screen-pixel margins the fit must keep clear (HTML overlays on the canvas); registry 'fitInsets'. */
@@ -156,7 +159,7 @@ export class MainScene extends Phaser.Scene {
     const frame = drawn?.frame ?? null;
     if (frame && before !== null && !this.collapse?.active) {
       const failure = this.failureOf(frame);
-      if (failure && before < failure.atLoadFactor && failure.atLoadFactor <= loadFactor) this.startCollapse(frame, failure);
+      if (failure && before < failure.atLoadFactor && failure.atLoadFactor <= loadFactor) this.startCollapse(frame, failure.input, failure.atLoadFactor);
     }
     // Re-fit whenever the geometry's extent changes (new template, span, pitch, overhang...), but
     // not for load, view or selection changes, so the user's own pan/zoom is kept.
@@ -173,21 +176,26 @@ export class MainScene extends Phaser.Scene {
     }
   }
 
-  /** The failure to animate for this frame: the forced one (test hook) or the frame's own. */
-  private failureOf(frame: VizFrame): CollapseFailure | null {
+  /** The failure to animate for this frame: the forced one (test hook) or the frame's own sequence. */
+  private failureOf(frame: VizFrame): { input: CollapseInput; atLoadFactor: number } | null {
     const f = this.forced;
     if (f) {
       if (!frame.joints.some((j) => j.node === f.node)) return null;
-      return { node: f.node, members: f.members ?? defaultFailureMembers(frame, f.node), atLoadFactor: 0.5 };
+      const failure = { node: f.node, members: f.members ?? defaultFailureMembers(frame, f.node), atLoadFactor: 0.5 };
+      return { input: failure, atLoadFactor: 0.5 };
     }
-    return frame.failure ?? null;
+    const first = frame.failures?.events[0];
+    if (frame.failures && first) {
+      return { input: { events: frame.failures.events, status: frame.failures.status }, atLoadFactor: first.atLoadFactor };
+    }
+    return frame.failure ? { input: frame.failure, atLoadFactor: frame.failure.atLoadFactor } : null;
   }
 
-  private startCollapse(frame: VizFrame, failure: CollapseFailure): void {
+  private startCollapse(frame: VizFrame, input: CollapseInput, atLoadFactor: number): void {
     const c = this.collapse;
     if (!c) return;
-    c.start(shownFrame(frame, this.view?.settings), failure);
-    this.collapseAt = failure.atLoadFactor;
+    c.start(shownFrame(frame, this.view?.settings), input);
+    this.collapseAt = atLoadFactor;
     // Make sure the floor is on screen (the intact fit only covers the truss).
     const floor = c.floorTop;
     const cam = this.cameras.main;
@@ -208,7 +216,7 @@ export class MainScene extends Phaser.Scene {
     const g = this.gfx;
     const v = this.view;
     if (!g || !this.texts || !v) return null;
-    const frame = buildVizFrame(v.run, v.truss, v.settings, v.joints ?? undefined);
+    const frame = buildVizFrame(v.run, v.truss, v.settings, v.joints ?? undefined, v.progressive ?? undefined);
     this.lastFrame = frame;
     this.registry.set('frameInfo', { frame } satisfies FrameInfo);
     if (this.collapse?.active) return { frame, extent: null }; // the pieces are showing

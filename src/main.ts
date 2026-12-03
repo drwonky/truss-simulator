@@ -11,7 +11,7 @@ import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
-import { createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
+import { createFailureSequence, createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -117,12 +117,14 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
   const jointTable = createJointTable(jointPanel);
+  const failures = createFailureSequence(jointPanel);
   table.onSelect((id) => show({ selected: id }));
 
   const recompute = (): void => {
     const out = runPipeline(state);
-    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null });
+    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, progressive: out.ok ? out.progressive : null });
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
+    failures.update(out.ok ? out.progressive : null, out.truss ?? null);
     table.update(out.ok ? out.run : null);
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
   };

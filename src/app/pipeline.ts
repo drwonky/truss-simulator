@@ -1,7 +1,7 @@
 import { buildAnalysisContext, runAnalysis } from '@/analysis';
 import type { AnalysisRun, LoadInput } from '@/analysis/types';
-import { checkBoltedJoints, DEFAULT_BOLT_SPEC } from '@/design';
-import type { BoltSpec, ConnectionChoice, JointChecks } from '@/design';
+import { checkBoltedJoints, DEFAULT_BOLT_SPEC, runProgressiveAll } from '@/design';
+import type { BoltSpec, ConnectionChoice, JointChecks, ProgressiveResults } from '@/design';
 import { asce7AsdComboSet, buildLoadCases, combineLoads } from '@/loads';
 import type { HeelFixity, TrussModel } from '@/model/types';
 import { getTemplate } from '@/templates';
@@ -22,7 +22,15 @@ export interface PipelineInput {
 }
 
 export type PipelineOutput =
-  | { ok: true; truss: TrussModel; run: AnalysisRun; /** Bolted joint checks (only when connection is 'bolted'). */ joints?: JointChecks }
+  | {
+      ok: true;
+      truss: TrussModel;
+      run: AnalysisRun;
+      /** Bolted joint checks (only when connection is 'bolted'). */
+      joints?: JointChecks;
+      /** Progressive failure analysis of every combination (src/design/progressive.ts): what fails, in order, as the load grows. */
+      progressive: ProgressiveResults;
+    }
   | { ok: false; truss?: TrussModel; error: string };
 
 /** Template + parameters + load inputs -> built truss and a full analysis run. Pure. */
@@ -60,8 +68,10 @@ export function runPipeline(input: PipelineInput): PipelineOutput {
     const cases = buildLoadCases(input.loads, ctx);
     const combos = asce7AsdComboSet.expand(cases);
     const run = runAnalysis(ctx, cases, combos, combineLoads);
-    if (bolted) return { ok: true, truss, run, joints: checkBoltedJoints(run, truss, input.bolt ?? DEFAULT_BOLT_SPEC) };
-    return { ok: true, truss, run };
+    const spec = input.bolt ?? DEFAULT_BOLT_SPEC;
+    const progressive = runProgressiveAll(run, truss, bolted ? spec : undefined);
+    if (bolted) return { ok: true, truss, run, joints: checkBoltedJoints(run, truss, spec), progressive };
+    return { ok: true, truss, run, progressive };
   } catch (e) {
     return { ok: false, truss, error: (e as Error).message };
   }

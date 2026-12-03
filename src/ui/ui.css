@@ -71,3 +71,11 @@
 .ui-joints tr.fails td { color: #a3261b; font-weight: 600; }
 .ui-joints-note { font-size: 13px; color: var(--ink-soft, #6b665a); }
 .ui-joints-note.fails { color: #a3261b; font-weight: 600; }
+.ui-failures { margin-top: 12px; }
+.ui-failures h3 { font-size: 1rem; margin: 0 0 6px; }
+.ui-failures-note { font-size: 13px; color: var(--ink-soft, #6b665a); margin: 0 0 4px; }
+.ui-failures-list { font-size: 13px; margin: 0 0 6px; padding-left: 22px; }
+.ui-failures-list li { margin: 2px 0; }
+.ui-failures-list li.joint { color: #a3261b; }
+.ui-failures-outcome { font-size: 13px; font-weight: 600; margin: 0; }
+.ui-failures-outcome.collapse { color: #a3261b; }
