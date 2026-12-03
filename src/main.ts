@@ -11,7 +11,8 @@ import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
-import { createFailureSequence, createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
+import { runChecks } from '@/design';
+import { createChecksPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -64,7 +65,7 @@ function setupTabs(): Record<TabName, HTMLElement> {
     content.append(panel);
     panels[name] = panel;
   });
-  for (const name of ['Geometry', 'Webs', 'Supports', 'Checks'] as const) {
+  for (const name of ['Geometry', 'Webs', 'Supports'] as const) {
     const p = document.createElement('p');
     p.textContent = `${name} controls will appear here.`;
     panels[name].append(p);
@@ -114,11 +115,23 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   status.setAttribute('role', 'status');
 
   const table = createResultsTable(panels.Results);
+  const checksPanel = createChecksPanel(panels.Checks, {
+    settings: DEFAULT_CHECKS_SETTINGS,
+    onSettings: () => recompute(),
+  });
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
   const jointTable = createJointTable(jointPanel);
   const failures = createFailureSequence(jointPanel);
-  table.onSelect((id) => show({ selected: id }));
+  // Selecting a member in either table highlights it on the canvas and in the other table.
+  table.onSelect((id) => {
+    show({ selected: id });
+    checksPanel.select(id);
+  });
+  checksPanel.onSelect((id) => {
+    show({ selected: id });
+    table.select(id);
+  });
 
   const recompute = (): void => {
     const out = runPipeline(state);
@@ -126,6 +139,9 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
     failures.update(out.ok ? out.progressive : null, out.truss ?? null);
     table.update(out.ok ? out.run : null);
+    checksPanel.update(
+      out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}) }) : null,
+    );
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
   };
 

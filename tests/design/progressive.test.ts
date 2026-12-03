@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { runPipeline } from '@/app';
 import type { PipelineInput } from '@/app';
 import { defaultLoadInputs } from '@/loads';
-import { combinedStressIndex, memberAllowables, runProgressive, runProgressiveAll, DEFAULT_BOLT_SPEC, type BoltSpec } from '@/design';
+import { checkMembers, checkStress, demand, failureLoadFactor, memberContext, memberGeometry, memberStations, runProgressive, runProgressiveAll, DEFAULT_BOLT_SPEC, type BoltSpec } from '@/design';
 import { splitLoads } from '@/design/progressive';
-import type { AnalysisLoad } from '@/model/types';
+import type { AnalysisLoad, ElementResult } from '@/model/types';
 import type { ProgressiveAnalysis } from '@/design';
 import { memberName } from '@/model/numbering';
 import { builtInTemplates } from '@/templates';
@@ -109,21 +109,27 @@ describe('progressive failure: members only (truss plates)', () => {
     expect(first.reason).toMatch(/^bending: CSI \d/);
     expect(first.atLoadFactor).toBeGreaterThan(0.1);
     expect(first.atLoadFactor).toBeLessThan(0.3);
-    expect(first.atLoadFactor).toBeCloseTo(0.22, 2);
+    expect(first.atLoadFactor).toBeCloseTo(0.228, 3);
   });
 
-  it('the first member failure is where the stress index reaches 1 (the member table, using the largest axial and bending stress, is at least that)', () => {
+  it('the first member failure is the load factor at which the full member check (the Checks tab) reaches use = 1', () => {
     const out = run({ loads: heavySnow(200) });
     const combo = out.run.combos.find((c) => c.combo.id === 'D+S')!;
     const first = out.progressive.byCombo['D+S']!.events[0]!;
-    const info = out.run.ctx.members[first.members[0]!]!;
-    const row = combo.members.find((m) => m.member === first.members[0])!;
-    const a = memberAllowables(info, out.truss.spacing, combo.combo.CD);
-    // at lambda x full load the worst station has CSI = 1; the row's maxima (possibly from other stations) cannot be lower
-    const csi = combinedStressIndex(row.fa * first.atLoadFactor, row.fb * first.atLoadFactor, a);
-    expect(csi).toBeGreaterThanOrEqual(0.9999);
-    expect(csi).toBeLessThan(1.15);
-    expect(combinedStressIndex(row.fa, row.fb, a)).toBeGreaterThan(1);
+    const id = first.members[0]!;
+    const info = out.run.ctx.members[id]!;
+    const geom = memberGeometry(out.run, out.truss)[id]!;
+    const els = (combo.outcome as { elements: ElementResult[] }).elements
+      .filter((e) => e.member === id)
+      .map((el) => ({ el, s0: out.run.ctx.elements[el.element]!.sStart }));
+    const stations = memberStations(els);
+    const ctx = memberContext(info, out.truss.spacing, combo.combo.CD, geom, demand(info, geom, stations));
+    const lambda = Math.min(...stations.map((p) => failureLoadFactor(info, ctx, p)));
+    expect(first.atLoadFactor).toBeCloseTo(lambda, 6);
+    // and the Checks tab says the same member is overstressed at full load
+    const check = checkMembers(out.run, out.truss).envelope.find((m) => m.member === id)!;
+    expect(check.ok).toBe(false);
+    expect(check.ratio).toBeGreaterThan(1);
   });
 
   it('overhang tails snapping off leave the truss standing (stable, with events)', () => {
@@ -180,23 +186,36 @@ describe('progressive failure: mechanism and limits', () => {
   });
 });
 
-describe('member stress check', () => {
-  it('allowable stresses: SPF No. 2 2x4, CD 1.15: Fb = 875 x 1.15 x 1.5 x Cr 1.15, Ft = 450 x 1.15 x 1.5, Fc = 1150 x 1.15 x 1.15', () => {
-    const out = run();
-    const info = out.run.ctx.members['TCL.1']!;
-    const a = memberAllowables(info, 24, 1.15);
-    expect(a.Fb).toBeCloseTo(875 * 1.15 * 1.5 * 1.15, 6);
-    expect(a.Ft).toBeCloseTo(450 * 1.15 * 1.5, 6);
-    expect(a.Fc).toBeCloseTo(1150 * 1.15 * 1.15, 6);
-    // no repetitive-member increase for wide spacing
-    expect(memberAllowables(info, 48, 1.15).Fb).toBeCloseTo(875 * 1.15 * 1.5, 6);
+describe('failure sequence and the Checks tab agree', () => {
+  it('the plated default Fink passes the member checks and nothing fails; 45 psf snow fails them and a board breaks below the full load', () => {
+    const ok = run();
+    expect(checkMembers(ok.run, ok.truss).envelope.every((m) => m.ok)).toBe(true);
+    expect(ok.progressive.envelope.events).toEqual([]);
+    const heavy = run({ loads: heavySnow(45) });
+    expect(checkMembers(heavy.run, heavy.truss).envelope.some((m) => !m.ok)).toBe(true);
+    const first = heavy.progressive.envelope.events[0]!;
+    expect(first.kind).toBe('member');
+    expect(first.atLoadFactor).toBeLessThan(1);
+    expect(first.atLoadFactor).toBeGreaterThan(0.8);
   });
 
-  it('combined stress index: tension is linear, compression squares the axial term', () => {
-    const a = { Fb: 1000, Ft: 500, Fc: 800 };
-    expect(combinedStressIndex(250, 500, a)).toBeCloseTo(0.5 + 0.5, 12);
-    expect(combinedStressIndex(-400, 500, a)).toBeCloseTo(0.25 + 0.5, 12);
-    expect(combinedStressIndex(0, 0, a)).toBe(0);
+  it('the load factor is exactly the member use reaching 1: scaling the stresses by it gives use 1', () => {
+    const out = run({ loads: heavySnow(100) });
+    const combo = out.run.combos.find((c) => c.combo.id === 'D+S')!;
+    const geom = memberGeometry(out.run, out.truss);
+    const id = 'TCL.2';
+    const info = out.run.ctx.members[id]!;
+    const els = (combo.outcome as { elements: ElementResult[] }).elements
+      .filter((e) => e.member === id)
+      .map((el) => ({ el, s0: out.run.ctx.elements[el.element]!.sStart }));
+    const stations = memberStations(els);
+    const ctx = memberContext(info, out.truss.spacing, combo.combo.CD, geom[id]!, demand(info, geom[id]!, stations));
+    const worst = stations.reduce((a, p) => (failureLoadFactor(info, ctx, p) < failureLoadFactor(info, ctx, a) ? p : a));
+    const lambda = failureLoadFactor(info, ctx, worst);
+    expect(lambda).toBeLessThan(1);
+    const scaled = { ...worst, N: worst.N * lambda, M: worst.M * lambda, V: worst.V * lambda };
+    const r = checkStress(info, ctx, scaled.N, scaled.M, scaled.V, scaled.s <= 1e-6 || scaled.s >= info.length - 1e-6);
+    expect(Math.max(r.combined, r.shear)).toBeCloseTo(1, 6);
   });
 });
 

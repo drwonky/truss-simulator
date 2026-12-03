@@ -24,6 +24,7 @@ export default defineConfig({
             { text: 'Connections', link: '/guide/connections' },
             { text: 'Loads and presets', link: '/guide/loads' },
             { text: 'Reading results', link: '/guide/results' },
+            { text: 'Checks: does it hold?', link: '/guide/checks' },
             { text: 'Controls', link: '/guide/controls' },
             { text: 'Saving and sharing', link: '/guide/saving-sharing' },
             { text: 'Limitations', link: '/guide/limitations' },

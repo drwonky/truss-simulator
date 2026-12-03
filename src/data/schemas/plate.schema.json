@@ -72,6 +72,26 @@
         "notes": { "type": "array", "items": { "type": "string" } }
       }
     },
+    "standardSizes": {
+      "type": "object",
+      "required": ["widthsIn", "lengthsIn"],
+      "additionalProperties": false,
+      "properties": {
+        "widthsIn": { "type": "array", "minItems": 1, "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "lengthsIn": { "type": "array", "minItems": 1, "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "note": { "type": "string" }
+      }
+    },
+    "netArea": {
+      "type": "object",
+      "required": ["endDistanceIn", "edgeDistanceIn"],
+      "additionalProperties": false,
+      "properties": {
+        "endDistanceIn": { "type": "number", "minimum": 0 },
+        "edgeDistanceIn": { "type": "number", "minimum": 0 },
+        "note": { "type": "string" }
+      }
+    },
     "tension": {
       "type": "array",
       "minItems": 1,

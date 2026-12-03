@@ -81,3 +81,22 @@
 .ui-failures-list li.joint { color: #a3261b; }
 .ui-failures-outcome { font-size: 13px; font-weight: 600; margin: 0; }
 .ui-failures-outcome.collapse { color: #a3261b; }
+
+/* Checks tab */
+.ui-checks { font-family: var(--font, system-ui, sans-serif); color: var(--ink, #2b2a26); font-size: 14px; }
+.ui-checks-banner { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 6px; border: 2px solid #3d7a3a; background: #e8f3e5; }
+.ui-checks-banner.fails { border-color: #a3261b; background: #fdeceb; }
+.ui-checks-verdict { font-weight: 700; font-size: 18px; letter-spacing: .04em; padding: 2px 10px; border-radius: 4px; color: #fff; background: #3d7a3a; flex: none; }
+.ui-checks-banner.fails .ui-checks-verdict { background: #a3261b; }
+.ui-checks-headline { font-size: 15px; }
+.ui-checks-facts { margin: 6px 0 4px; font-size: 13px; color: var(--ink-soft, #6b665a); }
+.ui-checks-issues { margin: 0 0 8px; padding-left: 20px; font-size: 13px; color: #7a1812; }
+.ui-checks tr.fails td { color: #a3261b; font-weight: 600; }
+.ui-checks-settings, .ui-checks-help { margin: 12px 0; }
+.ui-checks-settings summary, .ui-checks-help summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+.ui-checks-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; margin-top: 6px; }
+.ui-checks-help ul { margin: 6px 0; padding-left: 20px; font-size: 13px; color: var(--ink-soft, #6b665a); }
+.ui-checks-help li { margin: 4px 0; }
+.ui-checks .ui-table thead th { padding: 6px 8px; }
+.ui-checks .ui-table thead th:has(.ui-sort) { padding: 0; }
+.ui-checks .ui-heading { margin: 14px 0 4px; font-size: 14px; }

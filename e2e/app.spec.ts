@@ -332,3 +332,55 @@ test('Gambrel: pick it in the truss type picker, it renders and web count redraw
   await expect(page.locator('.app-status')).toHaveText('');
   expect(errors).toEqual([]);
 });
+
+test('Checks tab: summary, tables, snow until it FAILS, failing member row selects the member', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  // The placeholder is gone: the tab shows the summary banner.
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.locator('.ui-checks-banner')).toBeVisible();
+  await expect(panel).not.toContainText('controls will appear here');
+  // The default 28 ft 2x4 Fink at 30 psf snow passes (ANSI/TPI 1 member checks): every table is there.
+  await expect(panel.locator('.ui-checks-banner')).toContainText('OK');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('Everything passes');
+  await expect(panel.locator('.ui-checks-members tbody tr')).toHaveCount(13);
+  await expect(panel.locator('table[aria-label="Plate joints"] tbody tr')).toHaveCount(7);
+  await expect(panel.locator('table[aria-label="Bearing at supports"] tbody tr')).toHaveCount(2);
+  await expect(panel.locator('table[aria-label="Deflection"] tbody tr')).toHaveCount(2);
+
+  // Raise the snow load until it fails.
+  await page.getByRole('tab', { name: 'Loads' }).click();
+  const snow = page.locator('.tab-panel:not([hidden])').getByLabel('Snow load');
+  await snow.fill('120');
+  await snow.press('Enter');
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect(panel.locator('.ui-checks-banner')).toContainText('FAILS');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('is overstressed');
+  const failing = panel.locator('.ui-checks-members tr.fails').first();
+  await expect(failing).toBeVisible();
+
+  // Clicking the failing member row selects it (highlighted row, and the canvas redraws).
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await failing.click();
+  await expect(failing).toHaveClass(/selected/);
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  // The same member is highlighted in the Results table.
+  const id = await failing.getAttribute('data-member');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator(`.ui-results tr[data-member="${id}"]`)).toHaveClass(/selected/);
+
+  // The deflection limit is a setting that changes the verdict.
+  await page.getByRole('tab', { name: 'Loads' }).click();
+  await snow.fill('30');
+  await snow.press('Enter');
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect(panel.locator('.ui-checks-banner')).toContainText('OK');
+  const total = panel.getByLabel('Total load deflection limit, L / n');
+  await total.fill('5000');
+  await total.press('Enter');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('FAILS');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('deflection');
+  expect(errors).toEqual([]);
+});

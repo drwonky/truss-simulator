@@ -5,3 +5,4 @@ export { createLoadsPanel, type LoadsPanel, type LoadsPanelOptions, type SnowReg
 export { createVizControls, createLegend, type VizControls, type VizControlsOptions, type Legend } from './vizControls';
 export * from './jointTable';
 export * from './failureSequence';
+export * from './checksPanel';

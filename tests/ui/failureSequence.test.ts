@@ -43,7 +43,7 @@ describe('failure sequence list', () => {
     seq.update(out.progressive, out.truss);
     expect(host.querySelector<HTMLElement>('.ui-failures')!.hidden).toBe(true);
     const heavy = pipeline({ templateId: 'fink', params: {}, loads: defaultLoadInputs().map((l) => (l.type === 'snow' ? { ...l, psf: 200 } : l)) });
-    expect(describeEvent(heavy.progressive.envelope.events[0]!, heavy.truss)).toMatch(/^C\d+-\d+ breaks in bending at 22% load \(CSI \d/);
+    expect(describeEvent(heavy.progressive.envelope.events[0]!, heavy.truss)).toMatch(/^C\d+-\d+ breaks in bending at 23% load \(CSI (\d|100\+)/);
     seq.update(heavy.progressive, heavy.truss);
     expect(host.querySelector<HTMLElement>('.ui-failures')!.hidden).toBe(false);
     seq.update(null, null);

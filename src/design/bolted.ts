@@ -146,7 +146,7 @@ export interface Piece {
   ends: End[];
 }
 
-function endsAtNode(run: AnalysisRun, truss: TrussModel, combo: ComboResult, node: NodeId): End[] {
+export function endsAtNode(run: AnalysisRun, truss: TrussModel, combo: ComboResult, node: NodeId): End[] {
   if (!combo.outcome.ok) return [];
   const byId = new Map(truss.nodes.map((n) => [n.id, n]));
   const elems = new Map(combo.outcome.elements.map((e) => [e.element, e]));

@@ -26,21 +26,20 @@
  *     (the solver finds a singular stiffness) or it deflects by more than half the span, the truss
  *     is in 'collapse'. After MAX_EVENTS failures it is also called a collapse.
  *
- * Member failure criterion (simple NDS style, per station along the member, on the largest of each):
- *   tension:      CSI = ft / Ft' + fb / Fb'
- *   compression:  CSI = (fc / Fc')^2 + fb / Fb'
- * with Fb' = Fb CD CF Cr, Ft' = Ft CD CF, Fc' = Fc CD CF (CD of the combination, CF the size factor,
- * Cr = 1.15 for truss spacing up to 24 in). The stability factors CP and CL are ignored (slender
- * webs and unbraced chords would buckle earlier), as are shear and bearing perpendicular to grain.
- * Bolted joints are checked by the existing bolt checks; with truss plates no joint failure is
+ * Member failure criterion: the same full member check as the Checks tab (./member.ts, ANSI/TPI 1
+ * Chapter 7: tension + bending E7.3-5/6, compression Fc' with CP and the amplified bending interaction
+ * E7.3-7, panel point checks, shear), per station along the member. Stresses scale with the load
+ * factor lambda, and the member fails at the lambda where its use reaches 1 (found by bisection, since
+ * the amplification makes it nonlinear). The member's buckling length, CT and Km are those of the
+ * member as built (a break does not change them).
+  * Bolted joints are checked by the existing bolt checks; with truss plates no joint failure is
  * modelled (members can still fail).
  *
  * Pure and deterministic.
  */
 import { combineLoads } from '@/loads';
-import { getLumberAdjustments, getLumberSizeFactor, getLumberValues, getSection } from '@/data';
 import { solve } from '@/solver';
-import type { AnalysisRun, Combination, MemberInfo } from '@/analysis/types';
+import type { AnalysisRun, Combination } from '@/analysis/types';
 import type {
   AnalysisElement,
   AnalysisLoad,
@@ -56,6 +55,7 @@ import type {
   TrussModel,
 } from '@/model/types';
 import { checkPiece, groupPieces, type End } from './bolted';
+import { checkStress, demand, failureLoadFactor, memberContext, memberGeometry, type MemberGeom, type Station } from './member';
 import type { BoltSpec } from './types';
 
 /** At most this many failures are followed; more is called a collapse. */
@@ -109,51 +109,6 @@ export interface ProgressiveInput {
   /** Bolt specification (bolted connections): joints can fail. Omit for plates (members only). */
   bolt?: BoltSpec;
   maxEvents?: number;
-}
-
-/* ------------------------------------------------------------------ */
-/* Allowable stresses                                                  */
-/* ------------------------------------------------------------------ */
-
-export interface Allowables {
-  Fb: number;
-  Ft: number;
-  Fc: number;
-}
-
-/** Adjusted allowable stresses (psi) of a member for a load duration factor; Infinity where the data has none. */
-export function memberAllowables(info: MemberInfo, spacing: number, CD: number): Allowables {
-  const width = Number(getSection(info.section).nominal.split('x')[1] ?? info.section.split('x')[1]);
-  const v = getLumberValues(info.lumber, width);
-  const cf = ((): ReturnType<typeof getLumberSizeFactor> => {
-    try {
-      return getLumberSizeFactor(info.lumber, width);
-    } catch {
-      return null;
-    }
-  })();
-  const Cr = spacing <= 24 ? getLumberAdjustments().repetitiveMember.Cr : 1;
-  const adj = (base: number | null, factor: number): number => (base !== null && base > 0 ? base * CD * factor : Infinity);
-  return { Fb: adj(v.Fb, (cf?.Fb ?? 1) * Cr), Ft: adj(v.Ft, cf?.Ft ?? 1), Fc: adj(v.Fc, cf?.Fc ?? 1) };
-}
-
-/** Combined stress index of a stress state (fa signed: + tension), and the part due to bending. */
-export function combinedStressIndex(fa: number, fb: number, a: Allowables): number {
-  const bending = fb / a.Fb;
-  return fa >= 0 ? fa / a.Ft + bending : (-fa / a.Fc) ** 2 + bending;
-}
-
-/** Load factor at which a stress state (at full load) reaches CSI = 1; stresses scale with the load factor. */
-function failureLoadFactor(fa: number, fb: number, a: Allowables): number {
-  const bending = fb / a.Fb;
-  if (fa >= 0) {
-    const csi = fa / a.Ft + bending;
-    return csi > 0 ? 1 / csi : Infinity;
-  }
-  // x lambda^2 + b lambda = 1  ->  lambda = 2 / (b + sqrt(b^2 + 4 x))  (the form without cancellation)
-  const x = (-fa / a.Fc) ** 2;
-  const root = bending + Math.sqrt(bending * bending + 4 * x);
-  return root > 0 ? 2 / root : Infinity;
 }
 
 /* ------------------------------------------------------------------ */
@@ -336,13 +291,13 @@ interface Candidate {
 }
 
 const fmt = (v: number): string => Math.round(v).toLocaleString('en-US');
-const csiText = (v: number): string => (v >= 100 ? fmt(v) : v.toFixed(1));
+const csiText = (v: number): string => (!Number.isFinite(v) ? '100+' : v >= 100 ? fmt(v) : v.toFixed(1));
 
 function memberCandidates(
   input: ProgressiveInput,
   w: Work,
   result: SolveResult,
-  allow: Map<MemberId, Allowables>,
+  geom: Record<MemberId, MemberGeom>,
 ): Candidate[] {
   const { ctx } = input.run;
   const byElement = new Map<string, ElementResult>(result.elements.map((e) => [e.element, e]));
@@ -355,32 +310,47 @@ function memberCandidates(
     sense: 'tension' | 'compression';
   }
   const best = new Map<MemberId, Best>();
+  // What each member's stations say (compression + bending for CT, moments for Km), then its capacities.
+  const stationsOf = new Map<MemberId, Station[]>();
+  for (const el of w.elements) {
+    const r = byElement.get(el.id);
+    if (!r) continue;
+    const list = stationsOf.get(el.member) ?? [];
+    for (const st of r.stations) list.push({ s: el.s0 + st.x, N: st.N, M: st.M, V: st.V });
+    stationsOf.set(el.member, list);
+  }
+  const contexts = new Map<MemberId, ReturnType<typeof memberContext>>();
+  for (const [member, list] of stationsOf) {
+    const info = ctx.members[member]!;
+    const g = geom[member]!;
+    contexts.set(member, memberContext(info, input.truss.spacing, input.combo.CD, g, demand(info, g, list)));
+  }
   for (const el of w.elements) {
     const r = byElement.get(el.id);
     if (!r) continue;
     const info = ctx.members[el.member]!;
-    const a = allow.get(el.member)!;
+    const mc = contexts.get(el.member)!;
     const mid = info.length / 2;
     for (const st of r.stations) {
-      const fa = st.N / info.A;
-      const fb = Math.abs(st.M) / info.S;
-      const lambda = failureLoadFactor(fa, fb, a);
+      const s = el.s0 + st.x;
+      const station: Station = { s, N: st.N, M: st.M, V: st.V };
+      const lambda = failureLoadFactor(info, mc, station);
       if (!Number.isFinite(lambda)) continue;
       const cur = best.get(el.member);
-      const s = el.s0 + st.x;
       const better =
         !cur ||
         lambda < cur.lambda * (1 - 1e-6) ||
         (lambda <= cur.lambda * (1 + 1e-6) && Math.abs(s - mid) < Math.abs(cur.el.s0 + cur.x - mid) - 1e-9);
       if (!better) continue;
-      const csi = combinedStressIndex(fa, fb, a);
+      const q = checkStress(info, mc, st.N, st.M, st.V, s <= POS_TOL || s >= info.length - POS_TOL);
+      const csi = Math.max(q.combined, q.shear);
       best.set(el.member, {
         lambda,
         el,
         x: st.x,
         csi,
-        bendingShare: csi > 0 ? fb / a.Fb / csi : 0,
-        sense: fa >= 0 ? 'tension' : 'compression',
+        bendingShare: Number.isFinite(csi) && csi > 0 ? Math.min(1, q.bending / csi) : 1,
+        sense: st.N >= 0 ? 'tension' : 'compression',
       });
     }
   }
@@ -534,8 +504,7 @@ export function runProgressive(input: ProgressiveInput): ProgressiveAnalysis {
     return { events: [], status: 'stable' };
   }
   const w = startWork(input, loads);
-  const allow = new Map<MemberId, Allowables>();
-  for (const m of truss.members) allow.set(m.id, memberAllowables(run.ctx.members[m.id]!, truss.spacing, combo.CD));
+  const geom = memberGeometry(run, truss);
   const xs = truss.nodes.map((n) => n.x);
   const span = Math.max(1, Math.max(...xs) - Math.min(...xs));
 
@@ -563,7 +532,7 @@ export function runProgressive(input: ProgressiveInput): ProgressiveAnalysis {
     }
     const candidates: Candidate[] = [];
     if (input.bolt) candidates.push(...jointCandidates(input, w, outcome, input.bolt, combo.CD));
-    candidates.push(...memberCandidates(input, w, outcome, allow));
+    candidates.push(...memberCandidates(input, w, outcome, geom));
     candidates.sort((a, b) => a.lambda - b.lambda);
     const next = candidates[0];
     const nextLambda = next && next.lambda < 1 - FAIL_TOL ? next.lambda : null;

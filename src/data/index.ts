@@ -75,7 +75,29 @@ export interface LumberRecord {
   provenance: Provenance;
 }
 
+export interface TrussChordFactors {
+  source: string;
+  repetitive: { Fb: number; Fc: number; Ft: number; Emin: number; maxSpacingIn: number; note?: string };
+  bucklingStiffness: {
+    KM: number;
+    kVisual: number;
+    kMachine: number;
+    maxEffectiveLengthIn: number;
+    maxNominalWidthIn: number;
+    note?: string;
+  };
+  chordEffectiveLength: {
+    minK: number;
+    minKInteriorContinuous: number;
+    interiorPanels: number;
+    overhangK: number;
+    webFactor: number;
+    note?: string;
+  };
+}
+
 export interface LumberAdjustments {
+  trussChord: TrussChordFactors;
   provenance: { source: string; edition: string; checked: string };
   repetitiveMember: { Cr: number; appliesTo: string[]; note?: string };
   wetService: {
@@ -135,6 +157,10 @@ export interface PlateRecord {
     rows: PlateLateralRow[];
     notes: string[];
   };
+  /** Stock plate sizes (inches) the automatic sizing chooses from; the long side is the plate axis. */
+  standardSizes?: { widthsIn: number[]; lengthsIn: number[]; note?: string };
+  /** Distances from member ends and edges inside which teeth are not counted (TPI 1 8.3.2.1). */
+  netArea?: { endDistanceIn: number; edgeDistanceIn: number; note?: string };
   tension: Array<PlateEfficiencyRow & {
     id: string;
     label: string;
