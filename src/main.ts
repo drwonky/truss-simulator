@@ -6,7 +6,7 @@ import { runPipeline } from '@/app';
 import type { LoadInput } from '@/analysis/types';
 import { getSnowRegions } from '@/data';
 import { defaultLoadInputs } from '@/loads';
-import { builtInTemplates, getTemplate } from '@/templates';
+import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
@@ -146,10 +146,17 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     desc.textContent = t.description;
     form?.destroy();
     formHost.innerHTML = '';
-    form = createSchemaForm(formHost, t.paramSchema, state.params, (values) => {
-      state.params = values;
+    // Show explicit values (e.g. the actual web panel point positions, never "0 = automatic").
+    const set = Object.fromEntries(Object.entries(state.params).filter(([, v]) => v !== undefined)) as TemplateParams;
+    state.params = t.normalize({ ...defaultParams(t.paramSchema), ...set });
+    const f = createSchemaForm(formHost, t.paramSchema, state.params, (values) => {
+      const next = t.normalize(values, state.params);
+      state.params = next;
+      const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => values[k] !== v));
+      if (Object.keys(changed).length) f.setValues(changed);
       recompute();
     });
+    form = f;
   };
   picker.addEventListener('change', () => {
     state.templateId = picker.value;

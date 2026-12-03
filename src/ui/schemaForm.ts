@@ -1,4 +1,4 @@
-import type { ParamSchema, TemplateParams, ParamValue } from '@/templates/types';
+import type { ParamCondition, ParamSchema, TemplateParams, ParamValue } from '@/templates/types';
 import { el, nextId } from './dom';
 import { createQuantityField, type QuantityField } from './fields';
 
@@ -26,13 +26,23 @@ export function createSchemaForm(
   const numeric = new Map<string, QuantityField>();
   const setters = new Map<string, (v: ParamValue) => void>();
   const fields = new Map<string, HTMLElement>();
+  const holds = (c: ParamCondition): boolean => {
+    const v = current[c.param];
+    if (c.equals !== undefined && v !== c.equals) return false;
+    if (c.min !== undefined && Number(v) < c.min) return false;
+    if (c.max !== undefined && Number(v) > c.max) return false;
+    return true;
+  };
   const updateVisibility = (): void => {
     for (const [key, spec] of Object.entries(schema.properties)) {
-      const w = spec.visibleWhen;
       const host = fields.get(key);
-      if (!w || !host) continue;
-      const v = Number(current[w.param]);
-      host.hidden = (w.min !== undefined && v < w.min) || (w.max !== undefined && v > w.max);
+      if (!host) continue;
+      if (spec.visibleWhen) host.hidden = !holds(spec.visibleWhen);
+      if (spec.enabledWhen) {
+        const on = holds(spec.enabledWhen);
+        host.classList.toggle('ui-disabled', !on);
+        for (const c of host.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('input, button, select')) c.disabled = !on;
+      }
     }
   };
 
@@ -89,6 +99,7 @@ export function createSchemaForm(
       });
       fields.set(key, wrap);
       form.append(wrap);
+      if (spec.description) form.append(el('div', { class: 'ui-hint ui-check-hint' }, spec.description));
     }
   }
   updateVisibility();

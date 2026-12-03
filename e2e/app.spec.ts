@@ -253,34 +253,47 @@ test('bolted joints: options, joint table, and undersized bolts fail', async ({ 
   expect(errors).toEqual([]);
 });
 
-test('Fink web panel points can be positioned; only existing points are shown', async ({ page }) => {
+test('Fink web panel points: automatic by default (real positions shown, greyed out); untick to position them', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(targets['http (vite preview)']);
   const panel = page.locator('.tab-panel:not([hidden])');
+  const auto = panel.getByLabel('Automatic web positions');
   const p1 = panel.getByLabel('Web point 1 (top chord)', { exact: true });
+  const p2 = panel.getByLabel('Web point 2 (bottom chord)', { exact: true });
   const p3 = panel.getByLabel('Web point 3 (top chord)', { exact: true });
-  // 4 webs: two points per half.
-  await expect(p1).toBeVisible();
-  await expect(panel.getByLabel('Web point 2 (bottom chord)', { exact: true })).toBeVisible();
+  // 4 webs, automatic: the classic W positions are shown, read-only; point 3 does not exist.
+  await expect(auto).toBeChecked();
+  await expect(p1).toHaveValue('50%');
+  await expect(p2).toHaveValue('66.67%');
+  await expect(p1).toBeDisabled();
   await expect(p3).toBeHidden();
-  // 7 webs: three points per half.
+  // 7 webs: three points per half, evenly spaced.
   const webs = panel.getByLabel('Webs', { exact: true });
   await webs.fill('7');
   await webs.press('Enter');
   await expect(p3).toBeVisible();
+  await expect(p1).toHaveValue('25%');
+  await expect(p3).toHaveValue('75%');
   await expect(panel.getByLabel('Web point 4 (bottom chord)', { exact: true })).toBeHidden();
+  // Untick: the fields unlock, starting from the positions shown; moving one redraws the truss.
+  await auto.uncheck();
+  await expect(p1).toBeEnabled();
+  await expect(p1).toHaveValue('25%');
   await expect.poll(() => canvasHasTruss(page)).toBe(true);
   const before = await page.locator('#game canvas').screenshot();
   await p1.fill('15');
   await p1.press('Enter');
   await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
   // An out-of-order point is reported rather than silently accepted.
-  const p2 = panel.getByLabel('Web point 2 (bottom chord)', { exact: true });
   await p2.fill('16');
   await p2.press('Enter');
   await expect(page.locator('.app-status')).toContainText('Web point 2 must be at least 5%');
   await p2.fill('45');
   await p2.press('Enter');
   await expect(page.locator('.app-status')).toHaveText('');
+  // Ticking it again restores the standard layout.
+  await auto.check();
+  await expect(p1).toHaveValue('25%');
+  await expect(p1).toBeDisabled();
   expect(errors).toEqual([]);
 });

@@ -11,19 +11,28 @@ function pointKey(i: number): string {
 
 /** Position parameters for the web panel points: 1 = nearest the heel, alternating top / bottom chord. */
 function webPointParams(): Record<string, ParamSpec> {
-  const out: Record<string, ParamSpec> = {};
+  const out: Record<string, ParamSpec> = {
+    autoPoints: {
+      type: 'boolean',
+      title: 'Automatic web positions',
+      description:
+        'Standard layout: the classic W for 4 or 5 webs, evenly spaced panel points otherwise. Untick to position each web panel point yourself.',
+      default: true,
+    },
+  };
   for (let i = 1; i <= MAX_POINTS; i++) {
     out[pointKey(i)] = {
       type: 'number',
       title: `Web point ${i} (${i % 2 === 1 ? 'top' : 'bottom'} chord)`,
       description:
-        'Horizontal position from the heel, as a percentage of the half span (0 = automatic). Points must be in order from the heel toward the middle.',
+        'Horizontal position from the heel, as a percentage of the half span. Points must be in order from the heel toward the middle.',
       unit: 'percent',
       default: 0,
       minimum: 0,
       maximum: 95,
       step: 1,
       visibleWhen: { param: 'webs', min: 2 * i },
+      enabledWhen: { param: 'autoPoints', equals: false },
     };
   }
   return out;
@@ -35,9 +44,26 @@ export function autoPoints(k: number): number[] {
   return Array.from({ length: k }, (_, i) => ((i + 1) / (k + 1)) * 100);
 }
 
+/**
+ * Show the positions the build uses: the standard layout while automatic or when the web count
+ * changes; otherwise any unset (0) point becomes its standard value. Points beyond the count are 0.
+ */
+function normalizePoints(next: TemplateParams, prev?: Partial<TemplateParams>): TemplateParams {
+  const k = Math.floor(Number(next.webs ?? 4) / 2);
+  const auto = autoPoints(k);
+  const reset = next.autoPoints !== false || (prev !== undefined && prev.webs !== next.webs);
+  for (let i = 1; i <= MAX_POINTS; i++) {
+    const key = pointKey(i);
+    if (i > k) next[key] = 0;
+    else if (reset || !(Number(next[key]) > 0)) next[key] = auto[i - 1]!;
+  }
+  return next;
+}
+
 /** Panel point positions (% of half span from the heel): the user's value, or the automatic one. */
 function resolvePoints(p: TemplateParams, k: number): number[] {
   const auto = autoPoints(k);
+  if (p.autoPoints !== false) return auto;
   const f = auto.map((a, i) => {
     const v = num(p, pointKey(i + 1));
     return v > 0 ? v : a;
@@ -91,6 +117,7 @@ export const fink = defineTemplate({
     },
     ...webPointParams(),
   },
+  normalize: normalizePoints,
   define: (p) => {
     const o = { overhang: num(p, 'overhang') };
     const n = num(p, 'webs');

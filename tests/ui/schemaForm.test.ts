@@ -30,6 +30,26 @@ const type = (i: HTMLInputElement, v: string): void => {
 };
 
 describe('schema form', () => {
+  it('greys out a field (disabled inputs) unless its enabledWhen condition holds', () => {
+    const cond: ParamSchema = {
+      type: 'object',
+      properties: {
+        auto: { type: 'boolean', title: 'Automatic', default: true, description: 'Standard layout' },
+        p1: { type: 'number', title: 'Point 1', unit: 'percent', default: 50, enabledWhen: { param: 'auto', equals: false } },
+      },
+    };
+    createSchemaForm(host, cond, {}, () => undefined);
+    const field = input('Point 1').closest('.ui-field') as HTMLElement;
+    expect(input('Point 1').disabled).toBe(true);
+    expect(field.classList.contains('ui-disabled')).toBe(true);
+    expect(host.textContent).toContain('Standard layout');
+    const box = input('Automatic');
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    expect(input('Point 1').disabled).toBe(false);
+    expect(field.classList.contains('ui-disabled')).toBe(false);
+  });
+
   it('shows a field only while its visibleWhen condition holds', () => {
     const cond: ParamSchema = {
       type: 'object',

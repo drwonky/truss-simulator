@@ -161,6 +161,8 @@ export interface TemplateSpec {
   properties: Record<string, ParamSpec>;
   /** Check combinations of parameters; throw TemplateParamError with a helpful message. */
   validate?(p: TemplateParams): void;
+  /** See Template.normalize; defaults to the identity. */
+  normalize?(next: TemplateParams, prev?: Partial<TemplateParams>): TemplateParams;
   /** Produce the envelope, node-language text and (optionally) non-default supports. */
   define(p: TemplateParams): { envelope: EnvelopeParams; dsl: string[]; supports?: SupportDef[]; title?: string };
 }
@@ -199,6 +201,7 @@ export function defineTemplate(spec: TemplateSpec): Template {
     description: spec.description,
     paramSchema,
     definition,
+    normalize: (next, prev) => (spec.normalize ? spec.normalize({ ...next }, prev) : { ...next }),
     build(input = {}) {
       const def = definition(input);
       try {

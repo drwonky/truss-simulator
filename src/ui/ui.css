@@ -14,6 +14,8 @@
 .ui-field { margin-bottom: 10px; }
 .ui-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .ui-check .ui-label { margin: 0; font-size: 14px; color: inherit; }
+.ui-check-hint { margin: -6px 0 10px; }
+.ui-disabled { opacity: 0.55; }
 .ui-checkbox { width: 24px; height: 24px; }
 .ui-error { color: #b3261e; font-size: 12px; min-height: 0; }
 .ui-hint { color: var(--ink-soft, #6b665a); font-size: 12px; }
