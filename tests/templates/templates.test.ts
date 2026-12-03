@@ -156,7 +156,10 @@ describe('default models', () => {
       expect(mem.releaseEnd).toBe(mem.role === 'web');
     }
     // a joint at every node, plates by default, heels marked
-    expect(m.joints.map((j) => j.node)).toEqual(m.nodes.map((n) => n.id));
+    // A joint wherever two or more members meet; none at free ends (overhang tail tips).
+    const count = (id: string) => m.members.filter((x) => x.start === id || x.end === id).length;
+    expect(m.joints.map((j) => j.node)).toEqual(m.nodes.filter((n) => count(n.id) >= 2).map((n) => n.id));
+    for (const n of m.nodes.filter((x) => count(x.id) < 2)) expect(m.joints.some((j) => j.node === n.id)).toBe(false);
     expect(m.joints.every((j) => j.connection === 'plate' && j.plate === 'mitek-mt20')).toBe(true);
     const heels = m.joints.filter((j) => j.isHeel).map((j) => node(m, j.node).x);
     expect(heels.sort((a, b) => a - b)).toEqual(id === 'mono' ? [0] : [0, t.paramSchema.properties.span?.default]);

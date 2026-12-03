@@ -41,7 +41,8 @@ const clean = (v: number): number => {
  *
  *  - chords are split at every node that lies on them (members "TC.1", "TC.2", ... when split)
  *  - web members get both ends released; chords are continuous
- *  - joints are created at every node; heel joints (top + bottom chord meeting at a heel) get isHeel
+ *  - joints are created at every node where two or more members meet (not at free ends such as
+ *    overhang tail tips); heel joints (top + bottom chord meeting at a heel) get isHeel
  *  - default supports: pin at the left heel, roller at the right heel
  *  - node names that are not defined but are envelope key points (heelL, tailL, ...) are created on demand
  */
@@ -255,10 +256,12 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
 
   /* 7. joints */
   const touching = new Map<string, Set<TrussMember['role']>>();
+  const memberCount = new Map<string, number>();
   for (const m of members) {
     for (const n of [m.start, m.end]) {
       if (!touching.has(n)) touching.set(n, new Set());
       touching.get(n)?.add(m.role);
+      memberCount.set(n, (memberCount.get(n) ?? 0) + 1);
     }
   }
   const heelPoints = [envelope.points.heelL, envelope.points.heelR].filter((p): p is Point => p !== undefined);
@@ -269,6 +272,8 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
     const roles = touching.get(id);
     const isHeel =
       !!roles && roles.has('topChord') && roles.has('bottomChord') && heelPoints.some((h) => samePoint(h, p, 1e-4));
+    // A free member end (e.g. the tip of an overhang tail) connects nothing: no joint there.
+    if ((memberCount.get(id) ?? 0) < 2) continue;
     joints.push({
       node: id,
       connection: d.connection,
