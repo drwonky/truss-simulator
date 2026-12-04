@@ -27,6 +27,7 @@ export default defineConfig({
             { text: 'Checks: does it hold?', link: '/guide/checks' },
             { text: 'Walls & Beams', link: '/guide/walls' },
             { text: 'Controls', link: '/guide/controls' },
+            { text: 'Design report (PDF, JSON)', link: '/guide/report' },
             { text: 'Saving and sharing', link: '/guide/saving-sharing' },
             { text: 'Limitations', link: '/guide/limitations' },
           ],

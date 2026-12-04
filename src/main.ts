@@ -12,7 +12,7 @@ import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { runChecks } from '@/design';
-import { createChecksPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { createChecksPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -121,6 +121,20 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     onSettings: () => recompute(),
   });
   const wallsPanel = createWallsPanel(panels['Walls & Beams']);
+  // Report downloads (PDF and JSON): built from the same inputs the panels hold.
+  createReportButtons(el('report-bar'), {
+    getInput: () => ({
+      templateId: state.templateId,
+      params: state.params,
+      loads: state.loads,
+      heelFixity: state.heelFixity,
+      heelStiffness: state.heelStiffness,
+      connection: state.connection,
+      bolt: state.bolt,
+      checks: checksPanel.getSettings(),
+      walls: wallsPanel.getInput(),
+    }),
+  });
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
   const jointTable = createJointTable(jointPanel);

@@ -1,0 +1,1054 @@
+/**
+ * Everything the app knows about one truss design, gathered into a Report (src/report/types.ts).
+ * Pure: no DOM, no PDF. It calls the same engines the panels use (runPipeline, runChecks,
+ * designWall, the sketch renderer) and only formats their results; nothing is recomputed
+ * differently here. pdf.ts lays the Report out; json.ts exports it.
+ */
+import type { AnalysisRun, Combination, LoadInput } from '@/analysis/types';
+import { runPipeline } from '@/app';
+import { getLumberSizeFactor, getLumberValues, getPlate, getSection } from '@/data';
+import { lumberLabel } from '@/data/lumberLabel';
+import {
+  adjustedValues,
+  DEFAULT_BEARING_WIDTH,
+  DEFAULT_LIVE_LIMIT,
+  DEFAULT_TOTAL_LIMIT,
+  nominalWidth,
+  runChecks,
+  walls as wallsLib,
+  type Checks,
+} from '@/design';
+import type { BoltSpec, ConnectionChoice } from '@/design/types';
+import type { WallDesign, WallInput } from '@/design/walls';
+import { assemblyFactLines, beamName, defaultWallInput, designWall, itemOk, wallLoadNotes, inchesText as wallInches } from '@/design/walls';
+import type { ProgressiveEvent } from '@/design/progressive';
+import { getLoadType, registerLoadTypes } from '@/loads';
+import { memberName } from '@/model/numbering';
+import type { HeelFixity, TrussMember, TrussModel } from '@/model/types';
+import { DEFAULT_SKETCH_STYLE, renderFrame } from '@/render/sketch';
+import { defaultParams, getTemplate } from '@/templates';
+import type { ParamSpec, TemplateParams } from '@/templates';
+import { formatQuantity, trimNumber } from '@/units';
+import { describeEvent, describeOutcome } from '@/ui/failureSequence';
+import { buildVizFrame, type VizSettings } from '@/viz';
+import { memberCalcs } from './calc';
+import { boundsOf, engineeringDrawing } from './drawing';
+import { deg, ftIn, inch, isoDate, n0, n2, nd, okText, pct, ratio, riseOver12, signed } from './format';
+import type { Report, ReportBlock, ReportColumn, ReportSection, RowStatus } from './types';
+
+export const APP_NAME = 'Roof Truss Simulator';
+export const DISCLAIMER =
+  'Educational tool only. This report is not a sealed engineering design, not a truss design drawing under ANSI/TPI 1 and not a substitute for design by a licensed professional engineer or a truss manufacturer. ' +
+  'The results come from simplified models (see Method and limits) and must not be used to build, to buy lumber for, or to obtain a permit for a structure.';
+
+/** What the report needs to rebuild every result of the app (the same inputs the panels hold). */
+export interface ReportInput {
+  templateId: string;
+  params: Partial<TemplateParams>;
+  loads: LoadInput[];
+  heelFixity?: HeelFixity;
+  heelStiffness?: number;
+  connection?: ConnectionChoice;
+  bolt?: BoltSpec;
+  /** Checks tab settings (defaults: L/240 live, L/180 total, 3.5 in bearing). */
+  checks?: { liveLimit?: number; totalLimit?: number; bearingWidth?: number };
+  /** Walls & Beams tab inputs (default: the tab's defaults). */
+  walls?: WallInput;
+  generatedAt?: Date;
+  appVersion?: string;
+  appCommit?: string;
+}
+
+export type ReportResult = { ok: true; report: Report } | { ok: false; error: string };
+
+/* ------------------------------------------------------------------ */
+/* Small block builders                                                */
+/* ------------------------------------------------------------------ */
+
+const L = (label: string, align: ReportColumn['align'] = 'left'): ReportColumn => ({ label, align });
+const R = (label: string): ReportColumn => L(label, 'right');
+
+function table(id: string, title: string | undefined, columns: ReportColumn[], rows: string[][], status?: RowStatus[], note?: string): ReportBlock {
+  return { kind: 'table', id, ...(title ? { title } : {}), columns, rows, ...(status ? { status } : {}), ...(note ? { note } : {}) };
+}
+const para = (text: string, style?: 'normal' | 'note' | 'ok' | 'fail'): ReportBlock => ({ kind: 'paragraph', text, ...(style ? { style } : {}) });
+const heading = (text: string): ReportBlock => ({ kind: 'heading', text });
+const failStatus = (oks: boolean[]): RowStatus[] => oks.map((ok) => (ok ? undefined : 'fail'));
+
+const ROLE_NAME = { topChord: 'Top chord', bottomChord: 'Bottom chord', web: 'Web' } as const;
+const ROLE_SHORT = { topChord: 'TC', bottomChord: 'BC', web: 'Web' } as const;
+
+/* ------------------------------------------------------------------ */
+/* Design inputs                                                       */
+/* ------------------------------------------------------------------ */
+
+function visible(spec: ParamSpec, params: TemplateParams): boolean {
+  const c = spec.visibleWhen;
+  if (!c) return true;
+  const v = params[c.param];
+  if (c.equals !== undefined && v !== c.equals) return false;
+  if (c.notEquals !== undefined && v === c.notEquals) return false;
+  if (typeof v === 'number') {
+    if (c.min !== undefined && v < c.min) return false;
+    if (c.max !== undefined && v > c.max) return false;
+  }
+  return true;
+}
+
+function paramText(spec: ParamSpec, value: unknown): string {
+  if (spec.type === 'boolean') return value ? 'Yes' : 'No';
+  if (spec.type === 'string') {
+    const i = spec.enum.indexOf(String(value));
+    return i >= 0 && spec.enumLabels?.[i] ? spec.enumLabels[i]! : String(value);
+  }
+  if (typeof value !== 'number') return String(value);
+  return formatQuantity(spec.unit, value);
+}
+
+/** Total downward load of a load case on one truss, lb (for the load table). */
+function caseTotal(run: AnalysisRun, caseIndex: number): number {
+  const c = run.cases[caseIndex]!;
+  const nodes = new Map(run.ctx.analysis.nodes.map((n) => [n.id, n]));
+  const elements = new Map(run.ctx.analysis.elements.map((e) => [e.id, e]));
+  let down = 0;
+  for (const l of c.loads) {
+    if (l.kind === 'nodal') down -= l.fy;
+    else if (l.kind === 'elementPoint') down -= l.fy;
+    else if (l.kind === 'distributed') {
+      const e = elements.get(l.element);
+      const a = nodes.get(e?.i ?? '');
+      const b = nodes.get(e?.j ?? '');
+      if (!e || !a || !b) continue;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const span = (l.b ?? len) - (l.a ?? 0);
+      const w = (l.wStart + l.wEnd) / 2;
+      if (l.direction === 'global') down += w * span;
+      else if (l.direction === 'projected') down += w * span * (len > 0 ? Math.abs(b.x - a.x) / len : 0);
+      else down -= w * span * (len > 0 ? Math.abs(b.x - a.x) / len : 0);
+    }
+  }
+  return down;
+}
+
+function termsText(c: Combination): string {
+  return c.terms.map((t) => `${t.factor === 1 ? '' : `${t.factor} `}${t.type}`).join(' + ');
+}
+
+function inputsSection(input: ReportInput, params: TemplateParams, run: AnalysisRun, truss: TrussModel, checks: Checks): ReportSection {
+  const template = getTemplate(input.templateId)!;
+  const blocks: ReportBlock[] = [];
+  blocks.push(para(`Template: ${template.name}. ${template.description}`));
+
+  // Parameters with the schema's labels and units.
+  const rows: string[][] = [];
+  const status: RowStatus[] = [];
+  let group = '';
+  for (const [key, spec] of Object.entries(template.paramSchema.properties)) {
+    if (!visible(spec, params)) continue;
+    if ((spec.group ?? '') !== group) {
+      group = spec.group ?? '';
+      if (group) {
+        rows.push([group, '']);
+        status.push('head');
+      }
+    }
+    rows.push([`${group ? '   ' : ''}${spec.title}`, paramText(spec, params[key])]);
+    status.push(undefined);
+  }
+  blocks.push(table('params', 'Template parameters', [L('Parameter'), L('Value')], rows, status));
+
+  // Lumber per role.
+  const seen = new Map<string, TrussMember>();
+  for (const m of truss.members) seen.set(`${m.role}|${m.section}|${m.lumber}`, seen.get(`${m.role}|${m.section}|${m.lumber}`) ?? m);
+  const lumberRows: string[][] = [];
+  for (const m of seen.values()) {
+    const info = run.ctx.members[m.id]!;
+    const w = nominalWidth(info);
+    const v = getLumberValues(m.lumber, w);
+    const cf = getLumberSizeFactor(m.lumber, w);
+    const av = adjustedValues(info, truss.spacing, 1);
+    lumberRows.push([
+      ROLE_NAME[m.role],
+      m.section,
+      `${n2(info.b)} x ${n2(info.d)}`,
+      lumberLabel(m.lumber),
+      n0(v.Fb ?? 0),
+      n0(v.Ft ?? 0),
+      n0(v.Fv ?? 0),
+      n0(v.Fc_perp ?? 0),
+      n0(v.Fc ?? 0),
+      n0(v.E ?? 0),
+      n0(v.Emin ?? 0),
+      cf ? `${nd(cf.Fb, 2)} / ${nd(cf.Ft, 2)} / ${nd(cf.Fc, 2)}` : '1.00 (MSR)',
+      `${nd(av.CrFb, 2)} / ${nd(av.CrOther, 2)}`,
+    ]);
+  }
+  blocks.push(
+    table(
+      'lumber',
+      'Lumber and reference design values (psi, NDS 2024 Supplement)',
+      [L('Member role'), L('Size'), L('Actual b x d (in)'), L('Species / grade'), R('Fb'), R('Ft'), R('Fv'), R('Fc-perp'), R('Fc'), R('E'), R('Emin'), R('CF (Fb/Ft/Fc)'), R('Cr (Fb / Fc,Ft)')],
+      lumberRows,
+      undefined,
+      'CF is the size factor, Cr the repetitive member factor of TPI 1 6.4.2.1 (chords at 24 in or closer with sheathing or ceiling attached; webs are not repetitive). All values for dry service, normal temperature, not incised.',
+    ),
+  );
+
+  // Truss-level facts.
+  const bolted = truss.joints.some((j) => j.connection === 'bolted');
+  const heel = truss.joints.find((j) => j.isHeel);
+  const facts: { label: string; value: string }[] = [
+    { label: 'Truss spacing, on center', value: ftIn(truss.spacing) },
+    { label: 'Joints', value: bolted ? `Bolted steel side plates, ${input.bolt ? `${bolt16(input.bolt.diameter)} in bolts, ${input.bolt.perPiece} per member, ${bolt16(input.bolt.plateThickness)} in plates` : 'default bolt layout'}` : `Truss connector plates (${getPlate(truss.joints.find((j) => j.plate)?.plate ?? 'mitek-mt20').product})` },
+    { label: 'Heel joint', value: heel?.heelFixity === 'rigid' ? 'Rigid (fully continuous)' : heel?.heelFixity === 'semiRigid' ? `Semi-rigid, ${n0(heel.rotationalStiffness ?? 0)} in-lb/rad` : 'Pinned (typical plated heel)' },
+    { label: 'Supports', value: truss.supports.map((s) => `${s.type === 'pin' ? 'pin' : 'roller'} at point ${truss.nodes.find((n) => n.id === s.node)?.point ?? s.node}`).join(', ') },
+    { label: 'Bearing length', value: `${nd(checks.options.bearingWidth, 2)} in` },
+    { label: 'Deflection limits', value: `live L/${checks.options.liveLimit}, total L/${checks.options.totalLimit}` },
+  ];
+  blocks.push({ kind: 'keyvalue', title: 'Supports, joints and limits', items: facts, columns: 2 });
+
+  // Loads.
+  registerLoadTypes();
+  const loadRows = input.loads.map((l) => {
+    const t = getLoadType(l.type);
+    return [t?.label ?? l.type, t ? safeDescribe(t.describe, l) : l.type, t?.caseType ?? ''];
+  });
+  blocks.push(table('loads', 'Load inputs (the Loads tab)', [L('Load'), L('As entered'), L('Load case')], loadRows));
+  const caseRows = run.cases.map((c, i) => [c.id, c.label, c.type, nd(caseTotal(run, i), 0)]);
+  blocks.push(table('cases', 'Load cases applied to one truss', [L('Case'), L('Label'), L('Type'), R('Total downward load (lb)')], caseRows, undefined, `Area loads (psf) are converted to line loads with the truss spacing of ${ftIn(truss.spacing)}. Snow and roof live loads act on the horizontal projection, dead loads along the member.`));
+  const comboRows = run.combos.map((c) => [c.combo.label, termsText(c.combo), nd(c.combo.CD, 2), c.outcome.ok ? 'solved' : `not solved: ${c.outcome.message}`]);
+  blocks.push(
+    table(
+      'combos',
+      'Load combinations (ASCE 7-22 section 2.4.1 ASD, gravity)',
+      [L('Combination'), L('Terms'), R('CD'), L('Result')],
+      comboRows,
+      undefined,
+      'D = dead, L = live, Lr = roof live, S = snow (balanced and unbalanced). CD is the NDS 2.3.2 load duration factor of the shortest-duration load in the combination: dead 0.9, live 1.0, snow 1.15, roof live 1.25. Wind (W) and seismic (E) loads are not modelled, so there are no wind or seismic combinations and no uplift design.',
+    ),
+  );
+  return { id: 'inputs', title: 'Design inputs', blocks };
+}
+
+function bolt16(v: number): string {
+  return trimNumber(v, 4);
+}
+
+function safeDescribe(f: (i: LoadInput) => string, l: LoadInput): string {
+  try {
+    return f(l);
+  } catch {
+    return l.type;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Geometry, cut list                                                  */
+/* ------------------------------------------------------------------ */
+
+interface KeyDims {
+  span: number | null;
+  overall: number;
+  overhangL: number;
+  overhangR: number;
+  heel: number;
+  rise: number;
+  height: number;
+  pitches: string[];
+}
+
+function keyDimensions(truss: TrussModel): KeyDims {
+  const xs = truss.nodes.map((n) => n.x);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const nodeOf = new Map(truss.nodes.map((n) => [n.id, n]));
+  const sx = truss.supports.map((s) => nodeOf.get(s.node)?.x).filter((x): x is number => x !== undefined).sort((a, b) => a - b);
+  const sy = truss.supports.map((s) => nodeOf.get(s.node)?.y).filter((y): y is number => y !== undefined);
+  const heel = sy.length ? Math.min(...sy) : Math.min(...truss.nodes.map((n) => n.y));
+  const peak = Math.max(...truss.nodes.map((n) => n.y));
+  const slopes = new Map<string, number>();
+  for (const m of truss.members) {
+    if (m.role !== 'topChord') continue;
+    const a = nodeOf.get(m.start)!;
+    const b = nodeOf.get(m.end)!;
+    const ang = Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x));
+    slopes.set(ang.toFixed(3), ang);
+  }
+  return {
+    span: sx.length >= 2 ? sx[sx.length - 1]! - sx[0]! : null,
+    overall: maxX - minX,
+    overhangL: sx.length ? sx[0]! - minX : 0,
+    overhangR: sx.length ? maxX - sx[sx.length - 1]! : 0,
+    heel,
+    rise: peak - heel,
+    height: peak,
+    pitches: [...slopes.values()].sort((a, b) => a - b).map((a) => `${riseOver12(a)} (${deg(a, 2)})`),
+  };
+}
+
+/** Description of how a member end is cut: the angle to the member it butts against. */
+function endCut(truss: TrussModel, m: TrussMember, nodeId: string): string {
+  const nodeOf = new Map(truss.nodes.map((n) => [n.id, n]));
+  const dirFrom = (mem: TrussMember, at: string): { x: number; y: number } => {
+    const a = nodeOf.get(at)!;
+    const b = nodeOf.get(mem.start === at ? mem.end : mem.start)!;
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  };
+  const mine = dirFrom(m, nodeId);
+  const slope = (Math.atan2(Math.abs(mine.y), Math.abs(mine.x)) * 180) / Math.PI;
+  const plumb = `${nd(90 - slope, 1)}° plumb`;
+  const others = truss.members.filter((o) => o.id !== m.id && (o.start === nodeId || o.end === nodeId));
+  if (others.length === 0) return plumb;
+  // A collinear neighbour of the same role: the chord runs on through this panel point (no cut here).
+  for (const o of others) {
+    const d = dirFrom(o, nodeId);
+    if (o.role === m.role && mine.x * d.x + mine.y * d.y < -0.9995) return 'continues';
+  }
+  // Two chords of the same role meeting at an angle (the peak): a plumb cut.
+  if (m.role !== 'web' && others.some((o) => o.role === m.role)) return plumb;
+  const rank = { bottomChord: 0, topChord: 1, web: 2 } as const;
+  const sorted = [...others].sort((a, b) => rank[a.role] - rank[b.role]);
+  const abut = m.role !== 'web' ? (sorted.find((o) => o.role !== m.role) ?? null) : sorted[0]!;
+  if (!abut) return plumb;
+  const d = dirFrom(abut, nodeId);
+  const ang = (Math.acos(Math.min(1, Math.abs(mine.x * d.x + mine.y * d.y))) * 180) / Math.PI;
+  return `${nd(ang, 1)}° to ${abut.name ?? abut.id}`;
+}
+
+function geometrySection(truss: TrussModel, run: AnalysisRun): ReportSection {
+  const k = keyDimensions(truss);
+  const blocks: ReportBlock[] = [];
+  const kv = (label: string, value: string): { label: string; value: string } => ({ label, value });
+  blocks.push({
+    kind: 'keyvalue',
+    title: 'Key dimensions',
+    columns: 3,
+    items: [
+      kv('Span, bearing to bearing', k.span !== null ? `${ftIn(k.span)}  (${inch(k.span)})` : 'n/a'),
+      kv('Overall length, tip to tip', `${ftIn(k.overall)}  (${inch(k.overall)})`),
+      kv('Overhang, left / right', `${ftIn(k.overhangL)} / ${ftIn(k.overhangR)}`),
+      kv('Heel height (bearing level to heel working point)', `${ftIn(k.heel)}  (${inch(k.heel)})`),
+      kv('Rise, heel to peak', `${ftIn(k.rise)}  (${inch(k.rise)})`),
+      kv('Overall height at the peak working point', `${ftIn(k.height)}`),
+      kv('Top chord pitch', k.pitches.join(', ') || 'n/a'),
+      kv('Truss spacing, on center', ftIn(truss.spacing)),
+      kv('Members / panel points', `${truss.members.length} / ${truss.nodes.length}`),
+    ],
+  });
+
+  // Panel points.
+  const supportAt = new Map(truss.supports.map((s) => [s.node, s]));
+  const role = (id: string): string => {
+    const parts: string[] = [];
+    if (truss.members.some((m) => m.role === 'topChord' && (m.start === id || m.end === id))) parts.push('top chord');
+    if (truss.members.some((m) => m.role === 'bottomChord' && (m.start === id || m.end === id))) parts.push('bottom chord');
+    if (parts.length === 0) parts.push('web');
+    return parts.join(' + ');
+  };
+  const points = [...truss.nodes].sort((a, b) => (a.point ?? 0) - (b.point ?? 0));
+  blocks.push(
+    table(
+      'points',
+      'Panel point coordinates (origin at the left bearing, x right, y up)',
+      [L('Point'), L('On'), R('x (ft-in)'), R('y (ft-in)'), R('x (in)'), R('y (in)'), L('Support')],
+      points.map((n) => [String(n.point ?? n.id), role(n.id), ftIn(n.x), ftIn(n.y), nd(n.x, 3), nd(n.y, 3), supportAt.has(n.id) ? supportAt.get(n.id)!.type === 'pin' ? 'pin (bearing)' : 'roller (bearing)' : '']),
+    ),
+  );
+
+  // Cut list.
+  const nodeOf = new Map(truss.nodes.map((n) => [n.id, n]));
+  const cutRows: string[][] = [];
+  for (const m of truss.members) {
+    const info = run.ctx.members[m.id]!;
+    const a = nodeOf.get(m.start)!;
+    const b = nodeOf.get(m.end)!;
+    const slope = Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x));
+    cutRows.push([
+      m.name ?? m.id,
+      ROLE_SHORT[m.role],
+      m.section,
+      lumberLabel(m.lumber),
+      ftIn(info.length),
+      nd(info.length, 3),
+      `${nd((slope * 180) / Math.PI, 2)}° (${riseOver12(slope)})`,
+      `${a.point ?? ''} -> ${b.point ?? ''}`,
+      endCut(truss, m, m.start),
+      endCut(truss, m, m.end),
+    ]);
+  }
+  blocks.push(
+    table(
+      'cutlist',
+      'Member list (one row per member between panel points)',
+      [L('Member'), L('Role'), L('Size'), L('Lumber'), R('Length (ft-in)'), R('Length (in)'), R('Slope'), L('Points'), L('Start cut'), L('End cut')],
+      cutRows,
+      undefined,
+      'Lengths are working point to working point (centerline), to 1/16 in. Cut angle = the acute angle between the member axis and the member it butts against at that end, for example "26.6 deg to C1-2"; "plumb" is a vertical cut, given as the angle from the member axis; "continues" means the chord runs on through that panel point. Overhang tips and the peak are plumb cuts. Add the cut allowances and the plate or bolt clearances your shop uses.',
+    ),
+  );
+
+  // Lumber pieces: collinear chord segments of one grade join into one board.
+  const parent = new Map<string, string>(truss.members.map((m) => [m.id, m.id]));
+  const find = (x: string): string => (parent.get(x) === x ? x : (parent.set(x, find(parent.get(x)!)), parent.get(x)!));
+  const dir = (m: TrussMember, at: string): { x: number; y: number } => {
+    const p = nodeOf.get(at)!;
+    const q = nodeOf.get(m.start === at ? m.end : m.start)!;
+    const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: (q.x - p.x) / l, y: (q.y - p.y) / l };
+  };
+  for (const n of truss.nodes) {
+    const here = truss.members.filter((m) => m.role !== 'web' && (m.start === n.id || m.end === n.id));
+    for (let i = 0; i < here.length; i++) {
+      for (let j = i + 1; j < here.length; j++) {
+        const a = here[i]!;
+        const b = here[j]!;
+        if (a.role !== b.role || a.section !== b.section || a.lumber !== b.lumber) continue;
+        const da = dir(a, n.id);
+        const db = dir(b, n.id);
+        if (da.x * db.x + da.y * db.y < -0.9995) parent.set(find(a.id), find(b.id));
+      }
+    }
+  }
+  const groups = new Map<string, TrussMember[]>();
+  for (const m of truss.members) groups.set(find(m.id), [...(groups.get(find(m.id)) ?? []), m]);
+  const pieceRows: string[][] = [];
+  const take = new Map<string, { size: string; lumber: string; count: number; length: number; bf: number }>();
+  let pieceNo = 0;
+  for (const g of groups.values()) {
+    const first = g[0]!;
+    const total = g.reduce((s, m) => s + run.ctx.members[m.id]!.length, 0);
+    const [t, w] = getSection(first.section).nominal.split('x').map(Number) as [number, number];
+    const bf = (t * w * total) / 144;
+    pieceNo += 1;
+    pieceRows.push([`P${pieceNo}`, ROLE_NAME[first.role], first.section, lumberLabel(first.lumber), g.map((m) => m.name ?? m.id).join(' + '), ftIn(total), nd(total, 3)]);
+    const key = `${first.section}|${first.lumber}`;
+    const cur = take.get(key) ?? { size: first.section, lumber: first.lumber, count: 0, length: 0, bf: 0 };
+    cur.count += 1;
+    cur.length += total;
+    cur.bf += bf;
+    take.set(key, cur);
+  }
+  blocks.push(
+    table('pieces', 'Lumber pieces (chord segments of one grade that run on end to end are one board)', [L('Piece'), L('Role'), L('Size'), L('Lumber'), L('Made of'), R('Length (ft-in)'), R('Length (in)')], pieceRows),
+  );
+  blocks.push(
+    table(
+      'takeoff',
+      'Material take-off for one truss',
+      [L('Size'), L('Lumber'), R('Pieces'), R('Total length (ft-in)'), R('Total length (ft)'), R('Board feet (nominal)')],
+      [...take.values()].map((t) => [t.size, lumberLabel(t.lumber), String(t.count), ftIn(t.length), nd(t.length / 12, 2), nd(t.bf, 2)]),
+      undefined,
+      'Board feet = nominal thickness x nominal width x length / 144. Plates, bolts and waste are not included.',
+    ),
+  );
+  return { id: 'geometry', title: 'Dimensions and cut list', blocks };
+}
+
+/* ------------------------------------------------------------------ */
+/* Analysis                                                            */
+/* ------------------------------------------------------------------ */
+
+function analysisSection(run: AnalysisRun, truss: TrussModel): ReportSection {
+  const blocks: ReportBlock[] = [];
+  const point = (id: string): string => String(truss.nodes.find((n) => n.id === id)?.point ?? id);
+  blocks.push(
+    para(
+      'Linear-elastic plane frame analysis (direct stiffness method). Chords are continuous beam-column elements (subdivided along their length); webs are pinned at both ends and carry axial force only; heel joints follow the heel fixity setting. Loads are applied per combination and the results are combined at the member level. Forces: axial + tension, - compression; moment + sagging.',
+      'note',
+    ),
+  );
+
+  const reactionRows: string[][] = [];
+  const reactionStatus: RowStatus[] = [];
+  for (const c of run.combos) {
+    for (const r of c.reactions) {
+      reactionRows.push([c.combo.label, point(r.node), nd(r.rx, 0), nd(r.ry, 0), r.uplift ? 'uplift (needs a hold-down)' : '']);
+      reactionStatus.push(undefined);
+    }
+  }
+  blocks.push(table('reactions', 'Support reactions by load combination (lb; ry + up, rx + toward +x)', [L('Combination'), L('Support point'), R('Horizontal rx (lb)'), R('Vertical ry (lb)'), L('Note')], reactionRows, reactionStatus));
+
+  blocks.push(
+    table(
+      'envelope',
+      'Member forces, envelope of all combinations',
+      [L('Member'), L('Role'), L('Size'), R('Length (ft-in)'), R('Max tension (lb)'), R('Max compression (lb)'), R('Max shear (lb)'), R('Max moment (in-lb)'), L('Governing combinations')],
+      run.envelope.map((e) => {
+        const gov = (id?: string): string => (id ? (run.combos.find((c) => c.combo.id === id)?.combo.label ?? id) : '-');
+        return [
+          memberName(truss, e.member),
+          ROLE_SHORT[e.role],
+          e.section,
+          ftIn(e.length),
+          n0(Math.max(0, e.axialMax)),
+          n0(Math.min(0, e.axialMin)),
+          n0(e.shear),
+          n0(Math.abs(e.moment)),
+          `T: ${gov(e.governsTension)}; C: ${gov(e.governsCompression)}; M: ${gov(e.governsMoment)}`,
+        ];
+      }),
+    ),
+  );
+
+  const byCombo: string[][] = [];
+  for (const c of run.combos) {
+    if (!c.outcome.ok) continue;
+    for (const m of c.members) byCombo.push([c.combo.label, memberName(truss, m.member), ROLE_SHORT[m.role], signed(m.axial, 0), n0(m.shear), signed(m.moment, 0), n0(Math.abs(m.fa)), n0(m.fb)]);
+  }
+  blocks.push(
+    table('forces', 'Member forces by load combination', [L('Combination'), L('Member'), L('Role'), R('Axial (lb)'), R('Max shear (lb)'), R('Max moment (in-lb)'), R('|fa| = N/A (psi)'), R('fb = M/S (psi)')], byCombo, undefined, 'Axial is the largest force along the member; moment and shear are the largest magnitudes along it.'),
+  );
+
+  // Deflections.
+  const solved = run.combos.filter((c) => c.outcome.ok);
+  blocks.push(
+    table(
+      'maxdefl',
+      'Largest downward deflection by combination',
+      [L('Combination'), R('Max deflection (in)'), L('At point')],
+      solved.map((c) => {
+        const worst = c.nodes.reduce((a, n) => (-n.uy > -a.uy ? n : a), c.nodes[0]!);
+        return [c.combo.label, nd(c.maxDeflection, 3), worst ? point(worst.node) : ''];
+      }),
+    ),
+  );
+  const worstCombo = solved.reduce<(typeof solved)[number] | null>((a, c) => (!a || c.maxDeflection > a.maxDeflection ? c : a), null);
+  if (worstCombo) {
+    blocks.push(
+      table(
+        'displacements',
+        `Node displacements under ${worstCombo.combo.label} (the largest deflection)`,
+        [L('Point'), R('x (ft-in)'), R('y (ft-in)'), R('Horizontal ux (in)'), R('Vertical uy (in)')],
+        [...truss.nodes]
+          .sort((a, b) => (a.point ?? 0) - (b.point ?? 0))
+          .map((n) => {
+            const d = worstCombo.nodes.find((x) => x.node === n.id);
+            return [String(n.point ?? n.id), ftIn(n.x), ftIn(n.y), nd(d?.ux ?? 0, 4), nd(d?.uy ?? 0, 4)];
+          }),
+      ),
+    );
+  }
+  return { id: 'analysis', title: 'Analysis results', blocks };
+}
+
+/* ------------------------------------------------------------------ */
+/* Checks                                                              */
+/* ------------------------------------------------------------------ */
+
+function checksSection(run: AnalysisRun, truss: TrussModel, checks: Checks, calcs: ReturnType<typeof memberCalcs>): { checks: ReportSection; calcs: ReportSection } {
+  const blocks: ReportBlock[] = [];
+  const s = checks.summary;
+  blocks.push(para(`${s.ok ? 'PASS' : 'FAILS'}: ${s.headline}`, s.ok ? 'ok' : 'fail'));
+  if (s.issues.length > 1) blocks.push({ kind: 'list', items: s.issues.slice(1).map((i) => i.text) });
+
+  // Pass / fail summary.
+  const m = checks.members.envelope;
+  const worstM = s.worstMember;
+  const summaryRows: string[][] = [];
+  const summaryStatus: RowStatus[] = [];
+  const add = (what: string, count: number, fails: number, worst: string, governs: string): void => {
+    summaryRows.push([what, String(count), String(fails), worst, governs]);
+    summaryStatus.push(fails > 0 ? 'fail' : undefined);
+  };
+  add('Members (stress index)', m.length, m.filter((x) => !x.ok).length, worstM ? ratio(worstM.ratio) : '-', worstM ? `${worstM.name}, ${worstM.mode}, ${worstM.comboLabel}` : '');
+  if (checks.plates) {
+    const w = checks.plates.worst;
+    add('Plate joints', checks.plates.joints.length, checks.plates.joints.filter((j) => !j.ok).length, w ? pct(w.ratio) : '-', w ? `joint ${w.point ?? w.node}, ${w.mode}, ${w.combo}` : '');
+  }
+  if (checks.bolted) {
+    const wb = s.worstBolted;
+    add('Bolted joints', checks.boltedRows.length, checks.boltedRows.filter((j) => !j.ok).length, wb ? pct(wb.ratio) : '-', wb ? `joint ${wb.point ?? '?'}, ${wb.combo}` : '');
+  }
+  const wBear = s.worstBearing;
+  add('Bearing at supports', checks.bearing.length, checks.bearing.filter((b) => !b.ok).length, wBear ? pct(wBear.ratio) : '-', wBear ? `joint ${wBear.point ?? wBear.node}` : '');
+  const defl = checks.deflection;
+  add('Deflection', defl.items.length, defl.items.filter((i) => !i.ok).length, defl.total ? pct(Math.max(defl.total.utilization, defl.live?.utilization ?? 0)) : '-', `live L/${defl.liveLimit}, total L/${defl.totalLimit}`);
+  blocks.push(table('summary', 'Pass / fail summary', [L('Check'), R('Items'), R('Failing'), R('Highest use'), L('Governing')], summaryRows, summaryStatus));
+
+  // Member checks (as the Checks tab).
+  blocks.push(heading('Member checks (NDS 2024 ASD, ANSI/TPI 1 Chapter 7)'));
+  blocks.push(
+    table(
+      'members',
+      'Governing check of each member (the combination with the highest use)',
+      [L('Member'), L('Role'), L('Size / lumber'), L('Governing load'), R('Axial stress (psi)'), R('fb (psi)'), R('fv (psi)'), R('CSI'), L('Governs'), L('Result')],
+      m.map((c) => [c.name, ROLE_SHORT[c.role], `${c.section} ${lumberLabel(c.lumber)}`, c.comboLabel, c.fc > c.ft ? `${n0(c.fc)} C` : c.ft > 0 ? `${n0(c.ft)} T` : '0', n0(c.fb), n0(c.fv), ratio(c.csi), c.mode, okText(c.ok)]),
+      failStatus(m.map((c) => c.ok)),
+      'CSI (combined stress index) is the largest value of the combined axial + bending equation along the member; 1.00 is the limit. The result also includes the shear ratio and, for compression members, the slenderness limit L\'/d <= 50.',
+    ),
+  );
+  blocks.push(
+    table(
+      'factors',
+      'Adjustment factors used (governing combination)',
+      [L('Member'), L('Governing load'), R('CD'), R('CM'), R('Ct'), R('CF (b/t/c)'), R('Cr (b / c,t)'), R('K'), R("L' (in)"), R("L'/d"), R('CT'), R('CP'), R('Km')],
+      m.map((c) => {
+        const info = run.ctx.members[c.member]!;
+        const v = adjustedValues(info, truss.spacing, c.CD);
+        return [c.name, c.comboLabel, nd(c.CD, 2), '1.00', '1.00', `${nd(v.CFb, 2)}/${nd(v.CFt, 2)}/${nd(v.CFc, 2)}`, `${nd(v.CrFb, 2)} / ${nd(v.CrOther, 2)}`, nd(c.K, 2), nd(c.effectiveLength, 1), nd(c.slenderness, 1), nd(c.CT, 3), nd(c.CP, 3), nd(c.Km, 2)];
+      }),
+      undefined,
+      'CD load duration (NDS 2.3.2); CM wet service and Ct temperature (both 1.0: dry, normal temperature); CF size, Cr repetitive member; K buckling length factor (TPI 1 E7.2-1); L\' = K L effective length; CT buckling stiffness (TPI 1 6.4.5); CP column stability (TPI 1 E7.3-3, c = 0.8); Km bending capacity modification of compression chords (TPI 1 Table 6.4-2). CL = 1: chords are braced by sheathing and ceiling.',
+    ),
+  );
+  blocks.push(
+    table(
+      'allowables',
+      'Allowable and actual stresses (psi, governing combination)',
+      [L('Member'), R("Fb*"), R('fb'), R("Ft'"), R('ft'), R('Fc*'), R("Fc'"), R('fc'), R('FcE'), R("Fv'"), R('fv'), L('Equation'), R('CSI'), R('Shear'), R('Use')],
+      m.map((c) => {
+        const info = run.ctx.members[c.member]!;
+        const v = adjustedValues(info, truss.spacing, c.CD);
+        return [c.name, n0(c.Fb), n0(c.fb), n0(c.Ft), n0(c.ft), n0(v.FcStar), n0(c.Fc), n0(c.fc), n0(c.FcE), n0(c.Fv), n0(c.fv), calcs[c.member]?.equation ?? '', ratio(c.csi), ratio(c.shearRatio), ratio(c.ratio)];
+      }),
+      failStatus(m.map((c) => c.ok)),
+      "Fb* includes Km; Fc' = Fc* CP; Ft' = Ft CD CF Cr; Fv' = Fv CD. Equations: tension + bending E7.3-5 and E7.3-6, compression E7.3-2 with E7.3-7 (in plane), shear E7.3-8, at every station along the member and at the panel points (a panel point uses Fc* with no amplification).",
+    ),
+  );
+
+  // CSI per combination.
+  const combos = run.combos.filter((c) => c.outcome.ok);
+  blocks.push(
+    table(
+      'csi',
+      'Use (largest of CSI, shear and slenderness) of every member under every combination',
+      [L('Member'), ...combos.map((c) => R(c.combo.label))],
+      truss.members.map((tm, i) => [tm.name ?? tm.id, ...combos.map((c) => ratio(checks.members.byCombo[c.combo.id]![i]!.ratio))]),
+      undefined,
+      '1.00 is the limit. The highest value of each row is the governing check above.',
+    ),
+  );
+
+  // Joints.
+  if (checks.plates) {
+    const plateName = getPlate(truss.joints.find((j) => j.plate)?.plate ?? 'mitek-mt20').product;
+    const joints = [...checks.plates.joints].sort((a, b) => (a.point ?? 0) - (b.point ?? 0));
+    blocks.push(heading(`Joints: truss plates (${plateName}, ESR-1988 values, ANSI/TPI 1 method)`));
+    blocks.push(
+      table(
+        'plates',
+        'Plate size and governing check of each joint',
+        [L('Point'), L('Plate'), R('Axis angle'), R('HR'), L('Governing load'), L('Governs'), R('Use'), L('Result')],
+        joints.map((p) => [String(p.point ?? p.node), `${plateName} ${nd(p.size.width, 1)} x ${nd(p.size.length, 1)} in${p.auto ? ' (auto)' : ' (set)'}`, `${nd(p.angle, 0)}°`, nd(p.HR, 2), p.combo, p.isHeel && p.mode === 'tooth holding' ? 'teeth in wood (heel reduced)' : p.mode, pct(p.ratio), okText(p.ok)]),
+        failStatus(joints.map((p) => p.ok)),
+        'Plates are sized automatically: the smallest standard plate (by area) that holds. A pair of plates, one on each face. Cq = quality control factor; HR = heel reduction factor; CD applies to the tooth holding only.',
+      ),
+    );
+    const pieceRows: string[][] = [];
+    const pieceStatus: RowStatus[] = [];
+    for (const p of joints) {
+      for (const pc of p.pieces) {
+        pieceRows.push([String(p.point ?? p.node), pc.members.join(' + '), n0(pc.force), nd(pc.area, 1), nd(pc.requiredArea, 1), pct(pc.tooth), pct(pc.tension), pct(pc.shear), pct(pc.ratio), pc.mode]);
+        pieceStatus.push(pc.ratio > 1 + 1e-9 ? 'fail' : undefined);
+      }
+    }
+    blocks.push(
+      table(
+        'platepieces',
+        'Plate checks piece by piece (under each joint\'s governing load)',
+        [L('Point'), L('Members of the piece'), R('Force (lb)'), R('Contact area (in2)'), R('Area needed (in2)'), R('Tooth'), R('Tension'), R('Shear'), R('Use'), L('Governs')],
+        pieceRows,
+        pieceStatus,
+        'Tooth holding: P / (VLR\' x area) with VLR\' = 2 VLR CD CM Cq HR; steel tension and shear from ESR-1988 Table 2. Each use is demand / capacity; the joint\'s use is the worst of its pieces.',
+      ),
+    );
+    const notes = new Set(joints.flatMap((p) => p.notes));
+    if (notes.size > 0) blocks.push(para([...notes].join(' '), 'note'));
+  }
+  if (checks.bolted) {
+    const rows = [...checks.boltedRows].sort((a, b) => (a.point ?? 0) - (b.point ?? 0));
+    blocks.push(heading('Joints: bolted steel side plates (NDS 2024 chapter 12, ASTM A307 bolts in double shear)'));
+    blocks.push(
+      table(
+        'bolted',
+        `Bolted joints: ${checks.bolted.spec.perPiece} x ${bolt16(checks.bolted.spec.diameter)} in bolts per member, ${bolt16(checks.bolted.spec.plateThickness)} in steel plates`,
+        [L('Point'), L('Bolts'), L('Governing load'), L('Governs'), R('Use'), L('Result')],
+        rows.map((j) => [String(j.point ?? j.node), `${j.bolts} x ${bolt16(j.diameter)} in`, j.combo, `${j.mode} (${j.members.join(' + ')})`, pct(j.ratio), okText(j.ok)]),
+        failStatus(rows.map((j) => j.ok)),
+      ),
+    );
+    const pr: string[][] = [];
+    const ps: RowStatus[] = [];
+    for (const j of [...checks.bolted.envelope].sort((a, b) => (truss.nodes.find((n) => n.id === a.node)?.point ?? 0) - (truss.nodes.find((n) => n.id === b.node)?.point ?? 0))) {
+      for (const pc of j.pieces) {
+        pr.push([String(truss.nodes.find((n) => n.id === j.node)?.point ?? j.node), pc.members.map((id) => memberName(truss, id)).join(' + '), n0(pc.force), `${nd(pc.angleToGrain, 0)}°`, String(pc.bolts), n0(pc.boltShearStress), n0(pc.capacity), pct(pc.ratio), pc.mode === 'steel' ? 'bolt steel shear' : `wood, mode ${pc.mode}`, pc.warnings.join('; ')]);
+        ps.push(pc.ratio > 1 + 1e-9 ? 'fail' : undefined);
+      }
+    }
+    blocks.push(
+      table('boltpieces', 'Bolted joints piece by piece (under each joint\'s governing load)', [L('Point'), L('Members'), R('Force (lb)'), R('Angle to grain'), R('Bolts'), R('Bolt shear (psi)'), R('Capacity (lb)'), R('Use'), L('Governs'), L('Warnings')], pr, ps, 'Capacity = n x Z\' with CD, group action Cg and the angle-to-grain factor applied (NDS 12.3). Bolt shear stress = force / (bolts x 2 shear planes x bolt area).'),
+    );
+  }
+
+  // Bearing.
+  blocks.push(heading('Bearing at the supports (NDS 3.10)'));
+  blocks.push(
+    table(
+      'bearing',
+      `Compression perpendicular to grain, bearing length ${nd(checks.options.bearingWidth, 2)} in`,
+      [L('Point'), L('Members'), L('Governing load'), R('Reaction (lb)'), R('b x lb (in2)'), R('fc-perp (psi)'), R('Cb'), R("Fc-perp' (psi)"), R('Use'), R('Uplift (lb)'), L('Result')],
+      checks.bearing.map((b) => [String(b.point ?? b.node), b.members.join(', '), b.combo, n0(b.reaction), nd(b.thickness * b.length, 2), n0(b.stress), nd(b.Cb, 3), n0(b.allowable), pct(b.ratio), b.uplift > 0 ? n0(b.uplift) : '-', okText(b.ok)]),
+      failStatus(checks.bearing.map((b) => b.ok)),
+      'fc-perp = R / (b lb) against Fc-perp\' = Fc-perp Cb (CD, CM and Ct do not apply). Cb = (lb + 0.375) / lb for lb under 6 in, only where the chord runs on through the support. A support that lifts needs a hold-down; uplift is not a bearing check.',
+    ),
+  );
+
+  // Deflection.
+  blocks.push(heading('Deflection'));
+  const dItems = checks.deflection.items;
+  const governing = new Set([checks.deflection.live, checks.deflection.total]);
+  blocks.push(
+    table(
+      'deflection',
+      `Deflection limits: live L/${checks.deflection.liveLimit}, total L/${checks.deflection.totalLimit}`,
+      [L('Kind'), L('Load'), L('Where'), R('L (in)'), R('Deflection (in)'), R('Ratio'), R('Limit'), R('Use'), L('Result'), L('Governing')],
+      dItems.map((d) => [d.kind === 'live' ? 'Live' : 'Total', d.load, d.where === 'overhang' ? 'overhang (L = 2 x tail)' : 'span', nd(d.L, 1), nd(d.delta, 3), Number.isFinite(d.ratio) ? `L/${n0(d.ratio)}` : 'L/inf', `L/${d.limit}`, pct(d.utilization), okText(d.ok), governing.has(d) ? 'yes' : '']),
+      failStatus(dItems.map((d) => d.ok)),
+      'Vertical deflection from the straight line between the displaced supports; live load = snow, roof live and other live loads acting alone; total = every combination.',
+    ),
+  );
+
+  // Calculation sheets.
+  const cards = checks.members.envelope.map((c) => ({ title: c.name, lines: calcs[c.member]?.lines ?? [], ok: c.ok })).filter((c) => c.lines.length > 0);
+  const calcSection: ReportSection = {
+    id: 'calcs',
+    title: 'Member calculations',
+    blocks: [
+      para('The governing check of every member with the numbers worked out: adjusted design values, buckling, stresses at the governing station and the interaction equations (ANSI/TPI 1-2014 Chapter 7 with the NDS 2024 values). Equation numbers are those of TPI 1.', 'note'),
+      { kind: 'calcs', cards },
+    ],
+  };
+  return { checks: { id: 'checks', title: 'Design checks', blocks }, calcs: calcSection };
+}
+
+/* ------------------------------------------------------------------ */
+/* Walls & beams                                                       */
+/* ------------------------------------------------------------------ */
+
+function wallsSection(d: WallDesign): ReportSection {
+  const blocks: ReportBlock[] = [];
+  blocks.push(para(`${d.ok ? 'OK' : 'FAILS'}: ${d.summary}`, d.ok ? 'ok' : 'fail'));
+  const input = d.stud?.input;
+  const pb = d.postBeam?.input;
+  const items: { label: string; value: string }[] = [
+    { label: 'Wall type', value: d.option === 'stud' ? 'Standard stud wall' : 'Post and beam' },
+    { label: 'Building (wall) length', value: `${trimNumber(d.wallLength / 12, 1)} ft` },
+    { label: 'Wall designed', value: d.selected?.name ?? 'none' },
+  ];
+  if (input) {
+    items.push({ label: 'Lumber', value: lumberLabel(input.lumber) }, { label: 'Studs', value: `${input.size} at ${trimNumber(input.spacing, 1)} in o.c.` }, { label: 'Wall height', value: ftIn(input.height) }, { label: 'Wall weight', value: `${input.wallWeightPsf} psf` });
+  }
+  if (pb) {
+    items.push(
+      { label: 'Beam connection', value: wallsLib.connectionName(pb.connection) },
+      { label: 'Beam material', value: pb.material === 'any' ? 'any (smallest of each)' : pb.material },
+      { label: 'Post spacing, post height', value: `${ftIn(pb.postSpacing)}, ${ftIn(pb.postHeight)}` },
+      { label: 'Beam plies lumber', value: lumberLabel(pb.lumber) },
+      { label: 'Bolts', value: `${wallInches(pb.boltDiameter)} in A307` },
+      { label: 'Deflection limits', value: `live L/${pb.liveLimit}, total L/${pb.totalLimit}` },
+    );
+  }
+  blocks.push({ kind: 'keyvalue', title: 'Wall inputs', items, columns: 3 });
+
+  blocks.push(
+    table(
+      'wallloads',
+      'Load on the wall from the truss reactions',
+      [L('Wall'), R('Dead (plf)'), R('Snow (plf)'), R('Total (plf)'), L('Governs'), R('CD'), R('Per truss (lb)'), R('Whole wall (lb)'), R('Horizontal thrust (lb)')],
+      d.walls.map((w) => [w.name, n0(w.deadPlf), n0(w.snowPlf), n0(w.max.plf), w.governing.combo, String(w.governing.CD), n0(w.max.reaction), n0((w.max.plf * d.wallLength) / 12), n0(w.thrust)]),
+    ),
+  );
+  const notes = wallLoadNotes(d);
+  if (notes.line) blocks.push(para(notes.line, 'note'));
+  if (notes.thrust) blocks.push(para(notes.thrust, 'fail'));
+
+  const itemRows = (list: { label: string; combo?: string; ratio: number; detail: string }[]): { rows: string[][]; status: RowStatus[] } => ({
+    rows: list.map((i) => [i.label, i.combo ?? '', pct(i.ratio), okText(itemOk(i)), i.detail]),
+    status: failStatus(list.map(itemOk)),
+  });
+  const cols = [L('Check'), L('Governing load'), R('Use'), L('Result'), L('Numbers')];
+
+  if (d.stud) {
+    const st = d.stud;
+    blocks.push(heading(`${st.chosen.size} studs at ${trimNumber(st.chosen.spacing, 1)} in o.c.`));
+    const t = itemRows(st.chosen.items);
+    blocks.push(table('studchecks', 'Stud wall checks (NDS 2024)', cols, t.rows, t.status));
+    blocks.push(para(st.maxSpacing !== null ? `Largest stud spacing that passes for ${st.input.size}: ${trimNumber(st.maxSpacing, 1)} in o.c. (passes at ${st.passingSpacings.map((x) => trimNumber(x, 1)).join(', ')} in).` : `${st.input.size} studs do not pass at any listed spacing.`));
+    blocks.push(para(`Top plate: ${st.chosen.placement.text}`));
+    blocks.push(para(`IRC prescriptive: ${st.irc.text}`));
+    blocks.push(para(st.irc.rule, 'note'));
+    blocks.push(
+      table(
+        'studalts',
+        'Alternatives',
+        [L('Size'), R('Spacing (in)'), R('Stud load (lb)'), L('Governs'), R('Use'), L('Result')],
+        st.options.map((o) => [o.size, trimNumber(o.spacing, 1), n0(o.studLoad), o.governing.label, pct(o.ratio), okText(o.ok)]),
+        failStatus(st.options.map((o) => o.ok)),
+      ),
+    );
+  } else if (d.postBeam) {
+    const p = d.postBeam;
+    const style = p.input.connection === 'top' ? 'top' : 'sandwich';
+    const rec = p.recommended;
+    const focus = rec?.assembly ?? p.posts.reduce<(typeof p.posts)[number] | undefined>((a, x) => (!a || x.ratio < a.ratio ? x : a), undefined);
+    blocks.push(heading(rec ? 'Smallest beam and post that pass' : 'Closest to passing'));
+    if (focus) {
+      blocks.push({ kind: 'list', items: assemblyFactLines(focus, d) });
+      const t = itemRows(focus.items);
+      blocks.push(table('pbchecks', 'Post and beam checks (NDS 2024)', cols, t.rows, t.status));
+    }
+    const mats: string[] = [];
+    const names = { dimension: 'Dimensional lumber', lvl: 'LVL', glulam: 'Glulam' } as const;
+    for (const m of ['dimension', 'lvl', 'glulam'] as const) {
+      if (p.input.material !== 'any' && p.input.material !== m) continue;
+      if (m === 'glulam' && style === 'sandwich') continue;
+      const b = p.bestByMaterial[m];
+      mats.push(`${names[m]}: ${b ? `${beamName(b.beam, style)} on ${b.assembly.post.nominal} posts (${pct(b.assembly.ratio)})` : 'nothing in the list passes'}`);
+    }
+    blocks.push(heading('Smallest by material'));
+    blocks.push({ kind: 'list', items: mats });
+    const find = (a: (typeof p.posts)[number], id: string): number => a.items.find((i) => i.id === id)?.ratio ?? 0;
+    const conn = (a: (typeof p.posts)[number]): number => Math.max(0, ...a.items.filter((i) => !['bending', 'shear', 'deflection-live', 'deflection-total', 'post-column'].includes(i.id)).map((i) => i.ratio));
+    blocks.push(
+      table(
+        'beamalts',
+        'All beams tried (each on the smallest post that passes with it)',
+        [L('Beam'), L('Material'), L('Post'), R('Bending'), R('Shear'), R('Deflection live / total'), R('Connection'), L('Governs'), R('Use'), L('Result')],
+        p.rows.map((r) => [beamName(r.beam, style), names[r.beam.material], r.assembly.post.nominal, pct(find(r.assembly, 'bending')), pct(find(r.assembly, 'shear')), `${pct(find(r.assembly, 'deflection-live'))} / ${pct(find(r.assembly, 'deflection-total'))}`, pct(conn(r.assembly)), r.assembly.governing.label, pct(r.assembly.ratio), okText(r.ok)]),
+        failStatus(p.rows.map((r) => r.ok)),
+      ),
+    );
+    blocks.push(
+      table(
+        'postalts',
+        'Posts under that beam',
+        [L('Post'), R('Load (lb)'), R('Column'), R('Connection'), L('Governs'), R('Use'), L('Result')],
+        p.posts.map((a) => [`${a.post.nominal} (${a.post.table})`, n0(a.postLoad), pct(find(a, 'post-column')), pct(conn(a)), a.governing.label, pct(a.ratio), okText(a.ok)]),
+        failStatus(p.posts.map((a) => a.ok)),
+      ),
+    );
+  }
+  const notesList = [...(d.stud?.notes ?? d.postBeam?.notes ?? [])];
+  notesList.push(
+    'Load durations: each combination uses its own CD on the allowable stresses; the combination that gives the highest use is the one reported. CD does not apply to bearing (Fc,perp).',
+    'Dry service, normal temperature, no incising. Design values are from the 2024 NDS Supplement and manufacturer data; some inputs are illustrative and are marked in the data files.',
+  );
+  blocks.push(heading('Assumptions and simplifications'));
+  blocks.push({ kind: 'list', items: notesList });
+  return { id: 'walls', title: 'Walls & Beams', blocks };
+}
+
+/* ------------------------------------------------------------------ */
+/* Failure sequence, references                                        */
+/* ------------------------------------------------------------------ */
+
+function failureSection(report: { run: AnalysisRun; truss: TrussModel; progressive: Report['data']['progressive'] }): ReportSection {
+  const { truss, progressive } = report;
+  const seq = progressive.envelope;
+  const blocks: ReportBlock[] = [];
+  blocks.push(para('Progressive failure analysis: as the load grows to its full value, what lets go first, and what the load does next. A single check says "overstressed"; this follows the chain of failures until the truss stands (damaged) or collapses. Joints can fail only for bolted connections; with truss plates only members can fail.', 'note'));
+  if (seq.events.length === 0) {
+    blocks.push(para('No failure occurs up to the full load of any combination: nothing in the truss reaches its limit.', 'ok'));
+  } else {
+    blocks.push(para(`Failure sequence under ${seq.combo} (the combination whose first failure comes earliest):`));
+    blocks.push(
+      table(
+        'failures',
+        undefined,
+        [R('#'), R('Load factor'), L('Kind'), L('Event'), L('Cause')],
+        seq.events.map((e: ProgressiveEvent, i) => [String(i + 1), pct(e.atLoadFactor), e.kind === 'joint' ? 'joint' : 'member', describeEvent(e, truss), e.cause]),
+        seq.events.map(() => 'fail' as RowStatus),
+      ),
+    );
+    blocks.push(para(describeOutcome(seq), seq.status === 'collapse' ? 'fail' : 'normal'));
+  }
+  const rows = Object.entries(progressive.byCombo).map(([id, a]) => [run_label(report.run, id), String(a.events.length), a.events[0] ? pct(a.events[0].atLoadFactor) : '-', a.events.length === 0 ? 'no failure' : a.status === 'collapse' ? 'collapse' : 'stands, damaged']);
+  blocks.push(table('failcombos', 'Every combination', [L('Combination'), R('Failures'), R('First failure at load'), L('Outcome')], rows));
+  return { id: 'failure', title: 'Progressive failure', blocks };
+}
+
+function run_label(run: AnalysisRun, id: string): string {
+  return run.combos.find((c) => c.combo.id === id)?.combo.label ?? id;
+}
+
+export const CODE_REFERENCES: { code: string; used: string }[] = [
+  { code: 'NDS 2024: National Design Specification for Wood Construction (AWC)', used: 'Reference design values (Supplement Tables 4A, 4B, 4C, 4D), load duration CD (2.3.2), size factor CF, repetitive member Cr, bearing perpendicular to grain and Cb (3.10), column stability CP (3.7), bolt yield limit equations and group action (chapters 11 and 12), beam stability, bearing and shear (chapters 3 and 5).' },
+  { code: 'ANSI/TPI 1-2014: National Design Standard for Metal Plate Connected Wood Truss Construction', used: 'Chapter 6 (design values, Km, CT, Cr), Chapter 7 (member design: effective lengths E7.2-1, tension + bending E7.3-5/6, compression + bending E7.3-7, shear E7.3-8, L\'/d <= 50), Chapter 8 (plate design, heel reduction).' },
+  { code: 'ASCE/SEI 7-22: Minimum Design Loads and Associated Criteria for Buildings and Other Structures', used: 'ASD basic load combinations (2.4.1): D; D + L; D + (Lr or S); D + 0.75L + 0.75(Lr or S); balanced and unbalanced snow cases (chapter 7).' },
+  { code: 'ICC-ES ESR-1988 (MiTek MT20 truss plates)', used: 'Plate lateral resistance, steel tension and shear values.' },
+  { code: 'IRC R602.3.3 and Table R602.3(5) (International Residential Code)', used: 'Top plate placement and prescriptive stud sizes shown next to the stud wall calculation.' },
+];
+
+function referencesSection(): ReportSection {
+  return {
+    id: 'references',
+    title: 'Method, limits and code references',
+    blocks: [
+      table('codes', 'Codes and standards used', [L('Reference'), L('Used for')], CODE_REFERENCES.map((c) => [c.code, c.used])),
+      heading('Method'),
+      {
+        kind: 'list',
+        items: [
+          'Geometry and members come from the chosen template; panel points are numbered from 1 at the left end, clockwise around the outside, and members are named after their end points (C chords, W webs).',
+          'Analysis: linear-elastic plane frame, 2D direct stiffness. Chords are continuous and subdivided; webs are pinned (axial only). Self-weight is part of the dead load input, not computed.',
+          'Member design: ASD, one combination at a time, at every station along each member. Out-of-plane buckling of chords is taken as braced by sheathing (top) and ceiling (bottom).',
+          'Plates and bolts: per joint, per piece, the worst combination governs. Plate sizes are chosen automatically.',
+        ],
+      },
+      heading('Not modelled or not applied'),
+      {
+        kind: 'list',
+        items: [
+          'Wind and seismic loads, uplift and hold-downs, lateral bracing design, permanent bracing and web bracing.',
+          'The 30% heel panel point increase (TPI 1 7.3.3.6), out-of-plane bending, tapered heel shear, wet service, elevated temperature, fire treatment, creep and long-term deflection.',
+          'Plate placement details of a real truss design drawing (dimensioned plate positions, plate orientation, tooth patterns); plate checks use a rectangle centred on each joint and a Hankinson interpolation between the table values.',
+          'Handling, installation and erection stresses; connections of the truss to the wall (toe-nails, straps); the wall below beyond the checks in the Walls & Beams section.',
+          'Support settlement, dynamic loads, snow drift and sliding snow, rain on snow, and ponding.',
+        ],
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* The report                                                          */
+/* ------------------------------------------------------------------ */
+
+const SKETCH_SETTINGS: VizSettings = {
+  mode: 'tensionCompression',
+  view: 'envelope',
+  exaggeration: 'auto',
+  showDeflected: false,
+  showUndeformedGhost: false,
+  showLoads: true,
+  showReactions: true,
+  showForceLabels: true,
+  showPanelPoints: true,
+  loadFactor: 1,
+  selected: null,
+};
+
+/** Build the full report of one design. Never throws: a design that cannot be analysed returns `{ ok: false }`. */
+export function buildReport(input: ReportInput): ReportResult {
+  try {
+    return buildReportOrThrow(input);
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+function buildReportOrThrow(input: ReportInput): ReportResult {
+  const template = getTemplate(input.templateId);
+  if (!template) return { ok: false, error: `Unknown template '${input.templateId}'` };
+  // The explicit parameter set the Template tab shows (never "0 = automatic").
+  const set = Object.fromEntries(Object.entries(input.params).filter(([, v]) => v !== undefined)) as TemplateParams;
+  const params = template.normalize({ ...defaultParams(template.paramSchema), ...set });
+  const out = runPipeline({ ...input, params });
+  if (!out.ok) return { ok: false, error: out.error };
+  const { truss, run, progressive } = out;
+  const joints = out.joints ?? null;
+  const checks = runChecks(run, truss, {
+    liveLimit: input.checks?.liveLimit ?? DEFAULT_LIVE_LIMIT,
+    totalLimit: input.checks?.totalLimit ?? DEFAULT_TOTAL_LIMIT,
+    bearingWidth: input.checks?.bearingWidth ?? DEFAULT_BEARING_WIDTH,
+    ...(joints ? { bolted: joints } : {}),
+  });
+  const walls = designWall(run, truss, input.walls ?? defaultWallInput());
+  const calcs = memberCalcs(run, truss, checks.members);
+
+  const when = input.generatedAt ?? new Date();
+  const meta = {
+    title: `${template.name} truss design report`,
+    templateId: template.id,
+    templateName: template.name,
+    date: isoDate(when),
+    generatedAt: when.toISOString(),
+    appName: APP_NAME,
+    appVersion: input.appVersion ?? 'dev',
+    appCommit: input.appCommit ?? 'unknown',
+    disclaimer: DISCLAIMER,
+  };
+
+  // Drawings.
+  const frame = buildVizFrame(run, truss, SKETCH_SETTINGS, joints ?? undefined, progressive);
+  const sketchCommands = renderFrame(frame, DEFAULT_SKETCH_STYLE);
+  const depthOf = (id: string): number => run.ctx.members[id]?.d ?? 3.5;
+  const eng = engineeringDrawing(truss, depthOf);
+  const drawings = {
+    sketch: { commands: sketchCommands, bounds: boundsOf(sketchCommands), ...(frame.legend ? { legend: frame.legend } : {}) },
+    engineering: eng,
+  };
+
+  const k = keyDimensions(truss);
+  const inputs = inputsSection(input, params, run, truss, checks);
+  const geometry = geometrySection(truss, run);
+  const analysis = analysisSection(run, truss);
+  const { checks: checksSec, calcs: calcsSec } = checksSection(run, truss, checks, calcs);
+
+  const summary: ReportSection = {
+    id: 'summary',
+    title: 'Summary',
+    blocks: [
+      para(`${checks.summary.ok ? 'PASS' : 'FAILS'}: ${checks.summary.headline}`, checks.summary.ok ? 'ok' : 'fail'),
+      { kind: 'keyvalue', title: 'At a glance', columns: 3, items: [
+        { label: 'Truss type', value: template.name },
+        { label: 'Span (bearing to bearing)', value: k.span !== null ? ftIn(k.span) : 'n/a' },
+        { label: 'Overall length', value: ftIn(k.overall) },
+        { label: 'Top chord pitch', value: k.pitches.join(', ') || 'n/a' },
+        { label: 'Rise (heel to peak)', value: ftIn(k.rise) },
+        { label: 'Spacing on center', value: ftIn(truss.spacing) },
+        { label: 'Members / panel points', value: `${truss.members.length} / ${truss.nodes.length}` },
+        { label: 'Load combinations', value: String(run.combos.length) },
+        { label: 'Highest member stress index', value: checks.summary.worstMember ? `${checks.summary.worstMember.name}: ${ratio(checks.summary.worstMember.ratio)}` : 'n/a' },
+        { label: 'Walls & Beams', value: `${walls.ok ? 'OK' : 'FAILS'}: ${walls.summary}` },
+      ] },
+      para(DISCLAIMER, 'note'),
+    ],
+  };
+  const drawingSection: ReportSection = {
+    id: 'drawings',
+    title: 'Drawings',
+    blocks: [
+      { kind: 'drawing', id: 'engineering', title: 'Dimensioned drawing', caption: `${template.name}, ${k.span !== null ? ftIn(k.span) : ''} span. Member names (C = chord, W = web) are written along each member; circled numbers are panel points; the triangles are the bearings. Dimensions are horizontal and vertical distances between working points.` },
+      { kind: 'keyvalue', title: 'Key dimensions', columns: 3, items: [
+        { label: 'Span, bearing to bearing', value: k.span !== null ? ftIn(k.span) : 'n/a' },
+        { label: 'Overall length', value: ftIn(k.overall) },
+        { label: 'Overhang left / right', value: `${ftIn(k.overhangL)} / ${ftIn(k.overhangR)}` },
+        { label: 'Heel height', value: ftIn(k.heel) },
+        { label: 'Rise, heel to peak', value: ftIn(k.rise) },
+        { label: 'Pitch', value: k.pitches.join(', ') || 'n/a' },
+      ] },
+      { kind: 'drawing', id: 'sketch', title: 'Sketch with forces and loads', caption: 'Member colour shows tension (blue) and compression (orange); numbers on the members are the largest axial force over all load combinations (lb). Blue arrows are the applied loads, green arrows the support reactions.' },
+    ],
+  };
+
+  const sections: ReportSection[] = [
+    summary,
+    inputs,
+    drawingSection,
+    geometry,
+    analysis,
+    checksSec,
+    calcsSec,
+    wallsSection(walls),
+  ];
+  sections.push(failureSection({ run, truss, progressive }));
+  sections.push(referencesSection());
+
+  const report: Report = {
+    meta,
+    params,
+    summary: { ok: checks.summary.ok, headline: checks.summary.headline },
+    sections,
+    drawings,
+    data: { truss, run, checks, joints, progressive, walls },
+  };
+  return { ok: true, report };
+}
+
+/** File name of a report download: truss-report-fink-2026-12-04.pdf */
+export function reportFileName(report: Report, ext: 'pdf' | 'json'): string {
+  const slug = report.meta.templateId.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  return `truss-report-${slug}-${report.meta.date}.${ext}`;
+}

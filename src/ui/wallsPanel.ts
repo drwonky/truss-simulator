@@ -8,7 +8,7 @@
  */
 import type { AnalysisRun } from '@/analysis/types';
 import { getPostsFile, getWallDesignData, listLumber } from '@/data';
-import { beamName, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput } from '@/design/walls';
+import { assemblyFactLines, beamName, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
 import type { TrussModel } from '@/model/types';
 import type { ParamSchema, TemplateParams } from '@/templates/types';
 import { trimNumber, withThousands } from '@/units';
@@ -241,27 +241,9 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       );
     }
     box.append(wrap);
-    const s = d.selected;
-    if (s) {
-      const trusses = Math.floor(d.wallLength / s.spacing + 1e-9) + 1;
-      box.append(
-        el(
-          'p',
-          { class: 'ui-hint' },
-          `Line load = truss reaction / truss spacing (${inchesText(s.spacing)} in): ${n0(s.max.reaction)} lb / ${trimNumber(s.spacing / 12, 2)} ft = ${n0(s.max.plf)} plf. A ${trimNumber(d.wallLength / 12, 1)} ft wall carries ${trusses} trusses. Design wall: ${s.name}${s.uplift > 0 ? `; this support lifts by up to ${n0(s.uplift)} lb under some loads (a hold-down matter, not checked)` : ''}.`,
-        ),
-      );
-    }
-    const thrust = d.walls.reduce((m, w) => Math.max(m, w.thrust), 0);
-    if (thrust > 1) {
-      box.append(
-        el(
-          'p',
-          { class: 'ui-hint ui-walls-thrust' },
-          `Rafter thrust: ${n0(thrust)} lb per rafter outward at the heels (${n0((thrust * 12) / (s?.spacing ?? 24))} plf of wall) - the walls or ties must resist it. It is not included in the checks below.`,
-        ),
-      );
-    }
+    const notes = wallLoadNotes(d);
+    if (notes.line) box.append(el('p', { class: 'ui-hint' }, notes.line));
+    if (notes.thrust) box.append(el('p', { class: 'ui-hint ui-walls-thrust' }, notes.thrust));
     return box;
   }
 
@@ -296,24 +278,8 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   }
 
   function assemblyFacts(a: Assembly, d: WallDesign): HTMLElement {
-    const pb = d.postBeam!;
-    const style = pb.input.connection === 'top' ? 'top' : 'sandwich';
     const ul = el('ul', { class: 'ui-walls-facts' });
-    const add = (t: string): void => void ul.append(el('li', {}, t));
-    add(`Beam: ${beamName(a.beam, style)} (${inchesText(a.beam.b)} x ${inchesText(a.beam.d)} in overall, ${trimNumber(a.beam.weight * 12, 1)} plf), spanning ${trimNumber(pb.input.postSpacing / 12, 2)} ft between posts.`);
-    add(`Posts: ${a.post.label} (${inchesText(a.post.t)} x ${inchesText(a.post.w)} in), ${trimNumber(pb.input.postHeight / 12, 2)} ft high, ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`);
-    const c = a.detail;
-    if (c.kind === 'sandwich') {
-      const b = c.bolts;
-      add(b.n > 0 ? `Bolts: ${b.n} x ${inchesText(b.D)} in A307 through-bolts per post in ${b.columns} column${b.columns > 1 ? 's' : ''} of ${b.rows}; ${inchesText(b.spacing.row)} in apart in a column, the first ${inchesText(b.spacing.top)} in below the top of the beam, ${inchesText(b.spacing.bottom)} in or more from the bottom edge${b.columns > 1 ? `, columns ${inchesText(b.spacing.col)} in apart` : ''}.` : `Bolts: ${inchesText(b.D)} in bolts do not fit this beam and post.`);
-      add(`Each bolt: Z = ${n0(b.Z)} lb in yield mode ${b.mode} (post parallel to grain, plies perpendicular to grain, Kθ ${b.Kth.toFixed(2)}), group action Cg ${b.Cg.toFixed(2)}.`);
-    } else if (c.kind === 'saddle') {
-      add(`Saddle: ${inchesText(c.notch)} in notch on each face of the post, leaving ${inchesText(c.netThickness)} in; bearing area ${trimNumber(c.bearingArea, 1)} in2.`);
-      add(`Holding bolts: ${c.bolts.n} x ${inchesText(c.bolts.D)} in per post, sized for a nominal lateral force of ${n0(c.bolts.force)} lb.`);
-    } else {
-      add(`Bearing: the beam bears on ${inchesText(c.contactWidth)} x ${inchesText(c.bearingLength)} in of post end grain.`);
-      add(`T-caps: ${inchesText(c.plate)} in steel plates with ${c.beamBolts.n} x ${inchesText(c.beamBolts.D)} in bolts into the beam and ${c.postBolts.n} into the post, for a nominal lateral force of ${n0(c.beamBolts.force)} lb. No uplift calculation (no wind load yet).`);
-    }
+    for (const t of assemblyFactLines(a, d)) ul.append(el('li', {}, t));
     return ul;
   }
 

@@ -7,10 +7,11 @@ import type { TrussModel } from '@/model/types';
 import { getWallDesignData } from '@/data';
 import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design/service';
 import { beamName, type BeamStyle } from './beams';
+import { trimNumber, withThousands } from '@/units';
 import { mostLoadedWall, wallLoads } from './loads';
-import { describeAssembly, designPostBeam, type PostBeamDesign, type PostBeamInput } from './postBeam';
+import { describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
 import { designStudWall, studSummary, type StudWallDesign, type StudWallInput } from './studWall';
-import { itemShort, type WallLoad } from './types';
+import { inchesText, itemShort, type WallLoad } from './types';
 
 export * from './types';
 export * from './loads';
@@ -97,4 +98,43 @@ export function designWall(run: AnalysisRun, truss: TrussModel, input: WallInput
   }
   const pb = designPostBeam(selected, input.postBeam);
   return { ...base, stud: null, postBeam: pb, summary: postBeamSummary(pb), ok: pb.recommended !== null };
+}
+
+const n0 = (v: number): string => withThousands(trimNumber(v, 0));
+
+/** The facts about a sized beam and post, one sentence each (shown under "Smallest beam and post that pass"). */
+export function assemblyFactLines(a: Assembly, d: WallDesign): string[] {
+  const pb = d.postBeam!;
+  const style: BeamStyle = pb.input.connection === 'top' ? 'top' : 'sandwich';
+  const out: string[] = [];
+  out.push(`Beam: ${beamName(a.beam, style)} (${inchesText(a.beam.b)} x ${inchesText(a.beam.d)} in overall, ${trimNumber(a.beam.weight * 12, 1)} plf), spanning ${trimNumber(pb.input.postSpacing / 12, 2)} ft between posts.`);
+  out.push(`Posts: ${a.post.label} (${inchesText(a.post.t)} x ${inchesText(a.post.w)} in), ${trimNumber(pb.input.postHeight / 12, 2)} ft high, ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`);
+  const c = a.detail;
+  if (c.kind === 'sandwich') {
+    const b = c.bolts;
+    out.push(b.n > 0 ? `Bolts: ${b.n} x ${inchesText(b.D)} in A307 through-bolts per post in ${b.columns} column${b.columns > 1 ? 's' : ''} of ${b.rows}; ${inchesText(b.spacing.row)} in apart in a column, the first ${inchesText(b.spacing.top)} in below the top of the beam, ${inchesText(b.spacing.bottom)} in or more from the bottom edge${b.columns > 1 ? `, columns ${inchesText(b.spacing.col)} in apart` : ''}.` : `Bolts: ${inchesText(b.D)} in bolts do not fit this beam and post.`);
+    out.push(`Each bolt: Z = ${n0(b.Z)} lb in yield mode ${b.mode} (post parallel to grain, plies perpendicular to grain, K\u03b8 ${b.Kth.toFixed(2)}), group action Cg ${b.Cg.toFixed(2)}.`);
+  } else if (c.kind === 'saddle') {
+    out.push(`Saddle: ${inchesText(c.notch)} in notch on each face of the post, leaving ${inchesText(c.netThickness)} in; bearing area ${trimNumber(c.bearingArea, 1)} in2.`);
+    out.push(`Holding bolts: ${c.bolts.n} x ${inchesText(c.bolts.D)} in per post, sized for a nominal lateral force of ${n0(c.bolts.force)} lb.`);
+  } else {
+    out.push(`Bearing: the beam bears on ${inchesText(c.contactWidth)} x ${inchesText(c.bearingLength)} in of post end grain.`);
+    out.push(`T-caps: ${inchesText(c.plate)} in steel plates with ${c.beamBolts.n} x ${inchesText(c.beamBolts.D)} in bolts into the beam and ${c.postBolts.n} into the post, for a nominal lateral force of ${n0(c.beamBolts.force)} lb. No uplift calculation (no wind load yet).`);
+  }
+  return out;
+}
+
+/** The explanatory sentences under the "Load on the wall" table: the line load arithmetic, and the rafter thrust warning (when there is one). */
+export function wallLoadNotes(d: WallDesign): { line: string | null; thrust: string | null } {
+  const s = d.selected;
+  let line: string | null = null;
+  if (s) {
+    const trusses = Math.floor(d.wallLength / s.spacing + 1e-9) + 1;
+    line = `Line load = truss reaction / truss spacing (${inchesText(s.spacing)} in): ${n0(s.max.reaction)} lb / ${trimNumber(s.spacing / 12, 2)} ft = ${n0(s.max.plf)} plf. A ${trimNumber(d.wallLength / 12, 1)} ft wall carries ${trusses} trusses. Design wall: ${s.name}${s.uplift > 0 ? `; this support lifts by up to ${n0(s.uplift)} lb under some loads (a hold-down matter, not checked)` : ''}.`;
+  }
+  const thrust = d.walls.reduce((m, w) => Math.max(m, w.thrust), 0);
+  return {
+    line,
+    thrust: thrust > 1 ? `Rafter thrust: ${n0(thrust)} lb per rafter outward at the heels (${n0((thrust * 12) / (s?.spacing ?? 24))} plf of wall) - the walls or ties must resist it. It is not included in the checks below.` : null,
+  };
 }

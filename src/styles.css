@@ -55,6 +55,12 @@ body {
 #tab-content { flex: 1 1 auto; overflow: auto; padding: 16px; background: #fffdf6; }
 #tab-content h2 { margin: 0 0 8px; font-size: 1.1rem; }
 #tab-content p { margin: 0; color: var(--ink-soft); }
+.report-bar { flex: 0 0 auto; padding: 4px 12px; border-top: 1px solid var(--line); background: var(--paper-dark); }
+.report-buttons { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.report-buttons .ui-button { min-height: 34px; padding: 0 12px; }
+.report-buttons .ui-button:disabled { opacity: .6; cursor: progress; }
+.report-status { font-size: .75rem; color: var(--ink-soft); }
+@media (pointer: coarse) { .report-buttons .ui-button { min-height: 44px; } }
 .disclaimer { flex: 0 0 auto; margin: 0; padding: 4px 12px; font-size: .75rem; color: var(--ink-soft); border-top: 1px solid var(--line); background: var(--paper-dark); }
 @media (max-width: 900px) {
   #tab-strip { flex-wrap: nowrap; }
