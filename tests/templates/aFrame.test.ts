@@ -138,3 +138,39 @@ describe('A-frame analysis', () => {
     expect(host.querySelector('.ui-walls-thrust')).toBeNull();
   });
 });
+
+describe('A-frame with one heel free to slide', () => {
+  const sl = runPipeline({ templateId: 'a-frame', params: { slidingHeel: true }, loads: defaultLoadInputs() });
+  const held = runPipeline({ templateId: 'a-frame', params: {}, loads: defaultLoadInputs() });
+  if (!sl.ok || !held.ok) throw new Error('pipeline failed');
+
+  it('is a checkbox, off by default; left heel pinned, right heel roller', () => {
+    expect(aFrame.paramSchema.properties.slidingHeel).toMatchObject({ type: 'boolean', default: false });
+    expect(build({ slidingHeel: true }).supports.map((s) => s.type)).toEqual(['pin', 'roller']);
+    expect(build().supports.map((s) => s.type)).toEqual(['pin', 'pin']);
+  });
+
+  it('is stable: every combination solves', () => {
+    for (const c of sl.run.combos) expect(c.outcome.ok, c.combo.label).toBe(true);
+  });
+
+  it('has no horizontal reaction and the collar tie is in tension', () => {
+    for (const c of sl.run.combos) for (const r of c.reactions) expect(Math.abs(r.rx), c.combo.label).toBeLessThan(1e-3);
+    const ct = sl.run.envelope.find((r) => r.member === 'CT')!;
+    expect(ct.axialMin).toBeGreaterThan(100);
+    // much more rafter bending than with held heels
+    const rafter = (o: typeof held) => Math.max(...o.run.envelope.filter((r) => r.role === 'topChord').map((r) => Math.abs(r.moment)));
+    expect(rafter(sl)).toBeGreaterThan(5 * rafter(held));
+  });
+
+  it('checks, progressive failure and the Walls tab run; no thrust note', () => {
+    const c = runChecks(sl.run, sl.truss);
+    expect(Number.isFinite(c.summary.worstMember!.ratio)).toBe(true);
+    expect(Object.keys(sl.progressive.byCombo).length).toBeGreaterThan(0);
+    document.body.innerHTML = '';
+    const host = document.createElement('div');
+    document.body.append(host);
+    createWallsPanel(host).update(sl.run, sl.truss);
+    expect(host.querySelector('.ui-walls-thrust')).toBeNull();
+  });
+});

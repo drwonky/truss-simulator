@@ -34,6 +34,13 @@ export const aFrame = defineTemplate({
     topChordLumber: { ...base.topChordLumber, title: 'Rafter species / grade' } as ParamSpec,
     webSection: { ...base.webSection, title: 'Collar tie size' } as ParamSpec,
     webLumber: { ...base.webLumber, title: 'Collar tie species / grade' } as ParamSpec,
+    slidingHeel: {
+      type: 'boolean',
+      title: 'One heel free to slide',
+      description:
+        'Unchecked: both heels are pinned, so the walls fully resist the outward thrust and the collar tie acts as a strut (compression). Checked: the right heel is a roller (free to move horizontally), so there is no thrust on the walls, the collar tie goes into tension and the rafters carry much more bending. The real structure lies between the two cases.',
+      default: false,
+    },
     collarHeight: {
       type: 'number',
       title: 'Collar tie height',
@@ -63,9 +70,10 @@ export const aFrame = defineTemplate({
         'web CT: cL - cR',
       ],
       // Both heels restrain horizontal movement: without a ceiling tie they thrust outward.
+      // With one heel free to slide there is no thrust: the right heel is a roller.
       supports: [
         { node: 'heelL', type: 'pin' },
-        { node: 'heelR', type: 'pin' },
+        { node: 'heelR', type: p.slidingHeel === true ? 'roller' : 'pin' },
       ],
     };
   },

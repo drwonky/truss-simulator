@@ -501,3 +501,19 @@ test('Template tab: top chord size and species/grade are set separately and chan
   await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-banner')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('A-frame: "One heel free to slide" checkbox appears and changes the Checks', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Template' }).click();
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('a-frame');
+  const box = page.getByLabel('One heel free to slide');
+  await expect(box).toBeVisible();
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  const before = await page.locator('.tab-panel:not([hidden])').innerText();
+  await page.getByRole('tab', { name: 'Template' }).click();
+  await box.check();
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect.poll(() => page.locator('.tab-panel:not([hidden])').innerText()).not.toBe(before);
+  expect(errors).toEqual([]);
+});
