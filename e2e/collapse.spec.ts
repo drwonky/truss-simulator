@@ -6,6 +6,7 @@ interface TrussHook {
   nodes(): string[];
   collapsed(): boolean;
   settled(): boolean;
+  worldAt(sx: number, sy: number): { x: number; y: number };
 }
 declare global {
   interface Window {
@@ -246,4 +247,22 @@ test('truss plates with a very high snow load: a board breaks (no joint can fail
   await expect(list.locator('li').first()).not.toContainText('Joint');
   await expect(list).toContainText('collapses');
   expect(errors).toEqual([]);
+});
+
+test('wheel zoom keeps the world point under the cursor fixed', async ({ page }) => {
+  await page.goto(URL);
+  await expect.poll(() => page.evaluate(() => window.__truss?.nodes().length ?? 0)).toBeGreaterThan(0);
+  const box = (await page.locator('#game canvas').boundingBox())!;
+  const sx = box.width * 0.8;
+  const sy = box.height * 0.25;
+  const before = await page.evaluate(([x, y]) => window.__truss!.worldAt(x!, y!), [sx, sy]);
+  await page.mouse.move(box.x + sx, box.y + sy);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(async () => {
+    const a = await page.evaluate(([x, y]) => window.__truss!.worldAt(x!, y!), [sx, sy]);
+    return Math.hypot(a.x - before.x, a.y - before.y);
+  }).toBeLessThan(0.5);
+  // and the view really did zoom (the centre's world point moved)
+  const c0 = await page.evaluate(([x, y]) => window.__truss!.worldAt(x!, y!), [box.width / 2 + 100, box.height / 2]);
+  expect(Math.abs(c0.x - before.x)).toBeGreaterThan(0);
 });

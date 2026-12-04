@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { screenToWorld, scrollFor, type CamGeom } from './cameraMath';
 import type { AnalysisRun } from '@/analysis/types';
 import type { TrussModel } from '@/model/types';
 import type { JointChecks } from '@/design/types';
@@ -46,6 +47,8 @@ export interface TrussDebug {
   collapsed(): boolean;
   /** True once a showing collapse has come to rest (the canvas stops changing). */
   settled(): boolean;
+  /** World point under a screen (canvas) point, with the camera's real transform. */
+  worldAt(sx: number, sy: number): { x: number; y: number };
 }
 
 const MIN_ZOOM = 0.05;
@@ -58,6 +61,7 @@ const DOUBLE_TAP_MS = 300;
  */
 export class MainScene extends Phaser.Scene {
   private pinchDist = 0;
+  private pinchMid: { x: number; y: number } | null = null;
   private lastTap = 0;
   private lastTapX = 0;
   private lastTapY = 0;
@@ -105,6 +109,7 @@ export class MainScene extends Phaser.Scene {
       nodes: () => this.lastFrame?.joints.map((j) => j.node) ?? [],
       collapsed: () => this.collapse?.active ?? false,
       settled: () => this.collapse?.settled ?? false,
+      worldAt: (sx, sy) => screenToWorld(this.geom(), sx, sy),
     };
     this.events.once('shutdown', () => {
       this.collapse?.destroy();
@@ -251,29 +256,45 @@ export class MainScene extends Phaser.Scene {
     this.paper?.update();
   }
 
-  private zoomAt(sx: number, sy: number, newZoom: number): void {
+  private geom(): CamGeom {
+    const c = this.cameras.main;
+    return { x: c.x, y: c.y, width: c.width, height: c.height, originX: c.originX, originY: c.originY, scrollX: c.scrollX, scrollY: c.scrollY, zoom: c.zoom };
+  }
+
+  /** Zoom to `newZoom` and move so the world point now under (fromX, fromY) ends up under (toX, toY). */
+  private zoomMove(fromX: number, fromY: number, toX: number, toY: number, newZoom: number): void {
     const cam = this.cameras.main;
-    const z = Phaser.Math.Clamp(newZoom, MIN_ZOOM, MAX_ZOOM);
-    const before = cam.getWorldPoint(sx, sy);
-    cam.setZoom(z);
+    const world = screenToWorld(this.geom(), fromX, fromY);
+    cam.setZoom(Phaser.Math.Clamp(newZoom, MIN_ZOOM, MAX_ZOOM));
+    const s = scrollFor(this.geom(), world, toX, toY);
+    cam.setScroll(s.x, s.y);
     this.userMoved = true;
-    const after = cam.getWorldPoint(sx, sy);
-    cam.scrollX += before.x - after.x;
-    cam.scrollY += before.y - after.y;
+  }
+
+  private zoomAt(sx: number, sy: number, newZoom: number): void {
+    this.zoomMove(sx, sy, sx, sy, newZoom);
   }
 
   private onMove(p: Phaser.Input.Pointer): void {
     const { pointer1: p1, pointer2: p2 } = this.input;
     if (p1.isDown && p2.isDown) {
       const d = Phaser.Math.Distance.Between(p1.x, p1.y, p2.x, p2.y);
-      if (this.pinchDist > 0) {
-        this.zoomAt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, this.cameras.main.zoom * (d / this.pinchDist));
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      if (this.pinchDist > 0 && this.pinchMid) {
+        this.zoomMove(this.pinchMid.x, this.pinchMid.y, mx, my, this.cameras.main.zoom * (d / this.pinchDist));
       }
       this.pinchDist = d;
+      this.pinchMid = { x: mx, y: my };
       this.downMoved = true;
       return;
     }
-    this.pinchDist = 0;
+    if (this.pinchDist > 0) {
+      // First move after a pinch: ignore it so one finger does not jump from a stale position.
+      this.pinchDist = 0;
+      this.pinchMid = null;
+      return;
+    }
     if (!p.isDown) return;
     if (Math.hypot(p.x - this.downX, p.y - this.downY) > 6) this.downMoved = true;
     const cam = this.cameras.main;
@@ -284,6 +305,7 @@ export class MainScene extends Phaser.Scene {
 
   private onUp(p: Phaser.Input.Pointer): void {
     this.pinchDist = 0;
+    this.pinchMid = null;
     if (!p.wasTouch || this.downMoved) return;
     const now = this.time.now;
     if (now - this.lastTap < DOUBLE_TAP_MS && Math.hypot(p.x - this.lastTapX, p.y - this.lastTapY) < 30) {
