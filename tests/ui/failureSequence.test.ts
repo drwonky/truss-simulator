@@ -32,7 +32,11 @@ describe('failure sequence list', () => {
     expect(root.hidden).toBe(false);
     const items = [...root.querySelectorAll('li')].map((li) => li.textContent!);
     expect(items).toHaveLength(out.progressive.envelope.events.length);
-    expect(items[0]).toBe('Joint 6 lets go of C5-6 + C6-7 at 38% load (bolts crush the wood: 2,642 lb vs 1,014 lb)');
+    // The two mirror-image heels tie (ratios equal to ~1e-14), so either may go first.
+    expect([
+      'Joint 2 lets go of C1-2 + C2-3 at 38% load (bolts crush the wood: 2,642 lb vs 1,014 lb)',
+      'Joint 6 lets go of C5-6 + C6-7 at 38% load (bolts crush the wood: 2,642 lb vs 1,014 lb)',
+    ]).toContain(items[0]);
     expect(items.some((t) => /breaks in bending at 38% load \(CSI \d/.test(t))).toBe(true);
     expect(root.textContent).toContain('collapses');
   });

@@ -36,7 +36,8 @@ describe('progressive failure: Fink, bolted 1/2 in x 1', () => {
     expect(first.atLoadFactor).toBeCloseTo(1 / check.ratio, 9);
     expect(first.reason).toBe('bolts crush the wood: 2,642 lb vs 1,014 lb');
     expect(first.cause).toBe('crush');
-    expect(first.members.map((m) => memberName(out.truss, m))).toEqual(['C5-6', 'C6-7']);
+    // The two mirror-image heels tie (ratios equal to ~1e-14), so either may go first.
+    expect([['C1-2', 'C2-3'], ['C5-6', 'C6-7']]).toContainEqual(first.members.map((m) => memberName(out.truss, m)));
   });
 
   it('then boards break and more joints let go until what is left is a mechanism: collapse', () => {
