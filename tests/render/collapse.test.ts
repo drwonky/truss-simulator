@@ -270,7 +270,7 @@ describe('collapse with real bolted failures', () => {
       if (f.failure) cases.push(f.failure); // the one the app would animate
       expect(cases.length).toBeGreaterThan(0);
 
-      const xs = f.joints.map((j) => j.at.x);
+      const xs = [...f.joints.map((j) => j.at.x), ...f.supports.map((sp) => sp.at.x)]; // supports too: A-frame heels have no joint
       const span = Math.max(...xs) - Math.min(...xs);
       for (const failure of cases) {
         const model = buildCollapseModel(f, failure);

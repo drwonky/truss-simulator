@@ -160,7 +160,13 @@ describe('default models', () => {
     }
     // a joint at every node, plates by default, heels marked
     // A joint wherever two or more members meet; none at free ends (overhang tail tips).
-    const count = (id: string) => m.members.filter((x) => x.start === id || x.end === id).length;
+    // Nor where one continuous chord passes through (A-frame rafter over its heel).
+    const count = (id: string) => {
+      const here = m.members.filter((x) => x.start === id || x.end === id);
+      const chordBase = (mid: string) => mid.replace(/\.\d+$/, '');
+      const sameChord = here.length > 0 && here.every((x) => x.role === 'topChord' && chordBase(x.id) === chordBase(here[0]!.id));
+      return sameChord ? 1 : here.length;
+    };
     expect(m.joints.map((j) => j.node)).toEqual(m.nodes.filter((n) => count(n.id) >= 2).map((n) => n.id));
     for (const n of m.nodes.filter((x) => count(x.id) < 2)) expect(m.joints.some((j) => j.node === n.id)).toBe(false);
     expect(m.joints.every((j) => j.connection === 'plate' && j.plate === 'mitek-mt20')).toBe(true);
