@@ -54,16 +54,6 @@ describe('A-frame geometry', () => {
     expect(flush.nodes.some((n) => n.id === 'tailL')).toBe(false);
   });
 
-  it('has no joints at the heels (continuous rafter) but keeps collar-end and ridge joints', () => {
-    const t = build({ overhang: 24 });
-    const nodes = t.joints.map((j) => j.node);
-    expect(nodes).not.toContain('heelL');
-    expect(nodes).not.toContain('heelR');
-    expect(nodes).toContain('peak');
-    expect(nodes).toContain('cL');
-    expect(nodes).toContain('cR');
-  });
-
   it('builds without warnings across spans, pitches and collar heights', () => {
     for (const span of [96, 192, 480]) {
       for (const rise of [6, 12, 24]) {

@@ -266,15 +266,7 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
   /* 7. joints */
   const touching = new Map<string, Set<TrussMember['role']>>();
   const memberCount = new Map<string, number>();
-  const touchingDefs = new Map<string, MemberDef[]>();
-  const touchingChordOnly = new Map<string, boolean>();
   for (const m of members) {
-    const md = memberDefOf.get(m.id);
-    for (const n of [m.start, m.end]) {
-      if (!touchingDefs.has(n)) touchingDefs.set(n, []);
-      if (md) touchingDefs.get(n)?.push(md);
-      touchingChordOnly.set(n, (touchingChordOnly.get(n) ?? true) && md?.kind === 'chord');
-    }
     for (const n of [m.start, m.end]) {
       if (!touching.has(n)) touching.set(n, new Set());
       touching.get(n)?.add(m.role);
@@ -291,10 +283,6 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
       !!roles && roles.has('topChord') && roles.has('bottomChord') && heelPoints.some((h) => samePoint(h, p, 1e-4));
     // A free member end (e.g. the tip of an overhang tail) connects nothing: no joint there.
     if ((memberCount.get(id) ?? 0) < 2) continue;
-    // A node interior to one continuous chord (all touching members are segments of the same chord
-    // definition, e.g. an A-frame rafter passing over its heel) connects nothing: no joint there.
-    const defsHere = new Set(touchingDefs.get(id));
-    if (defsHere.size === 1 && touchingChordOnly.get(id)) continue;
     joints.push({
       node: id,
       connection: d.connection,
