@@ -8,7 +8,13 @@ const targets = {
   'http (vite preview)': 'http://localhost:4319/',
 };
 
+/** The report buttons are at the top of the Results tab. */
+async function openResults(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'Results' }).click();
+}
+
 async function download(page: Page, name: string): Promise<{ file: string; name: string; bytes: Buffer }> {
+  await openResults(page);
   const button = page.getByRole('button', { name });
   await expect(button).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), button.click()]);
@@ -65,6 +71,9 @@ for (const [targetName, url] of Object.entries(targets)) {
 test('the download buttons are reachable on a phone-sized screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(targets['http (vite preview)']);
+  // Not on the other tabs: only on Results, above the table and its CSV download.
+  await expect(page.getByRole('button', { name: 'Download report (PDF)' })).toBeHidden();
+  await openResults(page);
   const pdf = page.getByRole('button', { name: 'Download report (PDF)' });
   const json = page.getByRole('button', { name: 'Download data (JSON)' });
   await expect(pdf).toBeVisible();
@@ -72,4 +81,6 @@ test('the download buttons are reachable on a phone-sized screen', async ({ page
   const box = await pdf.boundingBox();
   expect(box!.y + box!.height).toBeLessThanOrEqual(700);
   expect(box!.height).toBeGreaterThanOrEqual(32);
+  const csv = await page.getByRole('button', { name: 'Download CSV' }).boundingBox();
+  expect(box!.y).toBeLessThan(csv!.y);
 });

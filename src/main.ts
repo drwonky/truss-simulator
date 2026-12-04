@@ -115,14 +115,19 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   status.className = 'app-status';
   status.setAttribute('role', 'status');
 
-  const table = createResultsTable(panels.Results);
+  // Results tab: the report downloads sit at the top, above the results table and its CSV download.
+  const reportBox = document.createElement('div');
+  reportBox.className = 'report-bar';
+  const tableBox = document.createElement('div');
+  panels.Results.append(reportBox, tableBox);
+  const table = createResultsTable(tableBox);
   const checksPanel = createChecksPanel(panels.Checks, {
     settings: DEFAULT_CHECKS_SETTINGS,
     onSettings: () => recompute(),
   });
   const wallsPanel = createWallsPanel(panels['Walls & Beams']);
   // Report downloads (PDF and JSON): built from the same inputs the panels hold.
-  createReportButtons(el('report-bar'), {
+  createReportButtons(reportBox, {
     getInput: () => ({
       templateId: state.templateId,
       params: state.params,

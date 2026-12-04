@@ -1,6 +1,6 @@
 # The design report (PDF and JSON)
 
-Two buttons below the tabs, in the bar above the "Educational tool only" line, download everything the app knows about the truss on screen:
+Two buttons at the top of the **Results** tab, above the member table and its CSV download, download everything the app knows about the truss on screen:
 
 - **Download report (PDF)**: a printable report with the drawings, dimensions, cut list, every calculation and every check.
 - **Download data (JSON)**: the same design as data, for your own spreadsheets or scripts.
