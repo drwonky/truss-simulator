@@ -11,6 +11,7 @@
 import type { DrawCommand, Pt } from '@/viz/types';
 import type { TrussModel, TrussNode } from '@/model/types';
 import { boardOutline } from '@/render/sketch/board';
+import type { CutPiece } from './cuts';
 import { ftIn } from './format';
 
 export interface DrawingBounds {
@@ -60,7 +61,7 @@ export function boundsOf(commands: readonly DrawCommand[]): DrawingBounds {
   return { x0, x1, y0, y1 };
 }
 
-export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string) => number): DrawingResult {
+export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string) => number, pieces: readonly CutPiece[] = []): DrawingResult {
   const cmds: DrawCommand[] = [];
   const node = new Map(truss.nodes.map((n) => [n.id, n]));
   if (truss.nodes.length === 0 || truss.members.length === 0) return { commands: cmds, bounds: { x0: 0, x1: 1, y0: 0, y1: 1 } };
@@ -101,14 +102,22 @@ export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string
   /* Boards: webs first, then chords on top, each filled so a chord hides the webs' ends. */
   const order = { web: 0, bottomChord: 1, topChord: 2 } as const;
   const members = [...truss.members].sort((a, b) => order[a.role] - order[b.role]);
+  // Boards are drawn as the trimmed outlines of the cut list (so the drawing and the cut list agree);
+  // members not in a piece fall back to the plain centerline rectangle.
+  const pieceOf = new Map<string, CutPiece>();
+  for (const p of pieces) for (const id of p.memberIds) pieceOf.set(id, p);
+  const drawn = new Set<CutPiece>();
   members.forEach((m, i) => {
     const a = node.get(m.start);
     const b = node.get(m.end);
     if (!a || !b) return;
-    const board = boardOutline([P(a.x, a.y), P(b.x, b.y)], depthOf(m.id));
-    if (!board) return;
-    fill(board.polygon, m.role === 'web' ? WEB_FILL : CHORD_FILL, 40 + i * 0.01);
-    stroke([...board.polygon, board.polygon[0]!], LW * 1.2, INK, 40 + i * 0.01 + 0.005);
+    const piece = pieceOf.get(m.id);
+    if (piece && drawn.has(piece)) return;
+    if (piece) drawn.add(piece);
+    const poly = piece ? piece.outline.map((p) => P(p.x, p.y)) : boardOutline([P(a.x, a.y), P(b.x, b.y)], depthOf(m.id))?.polygon;
+    if (!poly) return;
+    fill(poly, m.role === 'web' ? WEB_FILL : CHORD_FILL, 40 + i * 0.01);
+    stroke([...poly, poly[0]!], LW * 1.2, INK, 40 + i * 0.01 + 0.005);
   });
   // Member names along the members (rotated to read left to right), on a white patch so the board does not run through them.
   for (const m of truss.members) {

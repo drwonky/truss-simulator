@@ -12,6 +12,7 @@ import type { TrussModel } from '@/model/types';
 import type { TemplateParams } from '@/templates/types';
 import type { DrawCommand } from '@/viz/types';
 import type { DrawingBounds } from './drawing';
+import type { CutPiece } from './cuts';
 
 export type Align = 'left' | 'right' | 'center';
 
@@ -75,6 +76,8 @@ export interface ReportData {
   joints: JointChecks | null;
   progressive: ProgressiveResults;
   walls: WallDesign | null;
+  /** The lumber pieces with their trimmed outlines, long and short point lengths and saw settings. */
+  cutList: CutPiece[];
 }
 
 export interface Report {

@@ -32,6 +32,7 @@ import { formatQuantity, trimNumber } from '@/units';
 import { describeEvent, describeOutcome } from '@/ui/failureSequence';
 import { buildVizFrame, type VizSettings } from '@/viz';
 import { memberCalcs } from './calc';
+import { buildCutPieces, groupMembers, type CutEnd, type CutPiece } from './cuts';
 import { boundsOf, engineeringDrawing } from './drawing';
 import { deg, ftIn, inch, isoDate, n0, n2, nd, okText, pct, ratio, riseOver12, signed } from './format';
 import type { Report, ReportBlock, ReportColumn, ReportSection, RowStatus } from './types';
@@ -316,7 +317,20 @@ function endCut(truss: TrussModel, m: TrussMember, nodeId: string): string {
   return `${nd(ang, 1)}° to ${abut.name ?? abut.id}`;
 }
 
-function geometrySection(truss: TrussModel, run: AnalysisRun): ReportSection {
+const FACE_LABEL = { upper: 'upper', lower: 'lower', left: 'left', right: 'right' } as const;
+
+/** One end cut as text: "square", "45.0° (long: upper)", "26.6° + 33.7° (long: lower)". */
+function cutText(e: CutEnd): string {
+  const ang = e.angles.filter((a) => a > 0.05);
+  if (ang.length === 0) return 'square';
+  return `${ang.map((a) => `${nd(a, 1)}°`).join(' + ')}${e.longFace ? ` (long: ${FACE_LABEL[e.longFace]})` : ''}`;
+}
+
+function stockText(p: CutPiece): string {
+  return p.stockFt !== null ? `${p.stockFt} ft` : 'over 20 ft: splice or special order';
+}
+
+function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]): ReportSection {
   const k = keyDimensions(truss);
   const blocks: ReportBlock[] = [];
   const kv = (label: string, value: string): { label: string; value: string } => ({ label, value });
@@ -356,15 +370,15 @@ function geometrySection(truss: TrussModel, run: AnalysisRun): ReportSection {
     ),
   );
 
-  // Cut list.
+  // Member list: one row per member between panel points (centerline, for reference).
   const nodeOf = new Map(truss.nodes.map((n) => [n.id, n]));
-  const cutRows: string[][] = [];
+  const memberRows: string[][] = [];
   for (const m of truss.members) {
     const info = run.ctx.members[m.id]!;
     const a = nodeOf.get(m.start)!;
     const b = nodeOf.get(m.end)!;
     const slope = Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x));
-    cutRows.push([
+    memberRows.push([
       m.name ?? m.id,
       ROLE_SHORT[m.role],
       m.section,
@@ -379,67 +393,61 @@ function geometrySection(truss: TrussModel, run: AnalysisRun): ReportSection {
   }
   blocks.push(
     table(
-      'cutlist',
-      'Member list (one row per member between panel points)',
-      [L('Member'), L('Role'), L('Size'), L('Lumber'), R('Length (ft-in)'), R('Length (in)'), R('Slope'), L('Points'), L('Start cut'), L('End cut')],
-      cutRows,
+      'memberlist',
+      'Member list (one row per member between panel points, centerline)',
+      [L('Member'), L('Role'), L('Size'), L('Lumber'), R('Centerline (ft-in)'), R('Centerline (in)'), R('Slope'), L('Points'), L('Start joint'), L('End joint')],
+      memberRows,
       undefined,
-      'Lengths are working point to working point (centerline), to 1/16 in. Cut angle = the acute angle between the member axis and the member it butts against at that end, for example "26.6 deg to C1-2"; "plumb" is a vertical cut, given as the angle from the member axis; "continues" means the chord runs on through that panel point. Overhang tips and the peak are plumb cuts. Add the cut allowances and the plate or bolt clearances your shop uses.',
+      'Centerline lengths are working point to working point, to 1/16 in, and are for reference; saw the boards from the cut list below. Joint = the angle between the member axis and the member it butts against at that end, for example "26.6° to C1-2"; "plumb" is a vertical cut, given as the angle from the member axis; "continues" means the chord runs on through that panel point.',
     ),
   );
 
-  // Lumber pieces: collinear chord segments of one grade join into one board.
-  const parent = new Map<string, string>(truss.members.map((m) => [m.id, m.id]));
-  const find = (x: string): string => (parent.get(x) === x ? x : (parent.set(x, find(parent.get(x)!)), parent.get(x)!));
-  const dir = (m: TrussMember, at: string): { x: number; y: number } => {
-    const p = nodeOf.get(at)!;
-    const q = nodeOf.get(m.start === at ? m.end : m.start)!;
-    const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-    return { x: (q.x - p.x) / l, y: (q.y - p.y) / l };
-  };
-  for (const n of truss.nodes) {
-    const here = truss.members.filter((m) => m.role !== 'web' && (m.start === n.id || m.end === n.id));
-    for (let i = 0; i < here.length; i++) {
-      for (let j = i + 1; j < here.length; j++) {
-        const a = here[i]!;
-        const b = here[j]!;
-        if (a.role !== b.role || a.section !== b.section || a.lumber !== b.lumber) continue;
-        const da = dir(a, n.id);
-        const db = dir(b, n.id);
-        if (da.x * db.x + da.y * db.y < -0.9995) parent.set(find(a.id), find(b.id));
-      }
-    }
-  }
-  const groups = new Map<string, TrussMember[]>();
-  for (const m of truss.members) groups.set(find(m.id), [...(groups.get(find(m.id)) ?? []), m]);
-  const pieceRows: string[][] = [];
-  const take = new Map<string, { size: string; lumber: string; count: number; length: number; bf: number }>();
-  let pieceNo = 0;
-  for (const g of groups.values()) {
-    const first = g[0]!;
-    const total = g.reduce((s, m) => s + run.ctx.members[m.id]!.length, 0);
-    const [t, w] = getSection(first.section).nominal.split('x').map(Number) as [number, number];
-    const bf = (t * w * total) / 144;
-    pieceNo += 1;
-    pieceRows.push([`P${pieceNo}`, ROLE_NAME[first.role], first.section, lumberLabel(first.lumber), g.map((m) => m.name ?? m.id).join(' + '), ftIn(total), nd(total, 3)]);
-    const key = `${first.section}|${first.lumber}`;
-    const cur = take.get(key) ?? { size: first.section, lumber: first.lumber, count: 0, length: 0, bf: 0 };
+  // Cut list: one row per board, trimmed outline.
+  const cutRows: string[][] = pieces.map((p) => [
+    p.id,
+    `${ROLE_NAME[p.role]} ${p.section}`,
+    lumberLabel(p.lumber),
+    p.memberNames.join(' + '),
+    `${p.startPoint} -> ${p.endPoint}`,
+    nd(p.centerline, 3),
+    ftIn(p.longPoint),
+    nd(p.longPoint, 4),
+    nd(p.shortPoint, 4),
+    cutText(p.start),
+    cutText(p.end),
+    stockText(p),
+  ]);
+  blocks.push(
+    table(
+      'cutlist',
+      'Cut list (one row per board, with the end cuts trimmed to what each end butts against)',
+      [L('Piece'), L('Role, size'), L('Lumber'), L('Made of'), L('Points'), R('Centerline (in)'), R('Long point (ft-in)'), R('Long point (in)'), R('Short point (in)'), L('Left end cut'), L('Right end cut'), L('Stock')],
+      cutRows,
+      undefined,
+      'Long point = the length of board to cut from: the overall length of the trimmed outline from the longest point of one end to the longest point of the other, rounded up to the next 1/16 in. Short point = the distance between the two short points (the innermost corners of the end cuts), to the nearest 1/16 in; with square ends both equal the centerline length. Centerline = working point to working point, for reference. Miter angles are from square, as set on a miter saw: 0° is a square cut, a plumb cut on a 12/12 rafter is 45°; the saw is set with the board lying flat on its wide face. "long: upper" means the long point is on the upper edge of the board as drawn (lower, left, right likewise; the board is read left to right, a vertical piece bottom to top, so "Left end" is its lower end). Two angles are a double cut: the first is the cut against the chord face, the second the miter against the neighbouring web. Cuts steeper than about 50° are beyond most miter saws; lay them out with a square and cut them with a circular saw. Add the shop kerf and any plate or bolt clearance. Stock = the smallest standard length that holds the long point (8, 10, 12, 14, 16, 18 or 20 ft); over 20 ft needs a splice or special order, none is added here.',
+    ),
+  );
+  const take = new Map<string, { size: string; lumber: string; stock: string; stockNum: number; count: number; length: number; bf: number }>();
+  for (const p of pieces) {
+    const [t, w] = getSection(p.section).nominal.split('x').map(Number) as [number, number];
+    const len = p.stockFt !== null ? p.stockFt * 12 : p.longPoint;
+    const stock = p.stockFt !== null ? `${p.stockFt} ft` : 'over 20 ft (special order or splice)';
+    const key = `${p.section}|${p.lumber}|${stock}`;
+    const cur = take.get(key) ?? { size: p.section, lumber: p.lumber, stock, stockNum: p.stockFt ?? 1000, count: 0, length: 0, bf: 0 };
     cur.count += 1;
-    cur.length += total;
-    cur.bf += bf;
+    cur.length += len;
+    cur.bf += (t * w * len) / 144;
     take.set(key, cur);
   }
-  blocks.push(
-    table('pieces', 'Lumber pieces (chord segments of one grade that run on end to end are one board)', [L('Piece'), L('Role'), L('Size'), L('Lumber'), L('Made of'), R('Length (ft-in)'), R('Length (in)')], pieceRows),
-  );
+  const takeRows = [...take.values()].sort((a, b) => a.size.localeCompare(b.size) || a.lumber.localeCompare(b.lumber) || a.stockNum - b.stockNum);
   blocks.push(
     table(
       'takeoff',
-      'Material take-off for one truss',
-      [L('Size'), L('Lumber'), R('Pieces'), R('Total length (ft-in)'), R('Total length (ft)'), R('Board feet (nominal)')],
-      [...take.values()].map((t) => [t.size, lumberLabel(t.lumber), String(t.count), ftIn(t.length), nd(t.length / 12, 2), nd(t.bf, 2)]),
+      'Material take-off for one truss (stock boards to buy)',
+      [L('Size'), L('Lumber'), L('Stock length'), R('Boards'), R('Total stock (ft)'), R('Board feet (nominal)')],
+      takeRows.map((t) => [t.size, lumberLabel(t.lumber), t.stock, String(t.count), nd(t.length / 12, 2), nd(t.bf, 2)]),
       undefined,
-      'Board feet = nominal thickness x nominal width x length / 144. Plates, bolts and waste are not included.',
+      'Quantities are for one truss (the program does not know the number of trusses in the building; multiply by the count at the spacing used). One board per piece, each from the smallest standard stock length that holds its long point; one piece per board, so no offcuts are reused. Board feet = nominal thickness x nominal width x stock length / 144. Plates, bolts and waste are not included.',
     ),
   );
   return { id: 'geometry', title: 'Dimensions and cut list', blocks };
@@ -974,7 +982,8 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   const frame = buildVizFrame(run, truss, SKETCH_SETTINGS, joints ?? undefined, progressive);
   const sketchCommands = renderFrame(frame, DEFAULT_SKETCH_STYLE);
   const depthOf = (id: string): number => run.ctx.members[id]?.d ?? 3.5;
-  const eng = engineeringDrawing(truss, depthOf);
+  const cutList = buildCutPieces({ truss, depthOf, groups: groupMembers(truss) });
+  const eng = engineeringDrawing(truss, depthOf, cutList);
   const drawings = {
     sketch: { commands: sketchCommands, bounds: boundsOf(sketchCommands), ...(frame.legend ? { legend: frame.legend } : {}) },
     engineering: eng,
@@ -982,7 +991,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
 
   const k = keyDimensions(truss);
   const inputs = inputsSection(input, params, run, truss, checks);
-  const geometry = geometrySection(truss, run);
+  const geometry = geometrySection(truss, run, cutList);
   const analysis = analysisSection(run, truss);
   const { checks: checksSec, calcs: calcsSec } = checksSection(run, truss, checks, calcs);
 
@@ -1010,7 +1019,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     id: 'drawings',
     title: 'Drawings',
     blocks: [
-      { kind: 'drawing', id: 'engineering', title: 'Dimensioned drawing', caption: `${template.name}, ${k.span !== null ? ftIn(k.span) : ''} span. Member names (C = chord, W = web) are written along each member; circled numbers are panel points; the triangles are the bearings. Dimensions are horizontal and vertical distances between working points.` },
+      { kind: 'drawing', id: 'engineering', title: 'Dimensioned drawing', caption: `${template.name}, ${k.span !== null ? ftIn(k.span) : ''} span. Boards are drawn as the trimmed outlines of the cut list (end cuts against the faces they butt against). Member names (C = chord, W = web) are written along each member; circled numbers are panel points; the triangles are the bearings. Dimensions are horizontal and vertical distances between working points.` },
       { kind: 'keyvalue', title: 'Key dimensions', columns: 3, items: [
         { label: 'Span, bearing to bearing', value: k.span !== null ? ftIn(k.span) : 'n/a' },
         { label: 'Overall length', value: ftIn(k.overall) },
@@ -1042,7 +1051,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     summary: { ok: checks.summary.ok, headline: checks.summary.headline },
     sections,
     drawings,
-    data: { truss, run, checks, joints, progressive, walls },
+    data: { truss, run, checks, joints, progressive, walls, cutList },
   };
   return { ok: true, report };
 }

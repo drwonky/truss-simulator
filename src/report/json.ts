@@ -10,7 +10,7 @@ export const JSON_SCHEMA_ID = 'truss-simulator-design/1';
 
 /** The data of a report as a plain object, ready for JSON.stringify. */
 export function reportToObject(report: Report, input: ReportInput): Record<string, unknown> {
-  const { run, truss, checks, joints, progressive, walls } = report.data;
+  const { run, truss, checks, joints, progressive, walls, cutList } = report.data;
   return {
     schema: JSON_SCHEMA_ID,
     meta: report.meta,
@@ -27,6 +27,8 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
       walls: input.walls ?? null,
     },
     model: truss,
+    // Boards to saw: lengths in inches, miter angles in degrees from square, outline in model coordinates.
+    cutList,
     analysis: {
       memberInfo: run.ctx.members,
       loadCases: run.cases,
