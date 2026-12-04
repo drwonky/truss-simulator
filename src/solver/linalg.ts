@@ -30,6 +30,10 @@ export function ldlFactor(A: Float64Array, n: number, tol = 1e-10): LdlFactor {
   const D = new Float64Array(n);
   const w = new Float64Array(n); // L[j][k]·D[k] for the current row j
   const failed: number[] = [];
+  // Roundoff in a pivot is amplified by every small (but accepted) earlier pivot: a genuine
+  // mechanism downstream of a weak pivot of size p leaves a computed pivot of about eps/p, which can
+  // sit above a fixed tolerance. So the singularity threshold grows with the weakest accepted pivot.
+  let maxInv = 1;
   for (let j = 0; j < n; j++) {
     const rj = j * n;
     const sj = scale[j]!;
@@ -40,13 +44,14 @@ export function ldlFactor(A: Float64Array, n: number, tol = 1e-10): LdlFactor {
       d -= l * w[k]!;
     }
     L[rj + j] = 1;
-    if (!(d > tol) || sj === 0) {
+    if (!(d > Math.max(tol, 1e4 * Number.EPSILON * maxInv)) || sj === 0) {
       // Singular pivot: record it and decouple this DOF (as if restrained).
       failed.push(j);
       D[j] = 1;
       continue;
     }
     D[j] = d;
+    if (1 / d > maxInv) maxInv = 1 / d;
     for (let i = j + 1; i < n; i++) {
       const ri = i * n;
       let s = A[ri + j]! * scale[i]! * sj;
