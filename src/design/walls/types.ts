@@ -48,6 +48,8 @@ export interface WallLoad {
   governing: WallGoverning;
   /** Combination with the largest reaction. */
   max: WallGoverning;
+  /** Largest horizontal reaction of one truss over all combinations, lb (outward push on the wall; 0 for trusses with a ceiling tie). */
+  thrust: number;
   deadPlf: number;
   snowPlf: number;
   /** Largest uplift of any combination, lb (a hold-down matter, not a wall load). */

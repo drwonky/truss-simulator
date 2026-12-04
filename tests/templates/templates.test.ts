@@ -18,13 +18,13 @@ import {
 import { riseToAngle } from '@/units';
 import { memberKeys, mirrorMap, pinJointedRigidity } from './helpers';
 
-const IDS = ['king-post', 'queen-post', 'fink', 'howe', 'pratt', 'fan', 'scissor', 'mono', 'dual-pitch', 'gambrel', 'attic'];
+const IDS = ['king-post', 'queen-post', 'fink', 'howe', 'pratt', 'fan', 'scissor', 'mono', 'dual-pitch', 'gambrel', 'attic', 'a-frame'];
 const node = (m: TrussModel, id: string) => m.nodes.find((n) => n.id === id) as { id: string; x: number; y: number };
 
 describe('catalog and registry', () => {
   beforeAll(() => registerTemplates());
 
-  it('lists all eleven templates in catalog order', () => {
+  it('lists all twelve templates in catalog order', () => {
     expect(builtInTemplates.map((t) => t.id)).toEqual(IDS);
     for (const t of builtInTemplates) {
       expect(getTemplate(t.id)).toBe(t);
@@ -143,8 +143,8 @@ describe('default models', () => {
     expect(m.schemaVersion).toBe(1);
     expect(m.name).toMatch(new RegExp(`^${t.name}`));
     expect(m.spacing).toBe(24);
-    // supports: pin left, roller right, both at heel nodes
-    expect(m.supports.map((s) => s.type)).toEqual(['pin', 'roller']);
+    // supports: pin left, roller right (pin both for the A-frame, which thrusts), both at heel nodes
+    expect(m.supports.map((s) => s.type)).toEqual(id === 'a-frame' ? ['pin', 'pin'] : ['pin', 'roller']);
     const [left, right] = m.supports.map((s) => node(m, s.node));
     expect(left?.x).toBe(0);
     expect(right?.x).toBe(t.paramSchema.properties.span?.default);
@@ -152,7 +152,9 @@ describe('default models', () => {
     // lumber and sections
     for (const mem of m.members) {
       expect(mem.lumber).toBe('spf-no2');
-      expect(mem.section).toBe(id === 'attic' && mem.id.startsWith('BC') ? '2x8' : '2x4');
+      expect(mem.section).toBe(
+        (id === 'attic' && mem.id.startsWith('BC')) || (id === 'a-frame' && mem.role === 'topChord') ? '2x8' : '2x4',
+      );
       expect(mem.releaseStart).toBe(mem.role === 'web');
       expect(mem.releaseEnd).toBe(mem.role === 'web');
     }
@@ -163,12 +165,15 @@ describe('default models', () => {
     for (const n of m.nodes.filter((x) => count(x.id) < 2)) expect(m.joints.some((j) => j.node === n.id)).toBe(false);
     expect(m.joints.every((j) => j.connection === 'plate' && j.plate === 'mitek-mt20')).toBe(true);
     const heels = m.joints.filter((j) => j.isHeel).map((j) => node(m, j.node).x);
-    expect(heels.sort((a, b) => a - b)).toEqual(id === 'mono' ? [0] : [0, t.paramSchema.properties.span?.default]);
+    expect(heels.sort((a, b) => a - b)).toEqual(id === 'a-frame' ? [] : id === 'mono' ? [0] : [0, t.paramSchema.properties.span?.default]);
     // roles
-    expect(new Set(m.members.map((x) => x.role))).toEqual(new Set(['topChord', 'bottomChord', 'web']));
+    expect(new Set(m.members.map((x) => x.role))).toEqual(
+      new Set(id === 'a-frame' ? ['topChord', 'web'] : ['topChord', 'bottomChord', 'web']),
+    );
   });
 
-  it.each(IDS.filter((id) => id !== 'queen-post'))('%s is a rigid pin-jointed truss once overhangs are ignored', (id) => {
+  // The A-frame is not a pin-jointed truss: its continuous rafters carry bending (see aFrame.test.ts).
+  it.each(IDS.filter((id) => id !== 'queen-post' && id !== 'a-frame'))('%s is a rigid pin-jointed truss once overhangs are ignored', (id) => {
     const r = pinJointedRigidity(getTemplate(id)?.build() as TrussModel);
     expect(r.rank).toBe(r.equations);
     expect(r.unknowns).toBeGreaterThanOrEqual(r.equations);
@@ -459,9 +464,14 @@ function checkModel(t: Template, params: TemplateParams, m: TrussModel): void {
     expect(Math.hypot(a.x - b.x, a.y - b.y), `member ${mem.id}`).toBeGreaterThan(1e-3);
   }
 
-  // the bottom chord spans the full span as one connected path
+  // the bottom chord spans the full span as one connected path (the A-frame has none)
   const bottom = m.members.filter((x) => x.role === 'bottomChord');
   const xs = bottom.flatMap((x) => [node(m, x.start).x, node(m, x.end).x]);
+  if (t.id !== 'a-frame') checkBottomChord(m, bottom, xs, span);
+  checkRest(t, m, span);
+}
+
+function checkBottomChord(m: TrussModel, bottom: TrussModel['members'], xs: number[], span: number): void {
   expect(Math.min(...xs)).toBeCloseTo(0, 6);
   expect(Math.max(...xs)).toBeCloseTo(span, 6);
   const dx = bottom.reduce((acc, x) => acc + Math.abs(node(m, x.end).x - node(m, x.start).x), 0);
@@ -483,7 +493,9 @@ function checkModel(t: Template, params: TemplateParams, m: TrussModel): void {
     }
   }
   expect(seen.size).toBe(adj.size);
+}
 
+function checkRest(t: Template, m: TrussModel, span: number): void {
   // supports at the heels
   expect(node(m, m.supports[0]?.node as string).x).toBeCloseTo(0, 9);
   expect(node(m, m.supports[1]?.node as string).x).toBeCloseTo(span, 9);
@@ -524,7 +536,7 @@ describe('every template, property-based', () => {
           const params = { ...defaultParams(t.paramSchema) };
           const spec = t.paramSchema.properties.span as { minimum: number; maximum: number };
           params.span = Math.min(spec.maximum, Math.max(spec.minimum, span));
-          if ('pitch' in params) params.pitch = riseToAngle(rise);
+          if ('pitch' in params) params.pitch = riseToAngle(t.id === 'a-frame' ? Math.max(rise, 6) : rise);
           if (t.id === 'scissor') params.bottomPitch = riseToAngle(rise / 3);
           if (t.id === 'attic') {
             params.span = Math.max(336, params.span as number);

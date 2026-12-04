@@ -14,7 +14,8 @@ describe('separate top chord, bottom chord and web lumber', () => {
     for (const t of builtInTemplates) {
       const d = defaultParams(t.paramSchema);
       expect(d).toMatchObject({
-        topChordSection: '2x4', bottomChordSection: '2x4', webSection: '2x4',
+        // the A-frame's rafters carry bending: 2x8 by default
+        topChordSection: t.id === 'a-frame' ? '2x8' : '2x4', bottomChordSection: '2x4', webSection: '2x4',
         topChordLumber: 'spf-no2', bottomChordLumber: 'spf-no2', webLumber: 'spf-no2',
       });
       expect('chordSection' in t.paramSchema.properties).toBe(false);

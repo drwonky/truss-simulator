@@ -252,6 +252,16 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         ),
       );
     }
+    const thrust = d.walls.reduce((m, w) => Math.max(m, w.thrust), 0);
+    if (thrust > 1) {
+      box.append(
+        el(
+          'p',
+          { class: 'ui-hint ui-walls-thrust' },
+          `Rafter thrust: ${n0(thrust)} lb per rafter outward at the heels (${n0((thrust * 12) / (s?.spacing ?? 24))} plf of wall) - the walls or ties must resist it. It is not included in the checks below.`,
+        ),
+      );
+    }
     return box;
   }
 

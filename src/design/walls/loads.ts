@@ -28,11 +28,13 @@ export function wallLoads(run: AnalysisRun, truss: TrussModel): WallLoad[] {
     const x = nodes.get(s.node)?.x ?? 0;
     const combos: WallCombo[] = [];
     let uplift = 0;
+    let thrust = 0;
     for (const c of run.combos) {
       const r = c.reactions.find((q) => q.node === s.node);
       if (!r || !c.outcome.ok) continue;
       combos.push({ id: c.combo.id, label: c.combo.label, CD: c.combo.CD, reaction: Math.max(0, r.ry) });
       uplift = Math.max(uplift, -r.ry);
+      thrust = Math.max(thrust, Math.abs(r.rx));
     }
     const byTerms = (types: string[]): number => {
       const hit = run.combos.find((c) => c.combo.terms.length === types.length && types.every((t, i) => c.combo.terms[i]?.type === t && c.combo.terms[i]?.factor === 1));
@@ -58,6 +60,7 @@ export function wallLoads(run: AnalysisRun, truss: TrussModel): WallLoad[] {
       live: Math.max(0, live),
       governing: governing(combos, spacing, (c) => c.reaction / c.CD),
       max: governing(combos, spacing, (c) => c.reaction),
+      thrust: thrust < 1e-6 ? 0 : thrust,
       deadPlf: (dead * 12) / spacing,
       snowPlf: (snow * 12) / spacing,
       uplift,

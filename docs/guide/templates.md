@@ -39,3 +39,12 @@ A gambrel truss is the barn roof: a steep lower slope and a flat upper slope on 
 
 - **Webs** (4 to 9, default 6): the two vertical knee posts (break straight down to the bottom chord) count as two of them. The rest are angled and zig-zag from the knee posts to the peak: 4 webs are one diagonal per side from the foot of the knee post to the peak; 6 give a W between the break and the peak; 8 add another zig-zag. An odd count adds a vertical center post from the peak to the bottom chord. The knee posts and the center post are the only vertical webs.
 - **Automatic web positions**: panel points evenly spaced from the knee posts to the peak. Untick it to type each **Web point**, in percent of the half span from the heel, in order, at least 5% apart. Changing the web count or the break resets them.
+
+## A-frame
+
+An A-frame is two rafters meeting at the ridge, tied together by a horizontal collar tie, with **no bottom chord** (no ceiling tie). Defaults: 16 ft span, 12/12 pitch, 2x8 rafters and a 2x4 collar tie, with the collar at 67% of the height from the heel to the ridge (the upper third, as IRC R802.4.6 asks for collar ties). Pitch runs from 6/12 to 24/12 and the collar from 50% to 85%.
+
+- **Rafters** use the top chord size and lumber. Each rafter is one continuous member through the collar joint, so it carries bending as well as axial force; a rafter pinned at the collar would be a mechanism.
+- **Collar tie** is a web, so it uses the web size and lumber and is pinned at both ends (axial force only). The bottom chord fields are hidden because they are not used.
+- **Supports**: with no ceiling tie the heels push outward, so both supports are pins that hold the heels in place horizontally. The reactions include that horizontal thrust (equal and opposite at the two heels), and the Walls tab states it as "Rafter thrust". The thrust is not checked there: the walls, or ties below the truss, must resist it.
+- With the heels held, the stiff rafters act as a frame and the collar tie is pushed rather than pulled (compression), so the checks treat it as a column.

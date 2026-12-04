@@ -1,4 +1,5 @@
 import { templateRegistry } from '@/core/registries';
+import { aFrame } from './aFrame';
 import { attic } from './attic';
 import { dualPitch } from './dualPitch';
 import { fan } from './fan';
@@ -14,10 +15,10 @@ import type { Template } from './types';
 export * from './types';
 export * from './schema';
 export { defineTemplate, commonParams } from './common';
-export { kingPost, queenPost, fink, howe, pratt, fan, scissor, mono, dualPitch, gambrel, attic };
+export { kingPost, queenPost, fink, howe, pratt, fan, scissor, mono, dualPitch, gambrel, attic, aFrame };
 
 /** Every built-in template, in catalog order. */
-export const builtInTemplates: readonly Template[] = [kingPost, queenPost, fink, howe, pratt, fan, scissor, mono, dualPitch, gambrel, attic];
+export const builtInTemplates: readonly Template[] = [kingPost, queenPost, fink, howe, pratt, fan, scissor, mono, dualPitch, gambrel, attic, aFrame];
 
 export function getTemplate(id: string): Template | undefined {
   return builtInTemplates.find((t) => t.id === id);

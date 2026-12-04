@@ -387,6 +387,22 @@ test('Gambrel: pick it in the truss type picker, it renders and web count redraw
   expect(errors).toEqual([]);
 });
 
+test('A-frame: pick it, it renders, the collar height field is there and the Checks tab shows results', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('a-frame');
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.getByLabel('Collar tie height', { exact: true })).toBeVisible();
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-banner')).toContainText('Everything passes');
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-members tbody tr')).not.toHaveCount(0);
+  await page.getByRole('tab', { name: 'Walls' }).click();
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-walls-thrust')).toContainText('Rafter thrust');
+  await expect(page.locator('.app-status')).toHaveText('');
+  expect(errors).toEqual([]);
+});
+
 test('Checks tab: summary, tables, snow until it FAILS, failing member row selects the member', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(targets['http (vite preview)']);

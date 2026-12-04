@@ -55,6 +55,7 @@ function wall(R: number, CD = 1, spacing = 24): WallLoad {
     max: g,
     deadPlf: 0,
     snowPlf: g.plf,
+    thrust: 0,
     uplift: 0,
   };
 }
