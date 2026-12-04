@@ -129,7 +129,20 @@ export class MainScene extends Phaser.Scene {
     // Labels use a handwritten web font: redraw once it is ready.
     void ensureFontsLoaded().then(() => this.draw());
 
-    this.scale.on('resize', () => this.fitToView());
+    // A resize (window, rotation, a phone's address bar showing or hiding) re-fits only if the user has
+    // not moved the view; otherwise it keeps the world point at the centre where it was.
+    this.scale.on('resize', (_size: unknown, _base: unknown, _display: unknown, prevW: number, prevH: number) => {
+      if (!this.userMoved) {
+        this.fitToView();
+        return;
+      }
+      const cam = this.cameras.main;
+      const w = Number.isFinite(prevW) ? prevW : cam.width;
+      const h = Number.isFinite(prevH) ? prevH : cam.height;
+      const centre = { x: cam.scrollX + w / 2, y: cam.scrollY + h / 2 };
+      cam.centerOn(centre.x, centre.y);
+      this.paper?.update();
+    });
     this.cameras.main.on('followupdate', () => this.paper?.update());
 
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {

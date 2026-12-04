@@ -255,6 +255,19 @@ test('wheel zoom keeps the world point under the cursor fixed', async ({ page })
   const box = (await page.locator('#game canvas').boundingBox())!;
   const sx = box.width * 0.8;
   const sy = box.height * 0.25;
+  // The initial fit can be redone after load (fonts ready, legend/toolbar insets, resize): wait until
+  // the view has stopped changing before taking the reference point, or a late re-fit looks like drift.
+  let last = '';
+  await expect
+    .poll(async () => {
+      await page.waitForTimeout(300);
+      const p = await page.evaluate(([x, y]) => window.__truss!.worldAt(x!, y!), [sx, sy]);
+      const key = `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+      const stable = key === last;
+      last = key;
+      return stable;
+    }, { timeout: 20000 })
+    .toBe(true);
   const before = await page.evaluate(([x, y]) => window.__truss!.worldAt(x!, y!), [sx, sy]);
   await page.mouse.move(box.x + sx, box.y + sy);
   await page.mouse.wheel(0, -400);
@@ -265,4 +278,23 @@ test('wheel zoom keeps the world point under the cursor fixed', async ({ page })
   // and the view really did zoom (the centre's world point moved)
   const c0 = await page.evaluate(([x, y]) => window.__truss!.worldAt(x!, y!), [box.width / 2 + 100, box.height / 2]);
   expect(Math.abs(c0.x - before.x)).toBeGreaterThan(0);
+});
+
+test('a resize after the user zoomed keeps their zoom (phone address bar showing/hiding)', async ({ page }) => {
+  await page.goto(URL);
+  await expect.poll(() => page.evaluate(() => window.__truss?.nodes().length ?? 0)).toBeGreaterThan(0);
+  const box = (await page.locator('#game canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.4);
+  await page.mouse.wheel(0, -600);
+  await page.waitForTimeout(300);
+  const span = async () => {
+    const a = await page.evaluate(() => window.__truss!.worldAt(0, 0));
+    const b = await page.evaluate(() => window.__truss!.worldAt(100, 0));
+    return b.x - a.x; // world units per 100 px: changes only with zoom
+  };
+  const zoomed = await span();
+  const vp = page.viewportSize()!;
+  await page.setViewportSize({ width: vp.width, height: vp.height - 60 });
+  await page.waitForTimeout(500);
+  expect(await span()).toBeCloseTo(zoomed, 3);
 });
