@@ -1,11 +1,47 @@
 import { riseToAngle } from '@/units';
 import { commonParams, defineTemplate, num, pct } from './common';
+import { normalizePoints, resolvePoints, webPointParams, type PointLayout } from './webs';
 
-/** Mono-pitch (shed): single slope, a vertical end post at the high end. */
+/**
+ * Automatic web panel points for a mono, in % of the run from the LOW heel. The last web ends at the
+ * high heel, so n webs have n interior points plus that end; even spacing, except that when the
+ * first point is on the top chord (odd n) the first gap is wider so the first web is not too flat.
+ */
+function monoAuto(k: number): number[] {
+  const weights = [k % 2 === 1 ? 1.5 : 1, ...Array.from({ length: k }, () => 1)];
+  const total = weights.reduce((a, b) => a + b, 0);
+  let acc = 0;
+  return weights.slice(0, k).map((w) => (acc += w) / total * 100);
+}
+
+/** Web panel points for a mono: one per web, in % of the run from the LOW heel. */
+const layout: PointLayout = {
+  maxPoints: 9,
+  count: (webs) => webs,
+  websFor: (i) => i,
+  auto: monoAuto,
+  title: (i) => `Web point ${i}`,
+  description:
+    'Horizontal position from the low heel, as a percentage of the run. Points must be in order from the low end toward the high end; they alternate between the top and bottom chord.',
+  autoDescription: 'Standard layout: evenly spaced web panel points. Untick to position each web panel point yourself.',
+  of: 'the run',
+  from: 'the low heel',
+  defaultWebs: 5,
+};
+
+/**
+ * Mono-pitch (shed): single slope, a vertical end post at the high end.
+ *
+ * Web layout for `n` webs: they zig-zag up the truss from the low end and always end at the high
+ * heel, where the vertical end post (high heel to peak) closes the pattern, so no chord stub is left
+ * unloaded. For odd n the first panel point is on the top chord (heel, top chord and first web form
+ * a triangle, like a Fink); for even n it is on the bottom chord.
+ */
 export const mono = defineTemplate({
   id: 'mono',
   name: 'Mono',
-  description: 'A single-slope (shed) truss for lean-tos and additions, with a vertical post at the high end.',
+  description:
+    'A single-slope (shed) truss for lean-tos and additions: angled zig-zag webs and a vertical post at the high end.',
   properties: {
     ...commonParams({ span: { default: 192, minimum: 48, maximum: 480 }, pitch: { default: riseToAngle(4), minimum: riseToAngle(1), maximum: riseToAngle(12) } }),
     highEnd: {
@@ -15,42 +51,53 @@ export const mono = defineTemplate({
       enumLabels: ['Right', 'Left'],
       default: 'right',
     },
-    panels: {
+    webs: {
       type: 'integer',
-      title: 'Panels',
-      description: 'Number of panels along the bottom chord',
+      title: 'Webs',
+      description:
+        'Number of angled web members between the chords (not counting the vertical end post at the high end). Each web panel point can be positioned below.',
       unit: 'count',
-      default: 4,
+      default: 5,
       minimum: 2,
-      maximum: 12,
+      maximum: 9,
       step: 1,
     },
+    ...webPointParams(layout),
   },
+  normalize: normalizePoints(layout),
   define: (p) => {
     const highRight = p.highEnd === 'right';
-    const n = num(p, 'panels');
+    const n = num(p, 'webs');
+    const f = resolvePoints(layout, p, n);
     const overhang = num(p, 'overhang');
     const top = highRight ? 'topLeft' : 'topRight';
     const tail = highRight ? 'tailL' : 'tailR';
     const tailChord = highRight ? 'tailLeft' : 'tailRight';
     const low = highRight ? 'heelL' : 'heelR';
     const high = highRight ? 'heelR' : 'heelL';
-    // Interior bottom nodes b1..b(n-1) counted from the LOW end.
+    // Panel points 1..n alternate between the chords, the first on the top chord when n is odd, so
+    // that point n + 1 (the high heel) is on the bottom chord. Positions: % of the run from the low end.
+    const firstTop = n % 2 === 1;
+    const isTop = (i: number): boolean => (i % 2 === 1) === firstTop;
     const nodes: string[] = [];
-    for (let i = 1; i < n; i++) {
-      const fromLeft = highRight ? (i / n) * 100 : 100 - (i / n) * 100;
-      nodes.push(`b${i} = onChord(bottom, ${pct(fromLeft)})`);
-      nodes.push(`t${i} = intersect(ray(b${i}, 90°), chord(${top}))`);
+    const lowToHighBottom: string[] = [];
+    const lowToHighTop: string[] = [];
+    const id = (i: number): string => (i === n + 1 ? high : isTop(i) ? `t${i}` : `b${i}`);
+    for (let i = 1; i <= n; i++) {
+      if (isTop(i)) {
+        // the top chord starts at the low heel
+        nodes.push(`t${i} = onChord(${top}, ${pct(f[i - 1]!)})`);
+        lowToHighTop.push(`t${i}`);
+      } else {
+        // the bottom chord runs left to right, so measure from the left end
+        nodes.push(`b${i} = onChord(bottom, ${pct(highRight ? f[i - 1]! : 100 - f[i - 1]!)})`);
+        lowToHighBottom.push(`b${i}`);
+      }
     }
-    const b = (i: number): string => (i === 0 ? low : i === n ? high : `b${i}`);
-    const t = (i: number): string => (i === 0 ? low : i === n ? 'peak' : `t${i}`);
     const webs: string[] = [];
-    for (let i = 1; i < n; i++) webs.push(`web V${i}: b${i} - t${i}`);
+    for (let i = 1; i <= n; i++) webs.push(`web W${i}: ${id(i)} - ${id(i + 1)}`);
     webs.push(`web EP: ${high} - peak`);
-    for (let i = 2; i <= n; i++) webs.push(`web D${i}: ${b(i - 1)} - ${t(i)}`);
-    const lowToHigh = Array.from({ length: n - 1 }, (_, i) => `b${i + 1}`);
-    const bottomLeftToRight = highRight ? lowToHigh : [...lowToHigh].reverse();
-    const topMid = Array.from({ length: n - 1 }, (_, i) => `t${i + 1}`);
+    const bottomLeftToRight = highRight ? lowToHighBottom : [...lowToHighBottom].reverse();
     return {
       envelope: {
         span: num(p, 'span'),
@@ -66,7 +113,7 @@ export const mono = defineTemplate({
         'peak = apex',
         ...(overhang > 0 ? [`${tail} = onChord(${tailChord}, 100%)`] : []),
         ...nodes,
-        `chord TC: ${[...(overhang > 0 ? [tail] : []), low, ...topMid, 'peak'].join(' - ')}`,
+        `chord TC: ${[...(overhang > 0 ? [tail] : []), low, ...lowToHighTop, 'peak'].join(' - ')}`,
         `chord BC: ${['heelL', ...bottomLeftToRight, 'heelR'].join(' - ')}`,
         ...webs,
       ],

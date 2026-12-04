@@ -1,0 +1,54 @@
+# Walls & Beams: what holds the trusses up
+
+The **Walls & Beams** tab (after Supports) turns the truss reactions into a wall: a standard stud wall, or posts with a beam under the trusses. It updates with every change to the truss or its loads.
+
+## Load on the wall
+
+Every support of the truss is a wall. For each one the tab shows the reaction of one truss under each load combination, divided by the truss spacing:
+
+> line load (plf) = reaction of one truss / truss spacing in feet
+
+The table lists dead, snow and total plf, the combination that governs (the one with the largest reaction divided by its load duration factor CD), its CD, the reaction per truss and the total on a wall of the length you enter (default 40 ft, which also sets the number of trusses and posts). A mono truss has two different walls: pick the one to design, or leave it on "Most heavily loaded".
+
+## Stud wall
+
+Choose the stud size (2x4 or 2x6), the spacing (12, 16, 19.2 or 24 in on center), the wall height and the wall weight. The default height is 8 ft 1-1/8 in (97-1/8 in): a precut 92-5/8 in stud between a bottom plate and a double top plate. The tab checks:
+
+- the stud as a column (strong axis between the plates; sheathing braces the weak axis),
+- the stud bearing on the bottom plate,
+- the truss bearing on the top plate (truss chord thickness times the wall depth),
+- the double top plate as a beam between two studs, loaded by the trusses (bending and shear).
+
+For the plate the program places the trusses the way the IRC does. Where studs are 24 in on center and the trusses are more than 16 in on center, IRC R602.3.3 requires each truss to bear within 5 in of a stud (unless the plates are two 2x6, a third plate is added, or solid blocking is installed), so the check uses the worst position inside that 5 in. In every other case a truss may land anywhere between two studs and the worst position is used. A line under the checks says which applies.
+
+Beside the calculation the tab shows what the **IRC prescriptive table** says (Table R602.3(5): 2x4 studs up to 24 in o.c. under a roof and ceiling only, 16 in with one floor above, 2x6 up to 24 in). That table is based on conventional framing, not on this truss's reaction, so the calculation can be stricter. With the default 28 ft Fink, a double 2x4 top plate fails in shear (about 109% at 16 in, 123% at 24 in) although the table allows 2x4 studs there: the plate is checked as an isolated beam with the full heel reaction a few inches from a stud. Use 2x6 studs and plates, studs at 12 in, or put each truss over a stud.
+
+It reports the use of each check, whether the chosen size passes, the largest listed spacing that passes, and a table of every size at every spacing.
+
+## Post and beam
+
+You choose the **post spacing** (and post height, default 8 ft), the **beam connection** and the **beam material**. The app tries every candidate beam on every candidate post (4x4, 4x6, 6x6, 6x8, 8x8) and shows the smallest beam that passes, with the smallest post for it, and the whole list with pass or fail and use.
+
+Connections:
+
+1. **Plies on each side of the post, through-bolted (no notch).** One or two plies of dimension lumber or LVL on each side. All the load goes through the bolts. The tab gives the number of bolts per post for the bolt diameter you pick, their layout (columns, rows, spacing, distance from the top) and whether they fit.
+2. **Plies on each side, seated in a saddle cut.** The plies bear on shoulders cut into the post. The bolts only hold them in place. The tab checks the bearing on the shoulders, the post's net section at the notch, and sizes the holding bolts for a nominal lateral force.
+3. **Beam on top of the post with steel T-caps.** The beam bears on the post. Steel plates bolted through the beam and the post hold it against a nominal lateral force.
+
+Materials: dimensional lumber (2x8 to 2x12; 2, 3 or 4 plies on top; one or two plies per side for the sandwiches), LVL (1-3/4 in plies, 7-1/4 to 18 in deep), glulam (24F-V4, beam on top only). Beams are checked in bending, shear and deflection (live L/240, total L/180 by default; you can change them).
+
+The summary reads like: "Use 3-ply 2x12 on 4x6 posts at 8 ft, on top of the post with steel T-caps (2 x 5/8 in bolts into the beam, 2 into the post)."
+
+## The sketch
+
+A simple elevation of the wall (studs or posts and beam, with the trusses above) and, for post and beam, a section at a post showing the plies and bolts, the saddle notch, or the T-cap.
+
+## Reading the results
+
+- **Use** is demand divided by capacity: 100% is the limit.
+- Each load combination has its own load duration factor; the combination that gives the highest use is shown.
+- A beam that fails is shown on the largest post tried, so you can see what limits it.
+
+::: warning
+This is an educational tool. Several inputs are illustrative (wall weight, the nominal lateral force, unit weights) and the engineered lumber values are generic published values: use the manufacturer's tables for a real beam. See the [walls reference](/reference/walls) for every formula, factor and simplification.
+:::

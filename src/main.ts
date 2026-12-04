@@ -6,12 +6,13 @@ import { runPipeline } from '@/app';
 import type { LoadInput } from '@/analysis/types';
 import { getSnowRegions } from '@/data';
 import { defaultLoadInputs } from '@/loads';
-import { builtInTemplates, getTemplate } from '@/templates';
+import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
-import { createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
+import { runChecks } from '@/design';
+import { createChecksPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -19,6 +20,7 @@ const TABS = [
   'Geometry',
   'Webs',
   'Supports',
+  'Walls & Beams',
   'Material & Connections',
   'Loads',
   'Results',
@@ -64,7 +66,7 @@ function setupTabs(): Record<TabName, HTMLElement> {
     content.append(panel);
     panels[name] = panel;
   });
-  for (const name of ['Geometry', 'Webs', 'Supports', 'Checks'] as const) {
+  for (const name of ['Geometry', 'Webs', 'Supports'] as const) {
     const p = document.createElement('p');
     p.textContent = `${name} controls will appear here.`;
     panels[name].append(p);
@@ -113,17 +115,55 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   status.className = 'app-status';
   status.setAttribute('role', 'status');
 
-  const table = createResultsTable(panels.Results);
+  // Results tab: the report downloads sit at the top, above the results table and its CSV download.
+  const reportBox = document.createElement('div');
+  reportBox.className = 'report-bar';
+  const tableBox = document.createElement('div');
+  panels.Results.append(reportBox, tableBox);
+  const table = createResultsTable(tableBox);
+  const checksPanel = createChecksPanel(panels.Checks, {
+    settings: DEFAULT_CHECKS_SETTINGS,
+    onSettings: () => recompute(),
+  });
+  const wallsPanel = createWallsPanel(panels['Walls & Beams']);
+  // Report downloads (PDF and JSON): built from the same inputs the panels hold.
+  createReportButtons(reportBox, {
+    getInput: () => ({
+      templateId: state.templateId,
+      params: state.params,
+      loads: state.loads,
+      heelFixity: state.heelFixity,
+      heelStiffness: state.heelStiffness,
+      connection: state.connection,
+      bolt: state.bolt,
+      checks: checksPanel.getSettings(),
+      walls: wallsPanel.getInput(),
+    }),
+  });
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
   const jointTable = createJointTable(jointPanel);
-  table.onSelect((id) => show({ selected: id }));
+  const failures = createFailureSequence(jointPanel);
+  // Selecting a member in either table highlights it on the canvas and in the other table.
+  table.onSelect((id) => {
+    show({ selected: id });
+    checksPanel.select(id);
+  });
+  checksPanel.onSelect((id) => {
+    show({ selected: id });
+    table.select(id);
+  });
 
   const recompute = (): void => {
     const out = runPipeline(state);
-    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null });
+    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, progressive: out.ok ? out.progressive : null });
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
+    failures.update(out.ok ? out.progressive : null, out.truss ?? null);
     table.update(out.ok ? out.run : null);
+    checksPanel.update(
+      out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}) }) : null,
+    );
+    wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
   };
 
@@ -144,10 +184,17 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     desc.textContent = t.description;
     form?.destroy();
     formHost.innerHTML = '';
-    form = createSchemaForm(formHost, t.paramSchema, state.params, (values) => {
-      state.params = values;
+    // Show explicit values (e.g. the actual web panel point positions, never "0 = automatic").
+    const set = Object.fromEntries(Object.entries(state.params).filter(([, v]) => v !== undefined)) as TemplateParams;
+    state.params = t.normalize({ ...defaultParams(t.paramSchema), ...set });
+    const f = createSchemaForm(formHost, t.paramSchema, state.params, (values) => {
+      const next = t.normalize(values, state.params);
+      state.params = next;
+      const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => values[k] !== v));
+      if (Object.keys(changed).length) f.setValues(changed);
       recompute();
     });
+    form = f;
   };
   picker.addEventListener('change', () => {
     state.templateId = picker.value;
@@ -328,7 +375,15 @@ function start(): void {
       return e.getBoundingClientRect();
     };
     const bar = inset(area.querySelector('.ui-viz'));
-    const leg = inset(area.querySelector('.ui-legend'));
+    let leg = inset(area.querySelector('.ui-legend'));
+    // A short canvas (phone with the split bar dragged up): the legend would sit on top of the toolbar.
+    // Hide it (visibility keeps its size, so this does not flicker) until there is room for both.
+    const legendNode = area.querySelector('.ui-legend');
+    if (legendNode instanceof HTMLElement && leg) {
+      const squeezed = bar !== null && leg.top < bar.bottom + 4;
+      legendNode.classList.toggle('ui-legend-squeezed', squeezed);
+      if (squeezed) leg = null;
+    }
     const next: FitInsets = { top: bar ? bar.bottom - box.top + 4 : 0, right: 0, bottom: 0, left: 0 };
     // Wide canvas: keep the legend's column clear. Narrow: keep its rows clear instead.
     if (leg && box.width >= 2.5 * leg.width) next.left = leg.right - box.left + 4;

@@ -14,6 +14,8 @@
 .ui-field { margin-bottom: 10px; }
 .ui-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .ui-check .ui-label { margin: 0; font-size: 14px; color: inherit; }
+.ui-check-hint { margin: -6px 0 10px; }
+.ui-disabled { opacity: 0.55; }
 .ui-checkbox { width: 24px; height: 24px; }
 .ui-error { color: #b3261e; font-size: 12px; min-height: 0; }
 .ui-hint { color: var(--ink-soft, #6b665a); font-size: 12px; }
@@ -60,7 +62,12 @@
 .ui-viz-quick { margin-left: 6px; }
 .ui-legend { position: absolute; left: 8px; bottom: 8px; z-index: 5; max-width: 240px; padding: 8px 10px; background: rgba(255, 253, 246, .88); border: 1px solid var(--line, #cfc6ad); border-radius: 6px; font-family: var(--font, system-ui, sans-serif); font-size: 12px; color: var(--ink, #2b2a26); }
 .ui-legend[hidden] { display: none; }
-.ui-legend-title { font-weight: 600; margin-bottom: 4px; }
+.ui-legend-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 28px; margin: 0 0 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ui-legend-collapsed .ui-legend-toggle { margin-bottom: 0; }
+.ui-legend-title { font-weight: 600; }
+.ui-legend-chevron { font-size: 14px; line-height: 1; }
+.ui-legend-body[hidden] { display: none; }
+@media (pointer: coarse) { .ui-legend-toggle { min-height: 40px; } }
 .ui-legend-bands { list-style: none; margin: 0; padding: 0; }
 .ui-legend-band { display: flex; align-items: center; gap: 6px; min-height: 18px; }
 .ui-legend-swatch { width: 18px; height: 12px; border: 1px solid var(--ink, #2b2a26); flex: none; }
@@ -71,3 +78,66 @@
 .ui-joints tr.fails td { color: #a3261b; font-weight: 600; }
 .ui-joints-note { font-size: 13px; color: var(--ink-soft, #6b665a); }
 .ui-joints-note.fails { color: #a3261b; font-weight: 600; }
+.ui-failures { margin-top: 12px; }
+.ui-failures h3 { font-size: 1rem; margin: 0 0 6px; }
+.ui-failures-note { font-size: 13px; color: var(--ink-soft, #6b665a); margin: 0 0 4px; }
+.ui-failures-list { font-size: 13px; margin: 0 0 6px; padding-left: 22px; }
+.ui-failures-list li { margin: 2px 0; }
+.ui-failures-list li.joint { color: #a3261b; }
+.ui-failures-outcome { font-size: 13px; font-weight: 600; margin: 0; }
+.ui-failures-outcome.collapse { color: #a3261b; }
+
+/* Checks tab */
+.ui-checks { font-family: var(--font, system-ui, sans-serif); color: var(--ink, #2b2a26); font-size: 14px; }
+.ui-checks-banner { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 6px; border: 2px solid #3d7a3a; background: #e8f3e5; }
+.ui-checks-banner.fails { border-color: #a3261b; background: #fdeceb; }
+.ui-checks-verdict { font-weight: 700; font-size: 18px; letter-spacing: .04em; padding: 2px 10px; border-radius: 4px; color: #fff; background: #3d7a3a; flex: none; }
+.ui-checks-banner.fails .ui-checks-verdict { background: #a3261b; }
+.ui-checks-headline { font-size: 15px; }
+.ui-checks-facts { margin: 6px 0 4px; font-size: 13px; color: var(--ink-soft, #6b665a); }
+.ui-checks-issues { margin: 0 0 8px; padding-left: 20px; font-size: 13px; color: #7a1812; }
+.ui-checks tr.fails td { color: #a3261b; font-weight: 600; }
+.ui-checks-settings, .ui-checks-help { margin: 12px 0; }
+.ui-checks-settings summary, .ui-checks-help summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+.ui-checks-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; margin-top: 6px; }
+.ui-checks-help ul { margin: 6px 0; padding-left: 20px; font-size: 13px; color: var(--ink-soft, #6b665a); }
+.ui-checks-help li { margin: 4px 0; }
+.ui-checks .ui-table thead th { padding: 6px 8px; }
+.ui-checks .ui-table thead th:has(.ui-sort) { padding: 0; }
+.ui-checks .ui-heading { margin: 14px 0 4px; font-size: 14px; }
+
+/* Walls & Beams tab */
+.ui-walls { font-family: var(--font, system-ui, sans-serif); color: var(--ink, #2b2a26); font-size: 14px; }
+.ui-walls-forms { margin-bottom: 8px; }
+.ui-walls-forms .ui-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 16px; }
+.ui-walls-forms [hidden] { display: none; }
+.ui-walls .ui-heading { margin: 14px 0 4px; font-size: 14px; }
+.ui-walls .ui-table thead th { padding: 6px 8px; }
+.ui-walls .ui-table td { white-space: normal; }
+.ui-walls tr.fails td { color: #a3261b; font-weight: 600; }
+.ui-walls tr.selected { background: rgba(181, 84, 28, .14); }
+.ui-walls-facts { margin: 4px 0 8px; padding-left: 20px; font-size: 13px; }
+.ui-walls-facts li { margin: 3px 0; }
+.ui-wall-sketch { display: block; margin: 6px 0; }
+.ui-walls .ui-table[aria-label$='checks'] td:last-child { min-width: 260px; }
+/* Phones: each check becomes a small card (name, use and result on the first line, the numbers under it) instead of a sideways scroll. */
+@media (max-width: 700px) {
+  .ui-walls .ui-table[aria-label$='checks'] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ui-walls .ui-table[aria-label$='checks'], .ui-walls .ui-table[aria-label$='checks'] tbody { display: block; }
+  .ui-walls .ui-table[aria-label$='checks'] tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: 'check use result' 'gov gov gov' 'numbers numbers numbers'; gap: 2px 10px; padding: 8px 4px; border-bottom: 1px solid var(--line, #cfc6ad); }
+  .ui-walls .ui-table[aria-label$='checks'] td { display: block; padding: 0; border: 0; min-width: 0; white-space: normal; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(1) { grid-area: check; font-weight: 600; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(2) { grid-area: gov; color: var(--ink-soft, #6b665a); }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(2):not(:empty)::before { content: 'Governing load: '; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(3) { grid-area: use; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(4) { grid-area: result; }
+  .ui-walls .ui-table[aria-label$='checks'] td:nth-child(5) { grid-area: numbers; font-size: 13px; overflow-wrap: anywhere; }
+}
+
+/* Grouped form fields (e.g. member size + species/grade per chord/web group) */
+.ui-group { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr); gap: 0 8px; margin: 2px 0 6px; padding-top: 6px; border-top: 1px solid var(--line, #d8d5cc); }
+.ui-group-title { grid-column: 1 / -1; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #6b685f); margin-bottom: 4px; }
+.ui-group .ui-field { margin-bottom: 6px; }
+.ui-walls-irc { margin: 8px 0; padding: 8px 10px; border-left: 3px solid #8a6d3b; background: #f6f0e3; font-size: 0.9rem; }
+.ui-walls-irc details { margin-top: 4px; }
+.ui-legend-squeezed { visibility: hidden; pointer-events: none; }

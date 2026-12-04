@@ -1,0 +1,30 @@
+import { getLumber, listLumber } from './index';
+
+const SPECIES_SHORT: Array<[RegExp, string]> = [
+  [/southern pine/i, 'SYP'],
+  [/douglas/i, 'DF-L'],
+  [/hem-fir/i, 'HF'],
+  [/spruce/i, 'SPF'],
+];
+
+/** Compact label for a lumber record id, e.g. "SPF No.2", "SYP No.2", "MSR 1650f-1.5E". */
+export function lumberShortLabel(id: string): string {
+  const rec = listLumber().find((r) => r.id === id);
+  if (!rec) return id;
+  if (/machine stress rated/i.test(rec.species)) return `MSR ${rec.grade}`;
+  const sp = SPECIES_SHORT.find(([re]) => re.test(rec.species))?.[1] ?? rec.species;
+  const grade = /no\.\s*2/i.test(rec.grade) ? 'No.2' : rec.grade;
+  return `${sp} ${grade}`;
+}
+
+/** Readable label for a lumber record id, e.g. "Spruce-Pine-Fir, No. 1/No. 2". */
+export function lumberLabel(id: string): string {
+  const rec = getLumber(id);
+  return /machine stress rated/i.test(rec.species) ? `MSR ${rec.grade}` : `${rec.species}, ${rec.grade}`;
+}
+
+/** Ids and readable labels of every lumber record, in data order. */
+export function lumberChoices(): { ids: string[]; labels: string[] } {
+  const all = listLumber();
+  return { ids: all.map((r) => r.id), labels: all.map((r) => lumberLabel(r.id)) };
+}

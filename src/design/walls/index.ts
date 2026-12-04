@@ -1,0 +1,140 @@
+/**
+ * The wall force calculator: from the truss reactions to the wall that carries them (a stud wall,
+ * or posts with a beam). Pure; no DOM.
+ */
+import type { AnalysisRun } from '@/analysis/types';
+import type { TrussModel } from '@/model/types';
+import { getWallDesignData } from '@/data';
+import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design/service';
+import { beamName, type BeamStyle } from './beams';
+import { trimNumber, withThousands } from '@/units';
+import { mostLoadedWall, wallLoads } from './loads';
+import { describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
+import { designStudWall, studSummary, type StudWallDesign, type StudWallInput } from './studWall';
+import { inchesText, itemShort, type WallLoad } from './types';
+
+export * from './types';
+export * from './loads';
+export * from './span';
+export * from './column';
+export * from './beams';
+export * from './posts';
+export * from './connections';
+export * from './studWall';
+export * from './postBeam';
+
+export type WallOption = 'stud' | 'postBeam';
+
+export interface WallInput {
+  option: WallOption;
+  /** Support node of the wall to design for, or 'auto' for the most heavily loaded one. */
+  wall: string;
+  /** Building (wall) length, in, for totals. */
+  wallLength: number;
+  stud: StudWallInput;
+  postBeam: PostBeamInput;
+}
+
+export interface WallDesign {
+  walls: WallLoad[];
+  selected: WallLoad | null;
+  wallLength: number;
+  option: WallOption;
+  stud: StudWallDesign | null;
+  postBeam: PostBeamDesign | null;
+  /** Number of posts along the wall (post and beam). */
+  postCount: number;
+  /** Plain-language verdict. */
+  summary: string;
+  ok: boolean;
+}
+
+export function defaultWallInput(): WallInput {
+  const d = getWallDesignData();
+  return {
+    option: 'stud',
+    wall: 'auto',
+    wallLength: 480,
+    stud: { lumber: 'spf-no2', size: '2x6', spacing: 16, height: d.studWall.defaultHeightIn, wallWeightPsf: d.studWall.defaultWallWeightPsf },
+    postBeam: {
+      lumber: 'spf-no2',
+      postSpecies: 'dfl-no2',
+      postSpacing: 96,
+      postHeight: d.postBeam.defaultPostHeightIn,
+      connection: 'top',
+      material: 'any',
+      boltDiameter: 0.625,
+      notchDepth: d.postBeam.defaultNotchDepthIn,
+      lateralPercent: d.postBeam.defaultLateralPercent,
+      liveLimit: DEFAULT_LIVE_LIMIT,
+      totalLimit: DEFAULT_TOTAL_LIMIT,
+    },
+  };
+}
+
+function postBeamSummary(d: PostBeamDesign): string {
+  const style: BeamStyle = d.input.connection === 'top' ? 'top' : 'sandwich';
+  const feet = (d.input.postSpacing / 12).toFixed(d.input.postSpacing % 12 === 0 ? 0 : 1);
+  if (d.rows.length === 0) return 'No beam of this material can be used with this connection (glulam is offered only for a beam on top of the post).';
+  if (!d.recommended) {
+    const near = d.rows.reduce((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), d.rows[0]);
+    const why = near ? ` The closest is ${beamName(near.beam, style)} on ${near.assembly.post.nominal} posts at ${Math.round(near.assembly.ratio * 100)}%, limited by ${itemShort(near.assembly.governing)}.` : '';
+    return `No beam in the list works at ${feet} ft post spacing with this connection.${why} Try closer posts, another connection or a different material.`;
+  }
+  const a = d.recommended.assembly;
+  const pct = Math.round(a.ratio * 100);
+  return `${describeAssembly(a, d.input)} (${pct}% used, governed by ${itemShort(a.governing)}).`;
+}
+
+/** Design the wall of one truss analysis. */
+export function designWall(run: AnalysisRun, truss: TrussModel, input: WallInput): WallDesign {
+  const walls = wallLoads(run, truss);
+  const selected = (input.wall !== 'auto' ? walls.find((w) => w.node === input.wall) : undefined) ?? mostLoadedWall(walls);
+  const base = { walls, selected, wallLength: input.wallLength, option: input.option, postCount: Math.floor(input.wallLength / input.postBeam.postSpacing + 1e-9) + 1 };
+  if (!selected) return { ...base, stud: null, postBeam: null, summary: 'No wall load: the truss has no support that pushes down.', ok: false };
+  if (input.option === 'stud') {
+    const stud = designStudWall(selected, input.stud);
+    return { ...base, stud, postBeam: null, summary: studSummary(stud), ok: stud.chosen.ok };
+  }
+  const pb = designPostBeam(selected, input.postBeam);
+  return { ...base, stud: null, postBeam: pb, summary: postBeamSummary(pb), ok: pb.recommended !== null };
+}
+
+const n0 = (v: number): string => withThousands(trimNumber(v, 0));
+
+/** The facts about a sized beam and post, one sentence each (shown under "Smallest beam and post that pass"). */
+export function assemblyFactLines(a: Assembly, d: WallDesign): string[] {
+  const pb = d.postBeam!;
+  const style: BeamStyle = pb.input.connection === 'top' ? 'top' : 'sandwich';
+  const out: string[] = [];
+  out.push(`Beam: ${beamName(a.beam, style)} (${inchesText(a.beam.b)} x ${inchesText(a.beam.d)} in overall, ${trimNumber(a.beam.weight * 12, 1)} plf), spanning ${trimNumber(pb.input.postSpacing / 12, 2)} ft between posts.`);
+  out.push(`Posts: ${a.post.label} (${inchesText(a.post.t)} x ${inchesText(a.post.w)} in), ${trimNumber(pb.input.postHeight / 12, 2)} ft high, ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`);
+  const c = a.detail;
+  if (c.kind === 'sandwich') {
+    const b = c.bolts;
+    out.push(b.n > 0 ? `Bolts: ${b.n} x ${inchesText(b.D)} in A307 through-bolts per post in ${b.columns} column${b.columns > 1 ? 's' : ''} of ${b.rows}; ${inchesText(b.spacing.row)} in apart in a column, the first ${inchesText(b.spacing.top)} in below the top of the beam, ${inchesText(b.spacing.bottom)} in or more from the bottom edge${b.columns > 1 ? `, columns ${inchesText(b.spacing.col)} in apart` : ''}.` : `Bolts: ${inchesText(b.D)} in bolts do not fit this beam and post.`);
+    out.push(`Each bolt: Z = ${n0(b.Z)} lb in yield mode ${b.mode} (post parallel to grain, plies perpendicular to grain, K\u03b8 ${b.Kth.toFixed(2)}), group action Cg ${b.Cg.toFixed(2)}.`);
+  } else if (c.kind === 'saddle') {
+    out.push(`Saddle: ${inchesText(c.notch)} in notch on each face of the post, leaving ${inchesText(c.netThickness)} in; bearing area ${trimNumber(c.bearingArea, 1)} in2.`);
+    out.push(`Holding bolts: ${c.bolts.n} x ${inchesText(c.bolts.D)} in per post, sized for a nominal lateral force of ${n0(c.bolts.force)} lb.`);
+  } else {
+    out.push(`Bearing: the beam bears on ${inchesText(c.contactWidth)} x ${inchesText(c.bearingLength)} in of post end grain.`);
+    out.push(`T-caps: ${inchesText(c.plate)} in steel plates with ${c.beamBolts.n} x ${inchesText(c.beamBolts.D)} in bolts into the beam and ${c.postBolts.n} into the post, for a nominal lateral force of ${n0(c.beamBolts.force)} lb. No uplift calculation (no wind load yet).`);
+  }
+  return out;
+}
+
+/** The explanatory sentences under the "Load on the wall" table: the line load arithmetic, and the rafter thrust warning (when there is one). */
+export function wallLoadNotes(d: WallDesign): { line: string | null; thrust: string | null } {
+  const s = d.selected;
+  let line: string | null = null;
+  if (s) {
+    const trusses = Math.floor(d.wallLength / s.spacing + 1e-9) + 1;
+    line = `Line load = truss reaction / truss spacing (${inchesText(s.spacing)} in): ${n0(s.max.reaction)} lb / ${trimNumber(s.spacing / 12, 2)} ft = ${n0(s.max.plf)} plf. A ${trimNumber(d.wallLength / 12, 1)} ft wall carries ${trusses} trusses. Design wall: ${s.name}${s.uplift > 0 ? `; this support lifts by up to ${n0(s.uplift)} lb under some loads (a hold-down matter, not checked)` : ''}.`;
+  }
+  const thrust = d.walls.reduce((m, w) => Math.max(m, w.thrust), 0);
+  return {
+    line,
+    thrust: thrust > 1 ? `Rafter thrust: ${n0(thrust)} lb per rafter outward at the heels (${n0((thrust * 12) / (s?.spacing ?? 24))} plf of wall) - the walls or ties must resist it. It is not included in the checks below.` : null,
+  };
+}

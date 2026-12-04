@@ -1,4 +1,4 @@
-import type { ParamSchema, TemplateParams, ParamValue } from '@/templates/types';
+import type { ParamCondition, ParamSchema, TemplateParams, ParamValue } from '@/templates/types';
 import { el, nextId } from './dom';
 import { createQuantityField, type QuantityField } from './fields';
 
@@ -25,12 +25,44 @@ export function createSchemaForm(
   const form = el('div', { class: 'ui-form' });
   const numeric = new Map<string, QuantityField>();
   const setters = new Map<string, (v: ParamValue) => void>();
+  const fields = new Map<string, HTMLElement>();
+  const holds = (c: ParamCondition): boolean => {
+    const v = current[c.param];
+    if (c.equals !== undefined && v !== c.equals) return false;
+    if (c.notEquals !== undefined && v === c.notEquals) return false;
+    if (c.min !== undefined && Number(v) < c.min) return false;
+    if (c.max !== undefined && Number(v) > c.max) return false;
+    return true;
+  };
+  const updateVisibility = (): void => {
+    for (const [key, spec] of Object.entries(schema.properties)) {
+      const host = fields.get(key);
+      if (!host) continue;
+      if (spec.visibleWhen) host.hidden = !holds(spec.visibleWhen);
+      if (spec.enabledWhen) {
+        const on = holds(spec.enabledWhen);
+        host.classList.toggle('ui-disabled', !on);
+        for (const c of host.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('input, button, select')) c.disabled = !on;
+      }
+    }
+  };
 
+  let host: HTMLElement = form;
+  let lastGroup: string | undefined;
   for (const [key, spec] of Object.entries(schema.properties)) {
+    if (spec.group !== lastGroup) {
+      lastGroup = spec.group;
+      if (spec.group) {
+        host = el('div', { class: 'ui-group' });
+        host.append(el('div', { class: 'ui-group-title' }, spec.group));
+        form.append(host);
+      } else host = form;
+    }
     const init = values[key] ?? spec.default;
     current[key] = init;
     const fire = (v: ParamValue): void => {
       current[key] = v;
+      updateVisibility();
       onChange({ ...current });
     };
     if (spec.type === 'number' || spec.type === 'integer') {
@@ -47,7 +79,8 @@ export function createSchemaForm(
         onValue: fire,
       });
       numeric.set(key, f);
-      form.append(f.el);
+      fields.set(key, f.el);
+      host.append(f.el);
     } else if (spec.type === 'string') {
       const id = nextId('ui-sel');
       const wrap = el('div', { class: 'ui-field' });
@@ -63,7 +96,8 @@ export function createSchemaForm(
       setters.set(key, (v) => {
         select.value = String(v);
       });
-      form.append(wrap);
+      fields.set(key, wrap);
+      host.append(wrap);
     } else {
       const id = nextId('ui-chk');
       const wrap = el('div', { class: 'ui-field ui-check' });
@@ -74,9 +108,12 @@ export function createSchemaForm(
       setters.set(key, (v) => {
         box.checked = Boolean(v);
       });
-      form.append(wrap);
+      fields.set(key, wrap);
+      host.append(wrap);
+      if (spec.description) host.append(el('div', { class: 'ui-hint ui-check-hint' }, spec.description));
     }
   }
+  updateVisibility();
   container.append(form);
 
   return {
@@ -89,6 +126,7 @@ export function createSchemaForm(
         if (f) f.set(v as number);
         else setters.get(key)?.(v);
       }
+      updateVisibility();
     },
     getErrors() {
       const out: Record<string, string> = {};

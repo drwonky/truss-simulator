@@ -7,6 +7,7 @@ import {
   type SupportDef,
   type TrussDefinition,
 } from '@/geometry';
+import { lumberChoices } from '@/data/lumberLabel';
 import { SECTION_IDS } from '@/model/validate';
 import type { SectionId } from '@/model/types';
 import { formatLength, formatPitch, riseToAngle, trimNumber } from '@/units';
@@ -25,6 +26,7 @@ import {
 /* ------------------------------------------------------------------ */
 
 const sectionEnum = SECTION_IDS as readonly string[];
+const LUMBER = lumberChoices();
 
 /** Parameters every template shares: the envelope basics and member sections. */
 export function commonParams(overrides: {
@@ -85,17 +87,50 @@ export function commonParams(overrides: {
       maximum: 48,
       step: 1,
     },
-    chordSection: {
+    topChordSection: {
       type: 'string',
-      title: 'Chord lumber',
+      title: 'Size',
+      group: 'Top chord',
       enum: sectionEnum,
       default: '2x4',
     },
-    webSection: {
+    topChordLumber: {
       type: 'string',
-      title: 'Web lumber',
+      title: 'Species / grade',
+      group: 'Top chord',
+      enum: LUMBER.ids,
+      enumLabels: LUMBER.labels,
+      default: 'spf-no2',
+    },
+    bottomChordSection: {
+      type: 'string',
+      title: 'Size',
+      group: 'Bottom chord',
       enum: sectionEnum,
       default: '2x4',
+    },
+    bottomChordLumber: {
+      type: 'string',
+      title: 'Species / grade',
+      group: 'Bottom chord',
+      enum: LUMBER.ids,
+      enumLabels: LUMBER.labels,
+      default: 'spf-no2',
+    },
+    webSection: {
+      type: 'string',
+      title: 'Size',
+      group: 'Webs',
+      enum: sectionEnum,
+      default: '2x4',
+    },
+    webLumber: {
+      type: 'string',
+      title: 'Species / grade',
+      group: 'Webs',
+      enum: LUMBER.ids,
+      enumLabels: LUMBER.labels,
+      default: 'spf-no2',
     },
   };
   for (const k of overrides.omit ?? []) delete all[k];
@@ -161,6 +196,8 @@ export interface TemplateSpec {
   properties: Record<string, ParamSpec>;
   /** Check combinations of parameters; throw TemplateParamError with a helpful message. */
   validate?(p: TemplateParams): void;
+  /** See Template.normalize; defaults to the identity. */
+  normalize?(next: TemplateParams, prev?: Partial<TemplateParams>): TemplateParams;
   /** Produce the envelope, node-language text and (optionally) non-default supports. */
   define(p: TemplateParams): { envelope: EnvelopeParams; dsl: string[]; supports?: SupportDef[]; title?: string };
 }
@@ -187,8 +224,12 @@ export function defineTemplate(spec: TemplateSpec): Template {
       ...(supports ? { supports } : {}),
       defaults: {
         spacing: num(p, 'spacing'),
-        chordSection: p.chordSection as SectionId,
+        topChordSection: p.topChordSection as SectionId,
+        bottomChordSection: p.bottomChordSection as SectionId,
         webSection: p.webSection as SectionId,
+        topChordLumber: p.topChordLumber as string,
+        bottomChordLumber: p.bottomChordLumber as string,
+        webLumber: p.webLumber as string,
       },
     };
   };
@@ -199,6 +240,7 @@ export function defineTemplate(spec: TemplateSpec): Template {
     description: spec.description,
     paramSchema,
     definition,
+    normalize: (next, prev) => (spec.normalize ? spec.normalize({ ...next }, prev) : { ...next }),
     build(input = {}) {
       const def = definition(input);
       try {

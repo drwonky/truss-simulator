@@ -1,0 +1,92 @@
+/**
+ * The report as data: a list of sections made of simple blocks (headings, paragraphs, tables, lists,
+ * calculation sheets, drawings). The PDF layout (pdf.ts) turns these into pages; nothing here knows
+ * about pages, fonts or jsPDF.
+ */
+import type { AnalysisRun } from '@/analysis/types';
+import type { Checks } from '@/design';
+import type { ProgressiveResults } from '@/design/progressive';
+import type { JointChecks } from '@/design/types';
+import type { WallDesign } from '@/design/walls';
+import type { TrussModel } from '@/model/types';
+import type { TemplateParams } from '@/templates/types';
+import type { DrawCommand } from '@/viz/types';
+import type { DrawingBounds } from './drawing';
+import type { CutPiece } from './cuts';
+
+export type Align = 'left' | 'right' | 'center';
+
+export interface ReportColumn {
+  label: string;
+  align?: Align;
+}
+
+export type RowStatus = 'ok' | 'fail' | 'head' | undefined;
+
+export type ReportBlock =
+  | { kind: 'heading'; text: string }
+  | { kind: 'paragraph'; text: string; style?: 'normal' | 'note' | 'ok' | 'fail' }
+  | { kind: 'keyvalue'; title?: string; items: { label: string; value: string }[]; columns?: number }
+  | { kind: 'list'; items: string[] }
+  | {
+      kind: 'table';
+      id: string;
+      title?: string;
+      columns: ReportColumn[];
+      rows: string[][];
+      /** Per row: 'fail' shades the row red, 'head' makes it a sub-heading row. */
+      status?: RowStatus[];
+      note?: string;
+    }
+  | { kind: 'calcs'; title?: string; cards: { title: string; lines: string[]; ok: boolean }[] }
+  | { kind: 'drawing'; id: 'sketch' | 'engineering'; title: string; caption?: string };
+
+export interface ReportSection {
+  id: string;
+  title: string;
+  blocks: ReportBlock[];
+}
+
+export interface ReportMeta {
+  title: string;
+  templateId: string;
+  templateName: string;
+  /** ISO date, yyyy-mm-dd. */
+  date: string;
+  /** ISO timestamp. */
+  generatedAt: string;
+  appName: string;
+  appVersion: string;
+  appCommit: string;
+  disclaimer: string;
+}
+
+export interface ReportDrawing {
+  commands: DrawCommand[];
+  bounds: DrawingBounds;
+  /** Color key of the sketch (low to high), when it has one. */
+  legend?: { title: string; bands: { color: string; label: string }[]; note?: string };
+}
+
+/** The raw results behind the report, for the JSON export and for tests. */
+export interface ReportData {
+  truss: TrussModel;
+  run: AnalysisRun;
+  checks: Checks;
+  joints: JointChecks | null;
+  progressive: ProgressiveResults;
+  walls: WallDesign | null;
+  /** The lumber pieces with their trimmed outlines, long and short point lengths and saw settings. */
+  cutList: CutPiece[];
+}
+
+export interface Report {
+  meta: ReportMeta;
+  /** Overall verdict of the checks, for the cover. */
+  /** The explicit template parameter values the report was built from. */
+  params: TemplateParams;
+  summary: { ok: boolean; headline: string };
+  sections: ReportSection[];
+  drawings: { sketch: ReportDrawing; engineering: ReportDrawing };
+  data: ReportData;
+}

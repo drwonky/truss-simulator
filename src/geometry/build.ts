@@ -41,7 +41,8 @@ const clean = (v: number): number => {
  *
  *  - chords are split at every node that lies on them (members "TC.1", "TC.2", ... when split)
  *  - web members get both ends released; chords are continuous
- *  - joints are created at every node; heel joints (top + bottom chord meeting at a heel) get isHeel
+ *  - joints are created at every node where two or more members meet (not at free ends such as
+ *    overhang tail tips); heel joints (top + bottom chord meeting at a heel) get isHeel
  *  - default supports: pin at the left heel, roller at the right heel
  *  - node names that are not defined but are envelope key points (heelL, tailL, ...) are created on demand
  */
@@ -55,7 +56,16 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
 
   const d = { ...BUILD_DEFAULTS, ...def.defaults };
   const chordSection: SectionId = def.defaults?.chordSection ?? d.section;
-  const webSection: SectionId = def.defaults?.webSection ?? d.section;
+  const roleSection: Record<TrussMember['role'], SectionId> = {
+    topChord: def.defaults?.topChordSection ?? chordSection,
+    bottomChord: def.defaults?.bottomChordSection ?? chordSection,
+    web: def.defaults?.webSection ?? d.section,
+  };
+  const roleLumber: Record<TrussMember['role'], string> = {
+    topChord: def.defaults?.topChordLumber ?? d.lumber,
+    bottomChord: def.defaults?.bottomChordLumber ?? d.lumber,
+    web: def.defaults?.webLumber ?? d.lumber,
+  };
 
   /* 1. envelope */
   let envelope: Envelope;
@@ -243,8 +253,8 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
         role,
         start: s.start,
         end: s.end,
-        section: m.section ?? (m.kind === 'chord' ? chordSection : webSection),
-        lumber: m.lumber ?? d.lumber,
+        section: m.section ?? roleSection[role],
+        lumber: m.lumber ?? roleLumber[role],
         releaseStart: m.kind === 'web',
         releaseEnd: m.kind === 'web',
       });
@@ -255,10 +265,20 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
 
   /* 7. joints */
   const touching = new Map<string, Set<TrussMember['role']>>();
+  const memberCount = new Map<string, number>();
+  const touchingDefs = new Map<string, MemberDef[]>();
+  const touchingChordOnly = new Map<string, boolean>();
   for (const m of members) {
+    const md = memberDefOf.get(m.id);
+    for (const n of [m.start, m.end]) {
+      if (!touchingDefs.has(n)) touchingDefs.set(n, []);
+      if (md) touchingDefs.get(n)?.push(md);
+      touchingChordOnly.set(n, (touchingChordOnly.get(n) ?? true) && md?.kind === 'chord');
+    }
     for (const n of [m.start, m.end]) {
       if (!touching.has(n)) touching.set(n, new Set());
       touching.get(n)?.add(m.role);
+      memberCount.set(n, (memberCount.get(n) ?? 0) + 1);
     }
   }
   const heelPoints = [envelope.points.heelL, envelope.points.heelR].filter((p): p is Point => p !== undefined);
@@ -269,6 +289,12 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
     const roles = touching.get(id);
     const isHeel =
       !!roles && roles.has('topChord') && roles.has('bottomChord') && heelPoints.some((h) => samePoint(h, p, 1e-4));
+    // A free member end (e.g. the tip of an overhang tail) connects nothing: no joint there.
+    if ((memberCount.get(id) ?? 0) < 2) continue;
+    // A node interior to one continuous chord (all touching members are segments of the same chord
+    // definition, e.g. an A-frame rafter passing over its heel) connects nothing: no joint there.
+    const defsHere = new Set(touchingDefs.get(id));
+    if (defsHere.size === 1 && touchingChordOnly.get(id)) continue;
     joints.push({
       node: id,
       connection: d.connection,

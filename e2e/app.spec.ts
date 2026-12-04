@@ -53,7 +53,7 @@ for (const [name, url] of Object.entries(targets)) {
       const errors = watchErrors(page);
       await page.goto(url);
       await expect(page.locator('#game canvas')).toBeVisible();
-      await expect(page.locator('.tab')).toHaveCount(8);
+      await expect(page.locator('.tab')).toHaveCount(9);
       await expect.poll(() => canvasHasTruss(page), { timeout: 10_000 }).toBe(true);
       expect(errors).toEqual([]);
     });
@@ -250,5 +250,270 @@ test('bolted joints: options, joint table, and undersized bolts fail', async ({ 
   // Back to truss plates: the bolted table goes away.
   await panel.getByLabel('Joints').selectOption('plate');
   await expect(table).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('Walls & Beams tab: stud wall verdict, post and beam sizes change with the post spacing, sketch, no console errors', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await expect(page.locator('.tab').nth(4)).toHaveText('Walls & Beams');
+  await page.getByRole('tab', { name: 'Walls & Beams' }).click();
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('2x6 studs at 16 in o.c. are fine');
+  await expect(panel.locator('table[aria-label="Wall loads"] tbody tr')).toHaveCount(2);
+  await expect(panel.locator('svg.ui-wall-sketch')).toBeVisible();
+  await panel.getByLabel('Wall type').selectOption('postBeam');
+  await panel.getByLabel('Beam material').selectOption('dimension');
+  const banner = panel.locator('.ui-checks-banner');
+  await expect(banner).toContainText('3-ply 2x12 on 4x6 posts at 8 ft');
+  const before = (await panel.locator('svg.ui-wall-sketch').innerHTML()).length;
+  const spacing = panel.getByRole('textbox', { name: 'Post spacing, center to center' });
+  await spacing.fill('12 ft');
+  await expect(banner).toContainText('FAILS');
+  await panel.getByLabel('Beam material').selectOption('lvl');
+  await expect(banner).toContainText('LVL');
+  await expect(banner).toContainText('at 12 ft');
+  for (const c of ['sandwich', 'saddle', 'top']) {
+    await panel.getByLabel('Beam connection').selectOption(c);
+    await expect(panel.locator('svg.ui-wall-sketch')).toBeVisible();
+  }
+  expect((await panel.locator('svg.ui-wall-sketch').innerHTML()).length).not.toBe(before);
+  // The wall follows the truss: a mono truss has two different walls.
+  await page.getByRole('tab', { name: 'Template' }).click();
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('mono');
+  await page.getByRole('tab', { name: 'Walls & Beams' }).click();
+  await expect(panel.locator('table[aria-label="Wall loads"] tbody tr')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test('phone, short canvas: the legend never sits on top of the view toolbar', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Walls & Beams' }).click();
+  const overlap = async (): Promise<boolean> =>
+    page.evaluate(() => {
+      const bar = document.querySelector('.ui-viz')?.getBoundingClientRect();
+      const leg = document.querySelector('.ui-legend') as HTMLElement | null;
+      if (!bar || !leg || leg.hidden || getComputedStyle(leg).visibility === 'hidden') return false;
+      const r = leg.getBoundingClientRect();
+      return r.top < bar.bottom && r.bottom > bar.top && r.left < bar.right && r.right > bar.left;
+    });
+  for (const flex of ['0 0 90px', '0 0 110px', '0 0 140px', '0 0 60%']) {
+    await page.evaluate((f) => { document.getElementById('canvas-area')!.style.flex = f; }, flex);
+    await page.waitForTimeout(400);
+    expect(await overlap(), flex).toBe(false);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('Fink web panel points: automatic by default (real positions shown, greyed out); untick to position them', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  const panel = page.locator('.tab-panel:not([hidden])');
+  const auto = panel.getByLabel('Automatic web positions');
+  const p1 = panel.getByLabel('Web point 1', { exact: true });
+  const p2 = panel.getByLabel('Web point 2', { exact: true });
+  const p3 = panel.getByLabel('Web point 3', { exact: true });
+  // 4 webs, automatic: the classic W positions are shown, read-only; point 3 does not exist.
+  await expect(auto).toBeChecked();
+  await expect(p1).toHaveValue('50%');
+  await expect(p2).toHaveValue('66.67%');
+  await expect(p1).toBeDisabled();
+  await expect(p3).toBeHidden();
+  // 7 webs: three points per half, evenly spaced.
+  const webs = panel.getByLabel('Webs', { exact: true });
+  await webs.fill('7');
+  await webs.press('Enter');
+  await expect(p3).toBeVisible();
+  await expect(p1).toHaveValue('25%');
+  await expect(p3).toHaveValue('75%');
+  await expect(panel.getByLabel('Web point 4', { exact: true })).toBeHidden();
+  // Untick: the fields unlock, starting from the positions shown; moving one redraws the truss.
+  await auto.uncheck();
+  await expect(p1).toBeEnabled();
+  await expect(p1).toHaveValue('25%');
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await p1.fill('15');
+  await p1.press('Enter');
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  // An out-of-order point is reported rather than silently accepted.
+  await p2.fill('16');
+  await p2.press('Enter');
+  await expect(page.locator('.app-status')).toContainText('Web point 2 must be at least 5%');
+  await p2.fill('45');
+  await p2.press('Enter');
+  await expect(page.locator('.app-status')).toHaveText('');
+  // Ticking it again restores the standard layout.
+  await auto.check();
+  await expect(p1).toHaveValue('25%');
+  await expect(p1).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('Scissor web count: changing Webs redraws the truss', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('scissor');
+  const panel = page.locator('.tab-panel:not([hidden])');
+  const webs = panel.getByLabel('Webs', { exact: true });
+  await expect(webs).toHaveValue('5');
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await webs.fill('7');
+  await webs.press('Enter');
+  await expect(panel.getByLabel('Web point 3', { exact: true })).toBeVisible();
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  await expect(page.locator('.app-status')).toHaveText('');
+  expect(errors).toEqual([]);
+});
+
+test('Gambrel: pick it in the truss type picker, it renders and web count redraws it', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('gambrel');
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.getByLabel('Lower pitch', { exact: true })).toBeVisible();
+  const webs = panel.getByLabel('Webs', { exact: true });
+  await expect(webs).toHaveValue('6');
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await webs.fill('8');
+  await webs.press('Enter');
+  await expect(panel.getByLabel('Web point 2', { exact: true })).toBeVisible();
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  await expect(page.locator('.app-status')).toHaveText('');
+  expect(errors).toEqual([]);
+});
+
+test('A-frame: pick it, it renders, the collar height field is there and the Checks tab shows results', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('a-frame');
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.getByLabel('Collar tie height', { exact: true })).toBeVisible();
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-banner')).toContainText('Everything passes');
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-members tbody tr')).not.toHaveCount(0);
+  await page.getByRole('tab', { name: 'Walls' }).click();
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-walls-thrust')).toContainText('Rafter thrust');
+  await expect(page.locator('.app-status')).toHaveText('');
+  expect(errors).toEqual([]);
+});
+
+test('Checks tab: summary, tables, snow until it FAILS, failing member row selects the member', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  // The placeholder is gone: the tab shows the summary banner.
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await expect(panel.locator('.ui-checks-banner')).toBeVisible();
+  await expect(panel).not.toContainText('controls will appear here');
+  // The default 28 ft 2x4 Fink at 30 psf snow passes (ANSI/TPI 1 member checks): every table is there.
+  await expect(panel.locator('.ui-checks-banner')).toContainText('OK');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('Everything passes');
+  await expect(panel.locator('.ui-checks-members tbody tr')).toHaveCount(13);
+  await expect(panel.locator('table[aria-label="Plate joints"] tbody tr')).toHaveCount(7);
+  await expect(panel.locator('table[aria-label="Bearing at supports"] tbody tr')).toHaveCount(2);
+  await expect(panel.locator('table[aria-label="Deflection"] tbody tr')).toHaveCount(2);
+
+  // Raise the snow load until it fails.
+  await page.getByRole('tab', { name: 'Loads' }).click();
+  const snow = page.locator('.tab-panel:not([hidden])').getByLabel('Snow load');
+  await snow.fill('120');
+  await snow.press('Enter');
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect(panel.locator('.ui-checks-banner')).toContainText('FAILS');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('is overstressed');
+  const failing = panel.locator('.ui-checks-members tr.fails').first();
+  await expect(failing).toBeVisible();
+
+  // Clicking the failing member row selects it (highlighted row, and the canvas redraws).
+  await expect.poll(() => canvasHasTruss(page)).toBe(true);
+  const before = await page.locator('#game canvas').screenshot();
+  await failing.click();
+  await expect(failing).toHaveClass(/selected/);
+  await expect.poll(async () => Buffer.compare(before, await page.locator('#game canvas').screenshot())).not.toBe(0);
+  // The same member is highlighted in the Results table.
+  const id = await failing.getAttribute('data-member');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator(`.ui-results tr[data-member="${id}"]`)).toHaveClass(/selected/);
+
+  // The deflection limit is a setting that changes the verdict.
+  await page.getByRole('tab', { name: 'Loads' }).click();
+  await snow.fill('30');
+  await snow.press('Enter');
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect(panel.locator('.ui-checks-banner')).toContainText('OK');
+  const total = panel.getByLabel('Total load deflection limit, L / n');
+  await total.fill('5000');
+  await total.press('Enter');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('FAILS');
+  await expect(panel.locator('.ui-checks-banner')).toContainText('deflection');
+  expect(errors).toEqual([]);
+});
+
+test('legend: collapsed on a phone-sized screen, opens and closes from its title', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  const toggle = page.getByRole('button', { name: /Force in each member/ });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.ui-legend-bands')).toBeHidden();
+  const closed = await page.locator('.ui-legend').boundingBox();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.ui-legend-bands')).toBeVisible();
+  const opened = await page.locator('.ui-legend').boundingBox();
+  expect(opened!.height).toBeGreaterThan(closed!.height * 3);
+  await toggle.click();
+  await expect(page.locator('.ui-legend-bands')).toBeHidden();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('Template tab: top chord size and species/grade are set separately and change the Checks and Results', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Template' }).click();
+  const tpl = page.locator('.tab-panel:not([hidden])');
+  for (const g of ['Top chord', 'Bottom chord', 'Webs']) {
+    await expect(tpl.locator('.ui-group', { hasText: g }).first()).toBeVisible();
+  }
+  const top = tpl.locator('.ui-group', { hasText: 'Top chord' });
+  await top.getByLabel('Size').selectOption('2x6');
+  await top.getByLabel('Species / grade').selectOption({ label: 'Southern Pine, No. 2' });
+  // Bottom chord and webs keep their defaults.
+  await expect(tpl.locator('.ui-group', { hasText: 'Bottom chord' }).getByLabel('Size')).toHaveValue('2x4');
+  await expect(tpl.locator('.ui-group', { hasText: 'Webs' }).getByLabel('Species / grade')).toHaveValue('spf-no2');
+
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('.ui-results tbody').first()).toContainText('2x6 SYP No.2');
+  await expect(page.locator('.ui-results tbody').first()).toContainText('2x4 SPF No.2');
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  const members = page.locator('.ui-checks-members tbody');
+  await expect(members).toContainText('2x6 SYP No.2');
+  await expect(members).toContainText('2x4 SPF No.2');
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-banner')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('A-frame: "One heel free to slide" checkbox appears and changes the Checks', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Template' }).click();
+  await page.locator('.tab-panel:not([hidden]) select').first().selectOption('a-frame');
+  const box = page.getByLabel('One heel free to slide');
+  await expect(box).toBeVisible();
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  const before = await page.locator('.tab-panel:not([hidden])').innerText();
+  await page.getByRole('tab', { name: 'Template' }).click();
+  await box.check();
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect.poll(() => page.locator('.tab-panel:not([hidden])').innerText()).not.toBe(before);
   expect(errors).toEqual([]);
 });

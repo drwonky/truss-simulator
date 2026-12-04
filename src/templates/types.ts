@@ -6,10 +6,26 @@ import type { UnitKind } from '@/units';
 export type ParamValue = number | string | boolean;
 export type TemplateParams = Record<string, ParamValue>;
 
+/** Another parameter's value is within [min, max] (numbers) or equals `equals`. */
+export interface ParamCondition {
+  param: string;
+  min?: number;
+  max?: number;
+  equals?: ParamValue;
+  /** The other parameter's value is anything but this. */
+  notEquals?: ParamValue;
+}
+
 interface ParamBase {
   /** Label for the generated form. */
   title: string;
   description?: string;
+  /** Section heading the field is listed under in forms (consecutive fields with the same group share one heading). */
+  group?: string;
+  /** Show this field only while the condition holds (forms only). */
+  visibleWhen?: ParamCondition;
+  /** Shown but greyed out (read-only) unless the condition holds (forms only). */
+  enabledWhen?: ParamCondition;
 }
 
 export interface NumberParamSpec extends ParamBase {
@@ -54,6 +70,12 @@ export interface Template {
   build(params?: Partial<TemplateParams>): TrussModel;
   /** The structured definition behind a build (envelope + node language), for the form and text views. */
   definition(params?: Partial<TemplateParams>): TrussDefinition;
+  /**
+   * Make parameter values explicit for a form: replace "automatic" placeholders with the values the
+   * build actually uses, and reset dependent values when the parameter they depend on changes
+   * (`prev` is the previous value set, if any). Returns the full value set.
+   */
+  normalize(next: TemplateParams, prev?: Partial<TemplateParams>): TemplateParams;
 }
 
 export class TemplateParamError extends Error {

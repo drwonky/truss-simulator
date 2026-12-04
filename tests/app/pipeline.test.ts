@@ -90,3 +90,21 @@ describe('runPipeline connection type', () => {
     for (const j of out.joints!.envelope) for (const p of j.pieces) expect(p.bolts).toBe(2);
   });
 });
+
+describe('runPipeline progressive failure analysis', () => {
+  it('returns it for plated and bolted trusses', () => {
+    const plated = runPipeline({ templateId: 'fink', params: {}, loads: snow30 });
+    expect(plated.ok && plated.progressive.envelope).toEqual({ events: [], status: 'stable', combo: null });
+    const bolted = runPipeline({
+      templateId: 'fink',
+      params: {},
+      loads: snow30,
+      connection: 'bolted',
+      bolt: { diameter: 0.5, perPiece: 1, plateThickness: 0.25 },
+    });
+    expect(bolted.ok).toBe(true);
+    if (!bolted.ok) return;
+    expect(bolted.progressive.envelope.events[0]!.kind).toBe('joint');
+    expect(bolted.progressive.envelope.status).toBe('collapse');
+  });
+});

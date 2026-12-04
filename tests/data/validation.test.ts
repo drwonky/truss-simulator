@@ -23,6 +23,9 @@ const EXPECTED_DATA_FILES = [
   'plates/tpi1-factors.json',
   'sections.json',
   'snow-regions.json',
+  'walls/engineered.json',
+  'walls/posts.json',
+  'walls/wall-design.json',
 ];
 
 describe('built-in data files validate', () => {
@@ -90,5 +93,20 @@ describe('schemas reject invalid data', () => {
       regions: [{ id: 'a', label: 'A', psf: '30', notes: '' }],
     };
     expect(validate(bad)).toBe(false);
+  });
+});
+
+describe('walls and beams data', () => {
+  it('engineered products carry sources and positive values', async () => {
+    const { listEngineeredProducts, getPostsFile, getWallDesignData } = await import('@/data');
+    const products = listEngineeredProducts();
+    expect(products.map((p) => p.kind).sort()).toEqual(['glulam', 'lvl']);
+    for (const p of products) {
+      expect(p.source.length).toBeGreaterThan(20);
+      expect(p.depthsIn.length).toBeGreaterThan(3);
+      for (const v of Object.values(p.values)) expect(v).toBeGreaterThan(0);
+    }
+    expect(getPostsFile().provenance.source).toContain('Table 4D');
+    expect(getWallDesignData().studWall.defaultHeightIn).toBe(97.125);
   });
 });

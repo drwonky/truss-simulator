@@ -13,7 +13,16 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 4,
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? 'github' : 'list',
-  use: { channel: 'chrome', headless: true, trace: 'off', viewport: { width: 1200, height: 900 } },
+  use: {
+    channel: 'chrome',
+    headless: true,
+    trace: 'off',
+    screenshot: 'only-on-failure',
+    viewport: { width: 1200, height: 900 },
+    // CI runners have no GPU: allow Chrome's software WebGL (SwiftShader), which newer Chrome
+    // versions no longer fall back to on their own.
+    launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] },
+  },
   webServer: {
     command: 'npx vite preview --port 4319 --strictPort',
     url: 'http://localhost:4319/',

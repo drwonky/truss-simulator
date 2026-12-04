@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
+import { screenToWorld, scrollFor, type CamGeom } from './cameraMath';
 import type { AnalysisRun } from '@/analysis/types';
 import type { TrussModel } from '@/model/types';
 import type { JointChecks } from '@/design/types';
+import type { ProgressiveResults } from '@/design/progressive';
 import { buildVizFrame } from '@/viz';
 import type { VizFrame, VizSettings } from '@/viz';
 import { DEFAULT_SKETCH_STYLE, LAYER, renderFrame } from '@/render/sketch';
@@ -9,7 +11,7 @@ import type { DrawCommand } from '@/viz';
 import { addPaperBackground, drawCommands, TextPool, type PaperBackground } from '@/render/phaserAdapter';
 import { ensureFontsLoaded } from '@/render/fonts';
 import { CollapseAnimation } from '@/render/collapse/animation';
-import { defaultFailureMembers, type CollapseFailure } from '@/render/collapse';
+import { defaultFailureMembers, type CollapseInput } from '@/render/collapse';
 
 /** What the app asks the scene to show; set as game.registry 'view'. */
 export interface SceneView {
@@ -18,6 +20,8 @@ export interface SceneView {
   settings: VizSettings;
   /** Bolted joint checks (only when the truss is bolted). */
   joints?: JointChecks | null;
+  /** Progressive failure analysis of every combination (what fails, in order, as the load grows). */
+  progressive?: ProgressiveResults | null;
 }
 
 /** Screen-pixel margins the fit must keep clear (HTML overlays on the canvas); registry 'fitInsets'. */
@@ -41,6 +45,10 @@ export interface TrussDebug {
   nodes(): string[];
   /** True while a collapse is showing. */
   collapsed(): boolean;
+  /** True once a showing collapse has come to rest (the canvas stops changing). */
+  settled(): boolean;
+  /** World point under a screen (canvas) point, with the camera's real transform. */
+  worldAt(sx: number, sy: number): { x: number; y: number };
 }
 
 const MIN_ZOOM = 0.05;
@@ -53,6 +61,7 @@ const DOUBLE_TAP_MS = 300;
  */
 export class MainScene extends Phaser.Scene {
   private pinchDist = 0;
+  private pinchMid: { x: number; y: number } | null = null;
   private lastTap = 0;
   private lastTapX = 0;
   private lastTapY = 0;
@@ -99,6 +108,8 @@ export class MainScene extends Phaser.Scene {
       },
       nodes: () => this.lastFrame?.joints.map((j) => j.node) ?? [],
       collapsed: () => this.collapse?.active ?? false,
+      settled: () => this.collapse?.settled ?? false,
+      worldAt: (sx, sy) => screenToWorld(this.geom(), sx, sy),
     };
     this.events.once('shutdown', () => {
       this.collapse?.destroy();
@@ -118,7 +129,20 @@ export class MainScene extends Phaser.Scene {
     // Labels use a handwritten web font: redraw once it is ready.
     void ensureFontsLoaded().then(() => this.draw());
 
-    this.scale.on('resize', () => this.fitToView());
+    // A resize (window, rotation, a phone's address bar showing or hiding) re-fits only if the user has
+    // not moved the view; otherwise it keeps the world point at the centre where it was.
+    this.scale.on('resize', (_size: unknown, _base: unknown, _display: unknown, prevW: number, prevH: number) => {
+      if (!this.userMoved) {
+        this.fitToView();
+        return;
+      }
+      const cam = this.cameras.main;
+      const w = Number.isFinite(prevW) ? prevW : cam.width;
+      const h = Number.isFinite(prevH) ? prevH : cam.height;
+      const centre = { x: cam.scrollX + w / 2, y: cam.scrollY + h / 2 };
+      cam.centerOn(centre.x, centre.y);
+      this.paper?.update();
+    });
     this.cameras.main.on('followupdate', () => this.paper?.update());
 
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
@@ -156,7 +180,7 @@ export class MainScene extends Phaser.Scene {
     const frame = drawn?.frame ?? null;
     if (frame && before !== null && !this.collapse?.active) {
       const failure = this.failureOf(frame);
-      if (failure && before < failure.atLoadFactor && failure.atLoadFactor <= loadFactor) this.startCollapse(frame, failure);
+      if (failure && before < failure.atLoadFactor && failure.atLoadFactor <= loadFactor) this.startCollapse(frame, failure.input, failure.atLoadFactor);
     }
     // Re-fit whenever the geometry's extent changes (new template, span, pitch, overhang...), but
     // not for load, view or selection changes, so the user's own pan/zoom is kept.
@@ -173,21 +197,26 @@ export class MainScene extends Phaser.Scene {
     }
   }
 
-  /** The failure to animate for this frame: the forced one (test hook) or the frame's own. */
-  private failureOf(frame: VizFrame): CollapseFailure | null {
+  /** The failure to animate for this frame: the forced one (test hook) or the frame's own sequence. */
+  private failureOf(frame: VizFrame): { input: CollapseInput; atLoadFactor: number } | null {
     const f = this.forced;
     if (f) {
       if (!frame.joints.some((j) => j.node === f.node)) return null;
-      return { node: f.node, members: f.members ?? defaultFailureMembers(frame, f.node), atLoadFactor: 0.5 };
+      const failure = { node: f.node, members: f.members ?? defaultFailureMembers(frame, f.node), atLoadFactor: 0.5 };
+      return { input: failure, atLoadFactor: 0.5 };
     }
-    return frame.failure ?? null;
+    const first = frame.failures?.events[0];
+    if (frame.failures && first) {
+      return { input: { events: frame.failures.events, status: frame.failures.status }, atLoadFactor: first.atLoadFactor };
+    }
+    return frame.failure ? { input: frame.failure, atLoadFactor: frame.failure.atLoadFactor } : null;
   }
 
-  private startCollapse(frame: VizFrame, failure: CollapseFailure): void {
+  private startCollapse(frame: VizFrame, input: CollapseInput, atLoadFactor: number): void {
     const c = this.collapse;
     if (!c) return;
-    c.start(shownFrame(frame, this.view?.settings), failure);
-    this.collapseAt = failure.atLoadFactor;
+    c.start(shownFrame(frame, this.view?.settings), input);
+    this.collapseAt = atLoadFactor;
     // Make sure the floor is on screen (the intact fit only covers the truss).
     const floor = c.floorTop;
     const cam = this.cameras.main;
@@ -208,7 +237,7 @@ export class MainScene extends Phaser.Scene {
     const g = this.gfx;
     const v = this.view;
     if (!g || !this.texts || !v) return null;
-    const frame = buildVizFrame(v.run, v.truss, v.settings, v.joints ?? undefined);
+    const frame = buildVizFrame(v.run, v.truss, v.settings, v.joints ?? undefined, v.progressive ?? undefined);
     this.lastFrame = frame;
     this.registry.set('frameInfo', { frame } satisfies FrameInfo);
     if (this.collapse?.active) return { frame, extent: null }; // the pieces are showing
@@ -240,29 +269,45 @@ export class MainScene extends Phaser.Scene {
     this.paper?.update();
   }
 
-  private zoomAt(sx: number, sy: number, newZoom: number): void {
+  private geom(): CamGeom {
+    const c = this.cameras.main;
+    return { x: c.x, y: c.y, width: c.width, height: c.height, originX: c.originX, originY: c.originY, scrollX: c.scrollX, scrollY: c.scrollY, zoom: c.zoom };
+  }
+
+  /** Zoom to `newZoom` and move so the world point now under (fromX, fromY) ends up under (toX, toY). */
+  private zoomMove(fromX: number, fromY: number, toX: number, toY: number, newZoom: number): void {
     const cam = this.cameras.main;
-    const z = Phaser.Math.Clamp(newZoom, MIN_ZOOM, MAX_ZOOM);
-    const before = cam.getWorldPoint(sx, sy);
-    cam.setZoom(z);
+    const world = screenToWorld(this.geom(), fromX, fromY);
+    cam.setZoom(Phaser.Math.Clamp(newZoom, MIN_ZOOM, MAX_ZOOM));
+    const s = scrollFor(this.geom(), world, toX, toY);
+    cam.setScroll(s.x, s.y);
     this.userMoved = true;
-    const after = cam.getWorldPoint(sx, sy);
-    cam.scrollX += before.x - after.x;
-    cam.scrollY += before.y - after.y;
+  }
+
+  private zoomAt(sx: number, sy: number, newZoom: number): void {
+    this.zoomMove(sx, sy, sx, sy, newZoom);
   }
 
   private onMove(p: Phaser.Input.Pointer): void {
     const { pointer1: p1, pointer2: p2 } = this.input;
     if (p1.isDown && p2.isDown) {
       const d = Phaser.Math.Distance.Between(p1.x, p1.y, p2.x, p2.y);
-      if (this.pinchDist > 0) {
-        this.zoomAt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, this.cameras.main.zoom * (d / this.pinchDist));
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      if (this.pinchDist > 0 && this.pinchMid) {
+        this.zoomMove(this.pinchMid.x, this.pinchMid.y, mx, my, this.cameras.main.zoom * (d / this.pinchDist));
       }
       this.pinchDist = d;
+      this.pinchMid = { x: mx, y: my };
       this.downMoved = true;
       return;
     }
-    this.pinchDist = 0;
+    if (this.pinchDist > 0) {
+      // First move after a pinch: ignore it so one finger does not jump from a stale position.
+      this.pinchDist = 0;
+      this.pinchMid = null;
+      return;
+    }
     if (!p.isDown) return;
     if (Math.hypot(p.x - this.downX, p.y - this.downY) > 6) this.downMoved = true;
     const cam = this.cameras.main;
@@ -273,6 +318,7 @@ export class MainScene extends Phaser.Scene {
 
   private onUp(p: Phaser.Input.Pointer): void {
     this.pinchDist = 0;
+    this.pinchMid = null;
     if (!p.wasTouch || this.downMoved) return;
     const now = this.time.now;
     if (now - this.lastTap < DOUBLE_TAP_MS && Math.hypot(p.x - this.lastTapX, p.y - this.lastTapY) < 30) {
