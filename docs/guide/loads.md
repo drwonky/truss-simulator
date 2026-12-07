@@ -1,6 +1,6 @@
 # Loads and presets
 
-How to apply dead, live and snow loads. Dead and live loads are entered as psf. Snow can be entered directly as the roof snow load or calculated from ASCE 7 inputs.
+How to apply dead, live and snow loads. Top chord dead load (TCDL), snow and roof live load are psf on the horizontal projection of the roof (the MiTek convention; tick "Along the slope" on the TCDL to apply it per unit length of rafter instead, which is slightly larger). Bottom chord dead load (BCDL) is applied per unit length along the bottom chord. Dead and live loads are entered as psf. Snow can be entered directly as the roof snow load or calculated from ASCE 7 inputs.
 
 ## Snow load
 

@@ -75,7 +75,7 @@ export interface XRange {
 }
 
 export type LoadInput =
-  | { id: string; type: 'tcdl'; psf: number }
+  | { id: string; type: 'tcdl'; psf: number; /** Apply along the slope (conservative) instead of on the horizontal projection (MiTek convention, default). */ alongSlope?: boolean }
   | { id: string; type: 'bcdl'; psf: number }
   | {
       id: string;

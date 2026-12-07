@@ -244,7 +244,7 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
     blocks.push(para('Windward and leeward sides are separate load cases (heavy left, heavy right). Hip and gable roofs only; roofs with a single slope have no unbalanced case.', 'note'));
   }
   const caseRows = run.cases.map((c, i) => [c.id, c.label, c.type, nd(caseTotal(run, i), 0)]);
-  blocks.push(table('cases', 'Load cases applied to one truss', [L('Case'), L('Label'), L('Type'), R('Total downward load (lb)')], caseRows, undefined, `Area loads (psf) are converted to line loads with the truss spacing of ${ftIn(truss.spacing)}. Snow and roof live loads act on the horizontal projection, dead loads along the member.`));
+  blocks.push(table('cases', 'Load cases applied to one truss', [L('Case'), L('Label'), L('Type'), R('Total downward load (lb)')], caseRows, undefined, `Area loads (psf) are converted to line loads with the truss spacing of ${ftIn(truss.spacing)}. Snow, roof live and top chord dead loads act on the horizontal projection (MiTek convention); bottom chord dead load acts along the member.`));
   const comboRows = run.combos.map((c) => [c.combo.label, termsText(c.combo), nd(c.combo.CD, 2), c.outcome.ok ? 'solved' : `not solved: ${c.outcome.message}`]);
   blocks.push(
     table(

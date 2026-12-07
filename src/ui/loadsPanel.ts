@@ -261,6 +261,15 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
       case 'bcdl':
       case 'roofLive':
         numberField(body, 'Load', 'pressure', l.psf, (x, v) => ({ ...x, psf: v }) as LoadInput, id, sum, 0);
+        if (l.type === 'tcdl') {
+          const aid = nextId('ui-chk');
+          const abox = el('input', { id: aid, type: 'checkbox', class: 'ui-checkbox' });
+          abox.checked = l.alongSlope === true;
+          abox.addEventListener('change', () => replace(id, (x) => ({ ...x, alongSlope: abox.checked }) as LoadInput));
+          const awrap = el('div', { class: 'ui-field ui-check' });
+          awrap.append(abox, el('label', { for: aid, class: 'ui-label' }, 'Along the slope (conservative); default is the horizontal projection'));
+          body.append(awrap);
+        }
         break;
       case 'snow': {
         selectField<'direct' | 'calc'>(

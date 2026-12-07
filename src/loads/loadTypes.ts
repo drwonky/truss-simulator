@@ -67,7 +67,7 @@ function entries(): LoadTypeEntry[] {
       label: 'Top chord dead load (TCDL)',
       caseType: 'D',
       paramSchema: { type: 'object', properties: { psf: psfProp('Top chord dead load', 10) } },
-      describe: (i) => (i.type === 'tcdl' ? `TCDL ${fmt(i.psf)} psf, along top chord` : wrongType(i, 'tcdl')),
+      describe: (i) => (i.type === 'tcdl' ? `TCDL ${fmt(i.psf)} psf, ${i.alongSlope ? 'along the slope (conservative)' : 'on horizontal projection'}` : wrongType(i, 'tcdl')),
     },
     {
       id: 'bcdl',

@@ -227,8 +227,9 @@ function loadsFromInput(g: Geometry, input: LoadInput, variant: Variant): Contri
   switch (input.type) {
     case 'tcdl':
       checkFinite(input, input.psf);
-      // Dead load of roofing/sheathing acts per unit length along the slope.
-      return { type: 'D', loads: lineLoads(g.top, 'global', psfToLbPerIn(input.psf, spacing), -Infinity, Infinity) };
+      // MiTek convention: TCDL is a psf on the horizontal projection (like snow and roof live). The
+      // option alongSlope applies it per unit length along the slope instead (conservative, larger).
+      return { type: 'D', loads: lineLoads(g.top, input.alongSlope ? 'global' : 'projected', psfToLbPerIn(input.psf, spacing), -Infinity, Infinity) };
     case 'bcdl':
       checkFinite(input, input.psf);
       return {
