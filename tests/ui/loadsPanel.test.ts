@@ -43,7 +43,7 @@ describe('loads panel', () => {
     add('snow');
     expect(onChange.mock.lastCall?.[0][0]).toMatchObject({ type: 'snow', psf: 30, regionId: 'std', unbalanced: false });
     const r = row(0);
-    const sel = r.querySelector('select') as HTMLSelectElement;
+    const sel = field(r, 'Region (typical starting point; check local code)') as unknown as HTMLSelectElement;
     expect(sel.value).toBe('std');
     sel.value = 'belt';
     sel.dispatchEvent(new Event('change'));
@@ -64,7 +64,7 @@ describe('loads panel', () => {
     const out = onChange.mock.lastCall?.[0][0] as Extract<LoadInput, { type: 'snow' }>;
     expect(out.psf).toBe(42);
     expect(out.regionId).toBeUndefined();
-    expect((row(0).querySelector('select') as HTMLSelectElement).value).toBe('');
+    expect((field(row(0), 'Region (typical starting point; check local code)') as unknown as HTMLSelectElement).value).toBe('');
     (row(0).querySelector('input[type=checkbox]') as HTMLInputElement).click();
     expect(onChange.mock.lastCall?.[0][0].unbalanced).toBe(true);
     expect(row(0).querySelector('.ui-load-value')?.textContent).toContain('unbalanced');
@@ -147,5 +147,34 @@ describe('loads panel', () => {
     expect(onChange.mock.lastCall?.[0][0].line).toMatchObject({ plf: 30, range: { x0: 0, x1: 240 } });
     p.destroy();
     expect(host.querySelector('.ui-loads')).toBeNull();
+  });
+
+  it('snow calculator: mode switch, live steps follow the roof slope, and direct mode is restored', () => {
+    const onChange = vi.fn();
+    const p = createLoadsPanel(host, { inputs: [{ id: 's', type: 'snow', psf: 30, regionId: 'std' }], snowRegions: regions, onChange, roofSlopes: [22.62], roofWidthFt: 14 });
+    const sel = (label: string): HTMLSelectElement => field(row(0), label) as unknown as HTMLSelectElement;
+    const mode = sel('Snow input');
+    mode.value = 'calc';
+    mode.dispatchEvent(new Event('change'));
+    const calc = (onChange.mock.lastCall?.[0][0] as Extract<LoadInput, { type: 'snow' }>).calc!;
+    expect(calc).toMatchObject({ edition: 'asce7-22', start: 'pf' });
+    const steps = (): string => row(0).querySelector('.ui-snow-steps')?.textContent ?? '';
+    expect(steps()).toContain('θ = 22.6°');
+    expect(steps()).toContain('Cs = 1');
+    const th = sel('Thermal condition (Ct)');
+    th.value = 'cold';
+    th.dispatchEvent(new Event('change'));
+    const surf = sel('Roof surface');
+    surf.value = 'slip';
+    surf.dispatchEvent(new Event('change'));
+    expect(steps()).toContain('Cs = 0.79');
+    expect(row(0).querySelector('.ui-load-value')?.textContent).toContain('ASCE 7');
+    p.setRoof([45], 14);
+    expect(steps()).toContain('θ = 45.0°');
+    const back = sel('Snow input');
+    back.value = 'direct';
+    back.dispatchEvent(new Event('change'));
+    expect((onChange.mock.lastCall?.[0][0] as Extract<LoadInput, { type: 'snow' }>).calc).toBeUndefined();
+    expect(row(0).querySelector('.ui-snow-steps')).toBeNull();
   });
 });

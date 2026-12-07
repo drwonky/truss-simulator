@@ -517,3 +517,29 @@ test('A-frame: "One heel free to slide" checkbox appears and changes the Checks'
   await expect.poll(() => page.locator('.tab-panel:not([hidden])').innerText()).not.toBe(before);
   expect(errors).toEqual([]);
 });
+
+test('Loads tab: ASCE 7 snow calculator shows live steps and drives the Checks', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(targets['http (vite preview)']);
+  await page.getByRole('tab', { name: 'Loads' }).click();
+  const panel = page.locator('.tab-panel:not([hidden])');
+  await panel.getByLabel('Snow input').selectOption('calc');
+  const steps = panel.locator('.ui-snow-steps');
+  // ASCE 7-22, starting from pf = 25 psf, default 6/12 fink (26.6 degrees), heated (Ct 1.0), non-slippery.
+  await expect(steps).toContainText('pf = 25.0 psf');
+  await expect(steps).toContainText('θ = 26.6°');
+  await expect(steps).toContainText('Cs = 1 (Ct 1, non-slippery, Fig 7.4-1a');
+  await expect(steps).toContainText('ps = 25.0 psf');
+  await panel.getByLabel('Thermal condition (Ct)').selectOption('cold');
+  await panel.getByLabel('Roof surface').selectOption('slip');
+  await expect(steps).toContainText('Cs = 0.724 (Ct 1.1, slippery, Fig 7.4-1b');
+  await expect(steps).toContainText('ps = 18.1 psf');
+  await expect(panel.locator('.ui-load-row[data-type="snow"] .ui-load-value')).toContainText('18.1 psf');
+  // Starting from pg applies Ce, Ct, Is.
+  await panel.getByLabel('Starting value').selectOption('pg');
+  await panel.getByLabel('Code edition').selectOption('asce7-16');
+  await expect(steps).toContainText('pf = 0.7·Ce·Ct·Is·pg');
+  await page.getByRole('tab', { name: 'Checks' }).click();
+  await expect(page.locator('.tab-panel:not([hidden]) .ui-checks-banner')).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -5,6 +5,7 @@ import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
 import { runChecks } from '@/design';
 import { buildReport, reportFileName, type ReportInput } from '@/report/data';
 import { reportToJson, reportToObject } from '@/report/json';
+import { riseToAngle } from '@/units';
 import { ftIn } from '@/report/format';
 import type { Report, ReportBlock } from '@/report/types';
 
@@ -78,6 +79,20 @@ describe('buildReport', () => {
     const combos = table(r, 'combos').rows.map((x) => x[0]);
     expect(combos).toEqual(r.data.run.combos.map((c) => c.combo.label));
     expect(table(r, 'combos').rows[0]![2]).toBe('0.90');
+  });
+
+  it('inputs: the ASCE 7 snow calculator steps are in the report and the JSON', () => {
+    const calc = { edition: 'asce7-22', start: 'pf', value: 25, exposure: 'C', roofExposure: 'partially', thermal: 'cold', riskCategory: 'II', slippery: false } as const;
+    const inp = { params: { pitch: riseToAngle(5) }, loads: [{ id: 'snow', type: 'snow' as const, psf: 25, calc }] };
+    const r = make(inp);
+    const sec = r.sections.find((x) => x.id === 'inputs')!;
+    const lists = sec.blocks.filter((b): b is Extract<ReportBlock, { kind: 'list' }> => b.kind === 'list');
+    const text = lists.flatMap((l) => l.items).join('\n');
+    expect(text).toContain('θ = 22.6°');
+    expect(text).toContain('Cs = 1 (Ct 1.1, non-slippery, Fig 7.4-1b');
+    expect(text).toContain('ps = 25.0 psf');
+    expect(table(r, 'loads').rows[0]![1]).toMatch(/calculated per ASCE 7-22 from flat roof snow pf 25 psf/);
+    expect(reportToJson(r, { templateId: 'fink', ...inp })).toContain('Fig 7.4-1b');
   });
 
   it('results match the app: the same pipeline, checks and walls', () => {

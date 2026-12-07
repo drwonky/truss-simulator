@@ -22,7 +22,7 @@ import type { BoltSpec, ConnectionChoice } from '@/design/types';
 import type { WallDesign, WallInput } from '@/design/walls';
 import { assemblyFactLines, beamName, defaultWallInput, designWall, itemOk, wallLoadNotes, inchesText as wallInches } from '@/design/walls';
 import type { ProgressiveEvent } from '@/design/progressive';
-import { getLoadType, registerLoadTypes } from '@/loads';
+import { computeSnowForSlopes, getLoadType, registerLoadTypes, roofWidthFt, topChordSlopesDeg } from '@/loads';
 import { memberName } from '@/model/numbering';
 import type { HeelFixity, TrussMember, TrussModel } from '@/model/types';
 import { DEFAULT_SKETCH_STYLE, renderFrame } from '@/render/sketch';
@@ -215,6 +215,13 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
     return [t?.label ?? l.type, t ? safeDescribe(t.describe, l) : l.type, t?.caseType ?? ''];
   });
   blocks.push(table('loads', 'Load inputs (the Loads tab)', [L('Load'), L('As entered'), L('Load case')], loadRows));
+  for (const l of input.loads) {
+    if (l.type !== 'snow' || !l.calc) continue;
+    const r = computeSnowForSlopes(l.calc, topChordSlopesDeg(run.ctx), roofWidthFt(run.ctx));
+    blocks.push(heading('Snow load calculation (ASCE 7)'));
+    blocks.push({ kind: 'list', items: r.steps });
+    for (const note of r.notes) blocks.push(para(note, 'note'));
+  }
   const caseRows = run.cases.map((c, i) => [c.id, c.label, c.type, nd(caseTotal(run, i), 0)]);
   blocks.push(table('cases', 'Load cases applied to one truss', [L('Case'), L('Label'), L('Type'), R('Total downward load (lb)')], caseRows, undefined, `Area loads (psf) are converted to line loads with the truss spacing of ${ftIn(truss.spacing)}. Snow and roof live loads act on the horizontal projection, dead loads along the member.`));
   const comboRows = run.combos.map((c) => [c.combo.label, termsText(c.combo), nd(c.combo.CD, 2), c.outcome.ok ? 'solved' : `not solved: ${c.outcome.message}`]);

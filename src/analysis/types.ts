@@ -3,6 +3,7 @@
  * Units: inches, pounds, psi, radians (see src/model/types.ts). psf/plf only at the UI edge
  * and in LoadInput (converted with the truss spacing).
  */
+import type { SnowCalcInput } from '@/loads/snow';
 import type {
   AnalysisLoad,
   AnalysisModel,
@@ -76,7 +77,7 @@ export interface XRange {
 export type LoadInput =
   | { id: string; type: 'tcdl'; psf: number }
   | { id: string; type: 'bcdl'; psf: number }
-  | { id: string; type: 'snow'; psf: number; regionId?: string; unbalanced?: boolean }
+  | { id: string; type: 'snow'; psf: number; regionId?: string; unbalanced?: boolean; calc?: SnowCalcInput }
   | { id: string; type: 'roofLive'; psf: number }
   | { id: string; type: 'person'; lb: number; x: number; chord?: 'top' | 'bottom'; caseType?: 'L' | 'Lr' }
   | { id: string; type: 'atticLive'; psf: number; range: XRange }

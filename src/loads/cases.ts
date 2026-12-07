@@ -8,6 +8,7 @@
 import { getSnowRegions } from '@/data';
 import type { AnalysisLoad, LoadCase, LoadCaseId } from '@/model/types';
 import type { AnalysisContext, BuildLoadCases, LoadInput, XRange } from '@/analysis/types';
+import { computeSnow } from './snow';
 import { chordElements, clipToElement, locateOnElements, type ChordElement, type ChordSide } from './chords';
 
 /** Leeward / windward multipliers of the balanced snow load for the unbalanced cases. */
@@ -117,23 +118,41 @@ function hasRidge(ctx: AnalysisContext): boolean {
  * the leeward (heavy) side gets 1.5x and the windward side 0.3x of the balanced load. 'unbalL' puts
  * the leeward side on the left of the peak, 'unbalR' on the right.
  *
+ * With a calculator input (`calc`) each top chord element gets the ps of its own slope (Cs of that slope).
+ *
  * SIMPLIFIED APPROXIMATION, not the ASCE 7 section 7.6.1 procedure: no roof-slope applicability
  * limits, no drift/surcharge or sliding-snow terms, no eave-to-ridge distance dependence. It is a
  * fixed-factor stand-in to exercise asymmetric loading; the engineer of record must check the
  * governing code case.
  */
-function snowLoads(g: Geometry, psf: number, variant: Variant): AnalysisLoad[] {
-  const w = psfToLbPerIn(psf, g.ctx.spacing);
-  if (variant === 'balanced' || !hasRidge(g.ctx)) {
-    return lineLoads(g.top, 'projected', w, -Infinity, Infinity);
-  }
+function snowLoads(g: Geometry, psfOf: (el: ChordElement) => number, variant: Variant, spacing: number): AnalysisLoad[] {
+  const unbal = variant !== 'balanced' && hasRidge(g.ctx);
   const { xPeak } = g.ctx;
   const leftFactor = variant === 'unbalL' ? UNBALANCED_LEEWARD_FACTOR : UNBALANCED_WINDWARD_FACTOR;
   const rightFactor = variant === 'unbalL' ? UNBALANCED_WINDWARD_FACTOR : UNBALANCED_LEEWARD_FACTOR;
-  return [
-    ...lineLoads(g.top, 'projected', w * leftFactor, -Infinity, xPeak),
-    ...lineLoads(g.top, 'projected', w * rightFactor, xPeak, Infinity),
-  ];
+  return g.top.flatMap((el) => {
+    const w = psfToLbPerIn(psfOf(el), spacing);
+    if (!unbal) return lineLoads([el], 'projected', w, -Infinity, Infinity);
+    return [
+      ...lineLoads([el], 'projected', w * leftFactor, -Infinity, xPeak),
+      ...lineLoads([el], 'projected', w * rightFactor, xPeak, Infinity),
+    ];
+  });
+}
+
+/** Slope of each top chord element in degrees (from the analysis node coordinates). */
+export function topChordSlopesDeg(ctx: AnalysisContext): number[] {
+  const nodes = new Map(ctx.analysis.nodes.map((n) => [n.id, n]));
+  return chordElements(ctx, 'top').map((el) => {
+    const a = nodes.get(el.i);
+    const b = nodes.get(el.j);
+    return a && b ? (Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x)) * 180) / Math.PI : 0;
+  });
+}
+
+/** Horizontal eave-to-ridge distance W (ft) used for the rain-on-snow test: half the top chord extent. */
+export function roofWidthFt(ctx: AnalysisContext): number {
+  return (ctx.xMax - ctx.xMin) / 2 / 12;
 }
 
 interface Contribution {
@@ -155,10 +174,20 @@ function loadsFromInput(g: Geometry, input: LoadInput, variant: Variant): Contri
         loads: lineLoads(g.bottom, 'global', psfToLbPerIn(input.psf, spacing), -Infinity, Infinity),
       };
     case 'snow': {
+      const v: Variant = input.unbalanced ? variant : 'balanced';
+      if (input.calc) {
+        checkFinite(input, input.calc.value, input.calc.ct ?? 1);
+        const deg = topChordSlopesDeg(g.ctx);
+        const slopes = new Map(g.top.map((el, i) => [el.element, deg[i] ?? 0]));
+        const W = roofWidthFt(g.ctx);
+        return {
+          type: 'S',
+          loads: snowLoads(g, (el) => computeSnow(input.calc!, slopes.get(el.element) ?? 0, W).ps, v, spacing),
+        };
+      }
       const psf = resolveSnowPsf(input);
       checkFinite(input, psf);
-      const v: Variant = input.unbalanced ? variant : 'balanced';
-      return { type: 'S', loads: snowLoads(g, psf, v) };
+      return { type: 'S', loads: snowLoads(g, () => psf, v, spacing) };
     }
     case 'roofLive':
       checkFinite(input, input.psf);

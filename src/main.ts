@@ -5,7 +5,7 @@ import type { VizSettings } from '@/viz';
 import { runPipeline } from '@/app';
 import type { LoadInput } from '@/analysis/types';
 import { getSnowRegions } from '@/data';
-import { defaultLoadInputs } from '@/loads';
+import { defaultLoadInputs, roofWidthFt, topChordSlopesDeg } from '@/loads';
 import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
@@ -164,6 +164,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}) }) : null,
     );
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
+    if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx));
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
   };
 
@@ -208,7 +209,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   const regions = getSnowRegions()
     .filter((r) => r.psf !== null)
     .map((r) => ({ id: r.id, label: r.label, psf: r.psf as number }));
-  createLoadsPanel(panels.Loads, {
+  const loadsPanel = createLoadsPanel(panels.Loads, {
     inputs: state.loads,
     snowRegions: regions,
     onChange: (inputs) => {

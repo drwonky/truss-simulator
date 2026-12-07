@@ -3,6 +3,7 @@
  * can be generated from `paramSchema`.
  */
 import { getDefaultSnowRegion, getSnowRegions } from '@/data';
+import { SNOW_EDITIONS } from './snow';
 import { loadTypeRegistry } from '@/core/registries';
 import type { LoadCaseId } from '@/model/types';
 import type { AnalysisContext, LoadInput, LoadInputType } from '@/analysis/types';
@@ -39,6 +40,7 @@ function rangeText(r: { x0: number; x1: number }): string {
 }
 
 function snowPsfText(input: Extract<LoadInput, { type: 'snow' }>): string {
+  if (input.calc) return `calculated per ${SNOW_EDITIONS.find((e) => e.id === input.calc?.edition)?.label ?? 'ASCE 7'} from ${input.calc.start === 'pg' ? 'ground snow pg' : 'flat roof snow pf'} ${fmt(input.calc.value)} psf`;
   if (typeof input.psf === 'number' && Number.isFinite(input.psf)) return `${fmt(input.psf)} psf`;
   const r = getSnowRegions().find((x) => x.id === input.regionId);
   return r && r.psf !== null ? `${fmt(r.psf)} psf` : 'unset';
@@ -94,7 +96,7 @@ function entries(): LoadTypeEntry[] {
       },
       describe: (i) =>
         i.type === 'snow'
-          ? `Snow ${snowPsfText(i)} on horizontal projection${i.unbalanced ? ', with unbalanced cases' : ''}`
+          ? `Snow ${snowPsfText(i)}${i.calc ? ', sloped roof load on horizontal projection' : ' on horizontal projection'}${i.unbalanced ? ', with unbalanced cases' : ''}`
           : wrongType(i, 'snow'),
     },
     {
