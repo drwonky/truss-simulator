@@ -23,14 +23,14 @@ The plate is a simple beam of clear span s_stud - 1-1/2 in. Each truss reaction 
 - two 2x6 plates (the 2x6 wall): R602.3.3 Exception 1 applies, so no limit on position.
 - anything else (studs at 12, 16 or 19.2 in, or trusses that cannot all be within 5 in of a stud): the load train is slid along the plate and the worst moment and shear are used.
 
-Default 28 ft Fink, P = 1,597.8 lb (D + S, CD 1.15), 2x4 SPF No. 2 (Fb 875, CF 1.5, Fv 135): Fb' = 875 x 1.15 x 1.5 x 1.1 = 1,660 psi, Fv' = 135 x 1.15 = 155 psi, S = 5.25 in3, A = 10.5 in2.
+Default 28 ft Fink, P = 1,560 lb (D + S, CD 1.15), 2x4 SPF No. 2 (Fb 875, CF 1.5, Fv 135): Fb' = 875 x 1.15 x 1.5 x 1.1 = 1,660 psi, Fv' = 135 x 1.15 = 155 psi, S = 5.25 in3, A = 10.5 in2.
 
 | Spacing | Position | Bending | Shear |
 |---|---|---|---|
-| 16 in (clear 14.5 in) | anywhere: mid-bay M = P (L/4 - b/8) = 5,492 in-lb, fb = 1,046 psi | 63% | patch at d: V = P (L - 3.75)/L = 1,185 lb, fv = 169 psi: 109% |
-| 24 in (clear 22.5 in) | within 5 in of a stud: M = 6,012 in-lb, fb = 1,144 psi | 69% | patch at d: V = 1,331 lb, fv = 190 psi: 123% |
+| 16 in (clear 14.5 in) | anywhere: mid-bay M = P (L/4 - b/8) = 5,363 in-lb, fb = 1,021 psi | 62% | patch at d: V = P (L - 3.75)/L = 1,157 lb, fv = 165 psi: 106% |
+| 24 in (clear 22.5 in) | within 5 in of a stud: M = 5,870 in-lb, fb = 1,118 psi | 67% | patch at d: V = 1,300 lb, fv = 186 psi: 120% |
 
-So a double 2x4 plate fails in shear at 16, 19.2 and 24 in o.c. and passes at 12 in (95%), while IRC Table R602.3(5) allows 2x4 studs at 16 and 24 in. The calculation treats the plate as an isolated simple beam under the full heel reaction a few inches from a stud, with no help from the sheathing, the continuity of the plate over several studs or the stiffness of the wall below; the table rests on conventional practice rather than on this calculation. The result is kept as calculated. A 2x6 wall (two 2x6 plates) passes at every spacing (60% to 78%).
+So a double 2x4 plate fails in shear at 16, 19.2 and 24 in o.c. and passes at 12 in (92%), while IRC Table R602.3(5) allows 2x4 studs at 16 and 24 in. The calculation treats the plate as an isolated simple beam under the full heel reaction a few inches from a stud, with no help from the sheathing, the continuity of the plate over several studs or the stiffness of the wall below; the table rests on conventional practice rather than on this calculation. The result is kept as calculated. A 2x6 wall (two 2x6 plates) passes at every spacing (59% to 76%).
 
 Simplifications: no wind, no Stud-grade values (the lumber picker grade is used), the two plates are taken as acting together in bending (the bending stress would double without nail transfer; shear is the same either way), no continuity of the plate over studs, the stud load takes a whole truss reaction even when the truss bears 5 in from the stud. The IRC wording is that of the 2018 edition as reproduced in the 2018 Seattle Residential Code; check the edition your jurisdiction adopts.
 

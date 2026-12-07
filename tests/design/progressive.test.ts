@@ -23,7 +23,7 @@ describe('progressive failure: Fink, bolted 1/2 in x 1', () => {
   const out = run({ connection: 'bolted', bolt: weak });
   const seq = out.progressive.envelope;
 
-  it('the first failure is a heel at about 38% of the load: its bolts crush the wood', () => {
+  it('the first failure is a heel at about 39% of the load: its bolts crush the wood', () => {
     expect(out.progressive.envelope.combo).toBe('D+S');
     const first = seq.events[0]!;
     expect(first.kind).toBe('joint');
@@ -34,7 +34,7 @@ describe('progressive failure: Fink, bolted 1/2 in x 1', () => {
     // 1/lambda is the joint ratio of the ordinary bolt check
     const check = out.joints!.envelope.find((c) => c.node === first.node)!;
     expect(first.atLoadFactor).toBeCloseTo(1 / check.ratio, 9);
-    expect(first.reason).toBe('bolts crush the wood: 2,642 lb vs 1,014 lb');
+    expect(first.reason).toBe('bolts crush the wood: 2,579 lb vs 1,014 lb');
     expect(first.cause).toBe('crush');
     // The two mirror-image heels tie (ratios equal to ~1e-14), so either may go first.
     expect([['C1-2', 'C2-3'], ['C5-6', 'C6-7']]).toContainEqual(first.members.map((m) => memberName(out.truss, m)));
@@ -76,9 +76,9 @@ describe('progressive failure: Fink, bolted 1/2 in x 1', () => {
     expect(JSON.stringify(again.progressive)).toBe(JSON.stringify(out.progressive));
   });
 
-  it('with 2 bolts the heel holds longer (lambda = 0.76) but the chain is the same', () => {
+  it('with 2 bolts the heel holds longer (lambda = 0.78) but the chain is the same', () => {
     const two = run({ connection: 'bolted', bolt: { ...weak, perPiece: 2 } }).progressive.envelope;
-    expect(two.events[0]!.atLoadFactor).toBeCloseTo(0.76, 2);
+    expect(two.events[0]!.atLoadFactor).toBeCloseTo(0.78, 2);
     expect(two.events[0]!.kind).toBe('joint');
     expect(two.status).toBe('collapse');
   });
@@ -110,7 +110,7 @@ describe('progressive failure: members only (truss plates)', () => {
     expect(first.reason).toMatch(/^bending: CSI \d/);
     expect(first.atLoadFactor).toBeGreaterThan(0.1);
     expect(first.atLoadFactor).toBeLessThan(0.3);
-    expect(first.atLoadFactor).toBeCloseTo(0.228, 3);
+    expect(first.atLoadFactor).toBeCloseTo(0.229, 3);
   });
 
   it('the first member failure is the load factor at which the full member check (the Checks tab) reaches use = 1', () => {

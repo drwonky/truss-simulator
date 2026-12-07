@@ -43,7 +43,7 @@ describe('walls panel', () => {
     const loads = host.querySelectorAll('table[aria-label="Wall loads"] tbody tr');
     expect(loads).toHaveLength(2);
     expect(loads[0]!.textContent).toContain('Left wall');
-    expect(loads[0]!.textContent).toContain('799');
+    expect(loads[0]!.textContent).toContain('780');
     expect(host.querySelectorAll('table[aria-label="Stud wall checks"] tbody tr')).toHaveLength(5);
     expect(host.querySelectorAll('table[aria-label="Stud alternatives"] tbody tr')).toHaveLength(8);
     expect(host.querySelector('svg.ui-wall-sketch')).not.toBeNull();
@@ -130,7 +130,7 @@ describe('walls panel', () => {
     const { run, truss } = analysis();
     p.update(run, truss);
     type('Building (wall) length', '20 ft');
-    expect(host.querySelector('table[aria-label="Wall loads"] tbody tr')!.textContent).toContain('15,978'); // 798.9 plf x 20 ft
+    expect(host.querySelector('table[aria-label="Wall loads"] tbody tr')!.textContent).toContain('15,600'); // 780 plf x 20 ft
     expect(host.textContent).toContain('11 trusses');
   });
 });

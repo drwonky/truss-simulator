@@ -329,9 +329,9 @@ describe('plate joints of the default Fink', () => {
     const heel = plates.joints.find((j) => j.isHeel)!;
     expect(heel.HR).toBeCloseTo(0.65, 9);
     expect(heel.notes.join(' ')).toMatch(/HR = 0.65/);
-    // Bottom chord at the heel carries 2193 lb: area needed = P / (2 VLR x 1.15 x 0.8 x 0.65), VLR at the plate/force angle.
+    // Bottom chord at the heel carries about 2142 lb: area needed = P / (2 VLR x 1.15 x 0.8 x 0.65), VLR at the plate/force angle.
     const bc = heel.pieces.find((p) => p.members.some((m) => m === 'C2-9' || m === 'C6-8'))!;
-    expect(bc.force).toBeCloseTo(2193, -1);
+    expect(bc.force).toBeCloseTo(2142, -1);
     const alpha = Math.abs(heel.angle - (heel.angle > 90 ? 180 : 0));
     const v = hankinson(203, 168, alpha === 0 ? 0 : alpha); // grain parallel, plate at `alpha` to the load
     expect(bc.requiredArea).toBeCloseTo(bc.force / (2 * v * 1.15 * 0.8 * 0.65), 1);
@@ -390,13 +390,13 @@ describe('default Fink at the default loads (30 psf snow, 24 in spacing, 28 ft s
     // Km = 1.3 (Table 6.4-2 row 2 capped); Fb* = 875 x 1.15 x 1.5 x 1.15 x 1.3 = 2,257
     expect(tc.Km).toBe(1.3);
     expect(tc.Fb).toBeCloseTo(2257, -1);
-    // governing station 2.3 in inside the panel: fc = 426, fb = 3712/3.0625 = 1212 psi:
-    // (426/1124)^2 + 1212 / (2257 (1 - 426/1585)) = 0.144 + 0.735 = 0.88 (the panel point itself gives 0.69)
-    expect(tc.fc).toBeCloseTo(427, 0);
-    expect(tc.fb).toBeCloseTo(1408, 0); // maximum fb, at the panel point
+    // governing station 2.3 in inside the panel: fc = 417, fb = 3596/3.0625 = 1174 psi:
+    // (417/1124)^2 + 1174 / (2257 (1 - 417/1585)) = 0.138 + 0.706 = 0.84 (the TCDL is on the horizontal projection)
+    expect(tc.fc).toBeCloseTo(417.4, 0);
+    expect(tc.fb).toBeCloseTo(1367, 0); // maximum fb, at the panel point
     expect(tc.at).toBeCloseTo(2.3, 1);
-    expect(tc.csi).toBeGreaterThan(0.86);
-    expect(tc.csi).toBeLessThan(0.9);
+    expect(tc.csi).toBeGreaterThan(0.82);
+    expect(tc.csi).toBeLessThan(0.86);
     expect(tc.mode).toBe('compression + bending');
     expect(c.summary.ok).toBe(true);
     expect(c.summary.worstMember!.role).toBe('topChord');

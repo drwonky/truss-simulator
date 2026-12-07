@@ -67,10 +67,10 @@ describe('wall loads', () => {
     expect(w.map((x) => x.name)).toEqual(['Left wall', 'Right wall']);
     const L = w[0]!;
     expect(L.spacing).toBe(24);
-    expect(L.dead).toBeCloseTo(637.8, 1);
+    expect(L.dead).toBeCloseTo(600, 1);
     expect(L.snow).toBeCloseTo(960, 1);
-    expect(L.max.reaction).toBeCloseTo(1597.8, 1);
-    expect(L.max.plf).toBeCloseTo(798.9, 1); // 1597.8 lb / 2 ft
+    expect(L.max.reaction).toBeCloseTo(1560, 1);
+    expect(L.max.plf).toBeCloseTo(780, 1); // 1560 lb / 2 ft
     expect(L.governing.combo).toBe('D + S');
     expect(L.governing.CD).toBe(1.15);
     expect(L.deadPlf + L.snowPlf).toBeCloseTo(L.max.plf, 6);
@@ -81,8 +81,8 @@ describe('wall loads', () => {
     const { run, truss } = pipeline('mono');
     const w = wallLoads(run, truss);
     expect(w).toHaveLength(2);
-    expect(w[0]!.max.reaction).toBeCloseTo(981, 0);
-    expect(w[1]!.max.reaction).toBeCloseTo(799, 0);
+    expect(w[0]!.max.reaction).toBeCloseTo(970, 0);
+    expect(w[1]!.max.reaction).toBeCloseTo(790, 0);
     expect(mostLoadedWall(w)!.name).toBe('Left wall');
     const d = designWall(run, truss, { ...defaultWallInput(), wall: w[1]!.node });
     expect(d.selected!.name).toBe('Right wall');
@@ -359,14 +359,14 @@ describe('stud wall, default truss', () => {
     expect(d.ok).toBe(true);
     const c = d.stud!.chosen;
     expect(c.ok).toBe(true);
-    expect(c.ratio).toBeCloseTo(0.69, 2);
+    expect(c.ratio).toBeCloseTo(0.68, 2);
     expect(c.governing.id).toBe('plate-shear');
     expect(d.summary).toContain('2x6 studs at 16 in o.c. are fine');
     expect(d.stud!.maxSpacing).toBe(24);
   });
 
-  /** Hand calculation of the default 2x4 plate: P = 1,597.8 lb (D + S, CD 1.15), 1-1/2 in truss bearing, two plates 3 in deep x 3-1/2 in wide. */
-  const P = 1597.8;
+  /** Hand calculation of the default 2x4 plate: P = 1,560 lb (D + S, CD 1.15), 1-1/2 in truss bearing, two plates 3 in deep x 3-1/2 in wide. */
+  const P = 1560;
   const S = (3.5 * 3 ** 2) / 6; // 5.25 in3
   const A = 3.5 * 3; // 10.5 in2
   const FbAdj = 875 * 1.15 * 1.5 * 1.1; // Fb x CD x CF x Cfu = 1,660.3 psi (no Cr)
@@ -379,55 +379,55 @@ describe('stud wall, default truss', () => {
     return RA * xs - (P * (xs - x0) ** 2) / (2 * b);
   };
 
-  it('2x4 at 16 in o.c. (trusses anywhere): bending 63%, shear 109%, so the plate fails in shear', () => {
+  it('2x4 at 16 in o.c. (trusses anywhere): bending 62%, shear 106%, so the plate fails in shear', () => {
     const w = wallLoads(run, truss)[0]!;
     const d = designStudWall(w, { ...base.stud, size: '2x4', spacing: 16 });
     const c = d.chosen;
     expect(c.placement.kind).toBe('anywhere');
     const L = 14.5;
-    // mid-bay patch: M = P L/4 - P b/8 = 5,492 in-lb
+    // mid-bay patch: M = P L/4 - P b/8 = 5,362 in-lb
     const M = patchMoment(L, L / 2, 1.5);
     expect(M).toBeCloseTo((P * L) / 4 - (P * 1.5) / 8, 0);
-    expect(c.items.find((i) => i.id === 'plate-bending')!.ratio).toBeCloseTo(M / S / FbAdj, 2); // 0.630
-    // worst shear: the patch starts at d = 3 in (its center 3.75 in out): V = P (L - 3.75) / L = 1,185 lb, fv = 1.5 V / A = 169 psi
+    expect(c.items.find((i) => i.id === 'plate-bending')!.ratio).toBeCloseTo(M / S / FbAdj, 2); // 0.615
+    // worst shear: the patch starts at d = 3 in (its center 3.75 in out): V = P (L - 3.75) / L = 1,157 lb, fv = 1.5 V / A = 165 psi
     const V = (P * (L - 3.75)) / L;
     const shear = c.items.find((i) => i.id === 'plate-shear')!;
-    expect(shear.ratio).toBeCloseTo((1.5 * V) / A / FvAdj, 2); // 1.09
+    expect(shear.ratio).toBeCloseTo((1.5 * V) / A / FvAdj, 2); // 1.06
     expect(shear.ratio).toBeGreaterThan(1);
     expect(c.items.find((i) => i.id === 'stud-column')!.ratio).toBeCloseTo(0.59, 1);
     expect(c.ok).toBe(false);
   });
 
-  it('2x4 at 24 in o.c.: IRC R602.3.3 puts each truss within 5 in of a stud; shear still fails (123%), bending is 69%', () => {
+  it('2x4 at 24 in o.c.: IRC R602.3.3 puts each truss within 5 in of a stud; shear still fails (120%), bending is 67%', () => {
     const w = wallLoads(run, truss)[0]!;
     const d = designStudWall(w, { ...base.stud, size: '2x4', spacing: 24 });
     const c = d.chosen;
     expect(c.placement.kind).toBe('irc');
     const L = 22.5;
     // within 5 in of the face the worst shear is the patch just beyond d (center 3.75 in), the worst moment the center at 5 in
-    const V = (P * (L - 3.75)) / L; // 1,331 lb
-    expect(c.items.find((i) => i.id === 'plate-shear')!.ratio).toBeCloseTo((1.5 * V) / A / FvAdj, 2); // 1.225
-    expect(c.items.find((i) => i.id === 'plate-bending')!.ratio).toBeCloseTo(patchMoment(L, 5, 1.5) / S / FbAdj, 2); // 0.69
+    const V = (P * (L - 3.75)) / L; // 1,300 lb
+    expect(c.items.find((i) => i.id === 'plate-shear')!.ratio).toBeCloseTo((1.5 * V) / A / FvAdj, 2); // 1.196
+    expect(c.items.find((i) => i.id === 'plate-bending')!.ratio).toBeCloseTo(patchMoment(L, 5, 1.5) / S / FbAdj, 2); // 0.67
     // the same plate with the trusses anywhere (no IRC window) would be loaded no worse in shear: the window only limits the moment
     expect(c.ok).toBe(false);
   });
 
-  it('2x4 plates pass at 12 in o.c. (95%) and fail at 16, 19.2 and 24: largest passing spacing 12', () => {
+  it('2x4 plates pass at 12 in o.c. (92%) and fail at 16, 19.2 and 24: largest passing spacing 12', () => {
     const w = wallLoads(run, truss)[0]!;
     const d = designStudWall(w, { ...base.stud, size: '2x4', spacing: 16 });
     expect(d.options.filter((o) => o.size === '2x4').map((o) => o.ok)).toEqual([true, false, false, false]);
-    expect(d.options.find((o) => o.size === '2x4' && o.spacing === 12)!.ratio).toBeCloseTo(0.95, 2);
+    expect(d.options.find((o) => o.size === '2x4' && o.spacing === 12)!.ratio).toBeCloseTo(0.92, 2);
     expect(d.maxSpacing).toBe(12);
     expect(studSummary(d)).toContain('2x4 studs at 16 in o.c. are overstressed');
     expect(studSummary(d)).toContain('2x4 studs work at 12 in o.c. or closer');
   });
 
-  it('2x6 at 24 in o.c.: two 2x6 plates are exempt from the within-5-in rule (R602.3.3 exception 1), 78%', () => {
+  it('2x6 at 24 in o.c.: two 2x6 plates are exempt from the within-5-in rule (R602.3.3 exception 1), 76%', () => {
     const w = wallLoads(run, truss)[0]!;
     const d = designStudWall(w, { ...base.stud, size: '2x6', spacing: 24 });
     expect(d.chosen.placement.kind).toBe('exempt');
     expect(d.chosen.ok).toBe(true);
-    expect(d.chosen.items.find((i) => i.id === 'plate-shear')!.ratio).toBeCloseTo(0.78, 2);
+    expect(d.chosen.items.find((i) => i.id === 'plate-shear')!.ratio).toBeCloseTo(0.76, 2);
   });
 
   it('the IRC rule needs trusses more than 16 in o.c. over studs at 24 in o.c.', () => {

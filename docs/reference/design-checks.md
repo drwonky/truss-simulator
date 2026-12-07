@@ -58,7 +58,7 @@ The **CSI** is the largest of these along the member; its position is recorded. 
 
 ## Default Fink (28 ft, 6/12, 2x4 SPF No. 2, 24 in o.c., 30 psf snow), hand check of C3-4 under D + S
 
-K = 0.6908 (E7.2-1, Na = Nb = 4), L = 93.91 in, L' = 64.87 in, L'/d = 18.53. CT = 1 + 2300 (64.87) / (0.59 x 1.4e6) = 1.181. E'min = 510,000 x 1.10 x 1.181 = 662,500 psi, FcE = 0.822 x 662,500 / 18.53^2 = 1,585 psi. Fc* = 1150 x 1.15 x 1.15 x 1.10 = 1,673 psi, CP = 0.672, Fc' = 1,124 psi. Km = 1.30 (row 2, capped), Fb* = 875 x 1.5 x 1.15 x 1.15 x 1.30 = 2,257 psi. The governing station is 2.3 in inside the panel (the first station away from the panel point, where the end moment of 4,313 in-lb has only fallen to 3,712): fc = 2,236 / 5.25 = 426 psi, fb = 3,712 / 3.0625 = 1,212 psi, CSI = (426/1124)^2 + 1212 / (2257 (1 - 426/1585)) = 0.144 + 0.735 = 0.88. At the panel point itself (fb = 1,408 psi, Fc' = Fc*, no amplification) the check is (426/1673)^2 + 1408/2257 = 0.69.
+K = 0.6908 (E7.2-1, Na = Nb = 4), L = 93.91 in, L' = 64.87 in, L'/d = 18.53. CT = 1 + 2300 (64.87) / (0.59 x 1.4e6) = 1.181. E'min = 510,000 x 1.10 x 1.181 = 662,500 psi, FcE = 0.822 x 662,500 / 18.53^2 = 1,585 psi. Fc* = 1150 x 1.15 x 1.15 x 1.10 = 1,673 psi, CP = 0.672, Fc' = 1,124 psi. Km = 1.30 (row 2, capped), Fb* = 875 x 1.5 x 1.15 x 1.15 x 1.30 = 2,257 psi. The governing station is 2.3 in inside the panel (the first station away from the panel point, where the end moment of 4,186 in-lb has only fallen to 3,596): fc = 2,191 / 5.25 = 417 psi, fb = 3,596 / 3.0625 = 1,174 psi, CSI = (417/1124)^2 + 1174 / (2257 (1 - 417/1585)) = 0.138 + 0.706 = 0.84. At the panel point itself (fb = 1,367 psi, Fc' = Fc*, no amplification) the check is (417/1673)^2 + 1367/2257 = 0.67.
 
 ## Shear
 
