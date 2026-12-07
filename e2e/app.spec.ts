@@ -53,7 +53,7 @@ for (const [name, url] of Object.entries(targets)) {
       const errors = watchErrors(page);
       await page.goto(url);
       await expect(page.locator('#game canvas')).toBeVisible();
-      await expect(page.locator('.tab')).toHaveCount(9);
+      await expect(page.locator('.tab')).toHaveCount(10);
       await expect.poll(() => canvasHasTruss(page), { timeout: 10_000 }).toBe(true);
       expect(errors).toEqual([]);
     });

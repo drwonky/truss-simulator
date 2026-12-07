@@ -36,6 +36,8 @@ export interface ChecksPanel {
   select(memberId: string | null): void;
   onSelect(cb: (memberId: string) => void): void;
   getSettings(): ChecksSettings;
+  /** Replace the settings (does not fire onSettings). */
+  setSettings(settings: Partial<ChecksSettings>): void;
   destroy(): void;
 }
 
@@ -90,10 +92,12 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
   settingsBox.setAttribute('open', '');
   settingsBox.append(el('summary', {}, 'Settings'));
   const fields = el('div', { class: 'ui-checks-fields' });
-  const numberField = (label: string, hint: string, value: number, min: number, step: number, set: (v: number) => void): void => {
+  const inputs = new Map<keyof ChecksSettings, HTMLInputElement>();
+  const numberField = (key: keyof ChecksSettings, label: string, hint: string, value: number, min: number, step: number, set: (v: number) => void): void => {
     const id = nextId('ui-chk');
     const wrap = el('div', { class: 'ui-field' });
     const input = el('input', { id, type: 'number', class: 'ui-input', min: String(min), step: String(step), value: String(value), inputmode: 'decimal' });
+    inputs.set(key, input);
     input.addEventListener('change', () => {
       const v = Number(input.value);
       const ok = Number.isFinite(v) && v >= min && input.value.trim() !== '';
@@ -105,8 +109,8 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     wrap.append(el('label', { for: id, class: 'ui-label' }, label), input, el('div', { class: 'ui-hint' }, hint));
     fields.append(wrap);
   };
-  numberField('Live load deflection limit, L / n', 'Snow, roof live and other live loads alone. Typical: 240.', settings.liveLimit, 1, 10, (v) => (settings.liveLimit = v));
-  numberField('Total load deflection limit, L / n', 'Dead plus live load. Typical: 180.', settings.totalLimit, 1, 10, (v) => (settings.totalLimit = v));
+  numberField('liveLimit', 'Live load deflection limit, L / n', 'Snow, roof live and other live loads alone. Typical: 240.', settings.liveLimit, 1, 10, (v) => (settings.liveLimit = v));
+  numberField('totalLimit', 'Total load deflection limit, L / n', 'Dead plus live load. Typical: 180.', settings.totalLimit, 1, 10, (v) => (settings.totalLimit = v));
   settingsBox.append(fields);
 
   const help = el('details', { class: 'ui-checks-help' });
@@ -342,6 +346,18 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
       cb = fn;
     },
     getSettings: () => ({ ...settings }),
+    setSettings(next) {
+      for (const key of ['liveLimit', 'totalLimit'] as const) {
+        const v = next[key];
+        if (v === undefined || !Number.isFinite(v)) continue;
+        settings[key] = v;
+        const input = inputs.get(key);
+        if (input) {
+          input.value = String(v);
+          input.setAttribute('aria-invalid', 'false');
+        }
+      }
+    },
     destroy() {
       root.remove();
     },

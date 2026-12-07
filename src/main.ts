@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { MainScene } from '@/render/MainScene';
 import type { FitInsets, FrameInfo, SceneView } from '@/render/MainScene';
 import type { VizSettings } from '@/viz';
-import { runPipeline } from '@/app';
+import { runPipeline, browserStorage, DesignStore, MemoryStorage, type DesignInput } from '@/app';
 import type { LoadInput } from '@/analysis/types';
 import { getSnowRegions } from '@/data';
 import { defaultLoadInputs, roofSides, roofWidthFt, topChordSlopesDeg } from '@/loads';
@@ -12,7 +12,7 @@ import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { runChecks } from '@/design';
-import { createChecksPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -25,6 +25,7 @@ const TABS = [
   'Loads',
   'Results',
   'Checks',
+  'Designs',
 ] as const;
 
 function el(id: string): HTMLElement {
@@ -101,7 +102,10 @@ const DEFAULT_VIZ_SETTINGS: VizSettings = {
   selected: null,
 };
 
+declare const __APP_VERSION__: string;
+
 function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch) => void): void {
+  let scheduleAutosave: () => void = () => undefined;
   const state: AppState = {
     templateId: 'fink',
     params: {},
@@ -126,19 +130,21 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     onSettings: () => recompute(),
   });
   const wallsPanel = createWallsPanel(panels['Walls & Beams']);
+  /** Every input of the working design (what a saved design holds). */
+  const currentInput = (): DesignInput => ({
+    templateId: state.templateId,
+    params: state.params,
+    loads: state.loads,
+    heelFixity: state.heelFixity,
+    heelStiffness: state.heelStiffness,
+    connection: state.connection,
+    bolt: state.bolt,
+    checks: checksPanel.getSettings(),
+    walls: wallsPanel.getInput(),
+  });
   // Report downloads (PDF and JSON): built from the same inputs the panels hold.
   createReportButtons(reportBox, {
-    getInput: () => ({
-      templateId: state.templateId,
-      params: state.params,
-      loads: state.loads,
-      heelFixity: state.heelFixity,
-      heelStiffness: state.heelStiffness,
-      connection: state.connection,
-      bolt: state.bolt,
-      checks: checksPanel.getSettings(),
-      walls: wallsPanel.getInput(),
-    }),
+    getInput: () => currentInput(),
   });
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
@@ -166,6 +172,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
+    designsPanel?.notifyChanged();
+    scheduleAutosave();
   };
 
   // Template tab: picker + generated parameter form.
@@ -261,7 +269,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   };
   const connPanel = document.createElement('div');
   panels['Material & Connections'].append(connPanel);
-  createSchemaForm(connPanel, connSchema, {}, (values) => {
+  const connForm = createSchemaForm(connPanel, connSchema, {}, (values) => {
     state.connection = values.connection as ConnectionChoice;
     state.bolt = {
       diameter: Number(values.boltDiameter),
@@ -295,13 +303,71 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       },
     },
   };
-  createSchemaForm(panels['Material & Connections'], heelSchema, {}, (values) => {
+  const heelForm = createSchemaForm(panels['Material & Connections'], heelSchema, {}, (values) => {
     state.heelFixity = values.heelFixity as HeelFixity;
     state.heelStiffness = values.heelStiffness as number;
     recompute();
   });
 
-  recompute();
+  // Designs tab: saved designs in localStorage, and the autosaved last session.
+  const real = browserStorage();
+  const store = new DesignStore(real ?? new MemoryStorage(), { appVersion: __APP_VERSION__ });
+  let designsPanel: ReturnType<typeof createDesignsPanel> | null = null;
+
+  /** Put a design into every panel; the caller recomputes. */
+  const applyInput = (input: DesignInput): void => {
+    state.templateId = input.templateId;
+    state.params = { ...input.params };
+    picker.value = input.templateId;
+    showTemplate();
+    state.loads = structuredClone(input.loads);
+    loadsPanel.setInputs(state.loads);
+    state.heelFixity = input.heelFixity;
+    state.heelStiffness = input.heelStiffness;
+    state.connection = input.connection;
+    state.bolt = { ...input.bolt };
+    connForm.setValues({
+      connection: input.connection,
+      boltDiameter: String(input.bolt.diameter),
+      boltsPerPiece: input.bolt.perPiece,
+      plateThickness: String(input.bolt.plateThickness),
+    });
+    heelForm.setValues({ heelFixity: input.heelFixity, heelStiffness: input.heelStiffness });
+    checksPanel.setSettings(input.checks);
+    wallsPanel.setInput(input.walls);
+    recompute();
+  };
+
+  const session = store.loadSession();
+  let autosave: ReturnType<typeof setTimeout> | undefined;
+  const writeSession = (): void => {
+    const cur = designsPanel?.getCurrent() ?? null;
+    try {
+      store.saveSession({ input: currentInput(), currentId: cur?.id ?? null, baseline: cur?.baseline ?? null });
+    } catch {
+      /* the autosave is best effort; the Designs tab reports real save failures */
+    }
+  };
+  scheduleAutosave = (): void => {
+    clearTimeout(autosave);
+    autosave = setTimeout(writeSession, 400);
+  };
+  window.addEventListener('pagehide', () => {
+    clearTimeout(autosave);
+    if (designsPanel) writeSession();
+  });
+
+  designsPanel = createDesignsPanel(panels.Designs, {
+    store,
+    getInput: currentInput,
+    applyInput,
+    memoryOnly: real === null,
+    current: session?.currentId ? { id: session.currentId, baseline: session.baseline } : null,
+    onCurrentChange: () => scheduleAutosave(),
+  });
+  if (session) applyInput(session.input);
+  else recompute();
+  designsPanel.notifyChanged();
 }
 
 function setupSplitBar(onResize: () => void): void {

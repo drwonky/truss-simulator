@@ -9,3 +9,4 @@ export * from './checksPanel';
 export * from './wallsPanel';
 export * from './wallSketch';
 export * from './reportButtons';
+export * from './designsPanel';

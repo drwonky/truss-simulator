@@ -25,6 +25,8 @@ export interface WallsPanel {
   /** Recompute for a new truss analysis (null clears the results). */
   update(run: AnalysisRun | null, truss: TrussModel | null): void;
   getInput(): WallInput;
+  /** Replace the inputs (does not fire onChange) and recompute. */
+  setInput(next: WallInput): void;
   getDesign(): WallDesign | null;
   destroy(): void;
 }
@@ -385,6 +387,31 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       render();
     },
     getInput: () => input,
+    setInput(next) {
+      const n = structuredClone(next);
+      input.option = n.option;
+      input.wall = n.wall;
+      input.wallLength = n.wallLength;
+      Object.assign(input.stud, n.stud);
+      Object.assign(input.postBeam, n.postBeam);
+      forms[0]?.setValues({ option: n.option, wallLength: n.wallLength, lumber: n.stud.lumber });
+      forms[1]?.setValues({ studSize: n.stud.size, studSpacing: String(n.stud.spacing), wallHeight: n.stud.height, wallWeight: n.stud.wallWeightPsf });
+      const p = n.postBeam;
+      forms[2]?.setValues({
+        connection: p.connection,
+        material: p.material,
+        postSpacing: p.postSpacing,
+        postHeight: p.postHeight,
+        postSpecies: p.postSpecies,
+        boltDiameter: String(p.boltDiameter),
+        notchDepth: p.notchDepth,
+        lateralPercent: p.lateralPercent,
+        liveLimit: p.liveLimit,
+        totalLimit: p.totalLimit,
+      });
+      sync();
+      render();
+    },
     getDesign: () => design,
     destroy() {
       for (const f of forms) f.destroy();
