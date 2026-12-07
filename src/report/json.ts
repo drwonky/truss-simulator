@@ -4,7 +4,8 @@
  * in inches, pounds and psi); Infinity becomes null as JSON has no infinity. Pure.
  */
 import type { Report } from './types';
-import type { ReportInput } from './data';
+import type { UnbalancedPlan } from '@/loads';
+import { unbalancedPlans, type ReportInput } from './data';
 
 export const JSON_SCHEMA_ID = 'truss-simulator-design/1';
 
@@ -45,6 +46,12 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
         equilibriumError: c.outcome.ok ? c.outcome.equilibriumError : null,
       })),
       envelope: run.envelope,
+      // ASCE 7 section 7.6.1 unbalanced snow: one entry per snow input with the unbalanced flag.
+      snowUnbalanced: input.loads.flatMap((l) =>
+        l.type === 'snow' && l.unbalanced
+          ? [{ id: l.id, heavyLeft: planJson(unbalancedPlans(l, run.ctx)[0]), heavyRight: planJson(unbalancedPlans(l, run.ctx)[1]) }]
+          : [],
+      ),
     },
     checks: {
       summary: checks.summary,
@@ -64,4 +71,10 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
 
 export function reportToJson(report: Report, input: ReportInput): string {
   return JSON.stringify(reportToObject(report, input), null, 2);
+}
+
+function planJson(p: UnbalancedPlan | undefined): unknown {
+  if (!p || p.kind === 'legacy') return { rule: 'simplified (pg unknown): leeward 1.5x, windward 0.3x' };
+  const { steps, ...r } = p.result;
+  return { ...r, required: p.kind === 'asce', pgSource: p.ground.source, steps };
 }

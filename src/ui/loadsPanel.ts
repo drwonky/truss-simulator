@@ -1,6 +1,7 @@
 import type { LoadInput, LoadInputType } from '@/analysis/types';
 import type { LoadCaseId } from '@/model/types';
 import { formatForce, formatLength, formatPressure, parseLength } from '@/units';
+import { computeUnbalanced, resolveGroundSnow } from '@/loads/unbalanced';
 import { SNOW_EDITIONS, THERMAL_LABELS, computeSnowForSlopes, DEFAULT_SNOW_CALC, type SnowCalcInput } from '@/loads/snow';
 import { el, nextId } from './dom';
 import { createQuantityField } from './fields';
@@ -18,6 +19,13 @@ export interface LoadsPanelOptions {
   /** Top chord slopes in degrees (for the ASCE 7 snow calculator) and eave-to-ridge distance in feet. */
   roofSlopes?: number[];
   roofWidthFt?: number;
+  /** Eave-to-ridge distance W (ft) and mean slope (deg) of each roof side, for the unbalanced snow preview. */
+  roofSides?: RoofSides;
+}
+
+export interface RoofSides {
+  left: { W: number; thetaDeg: number };
+  right: { W: number; thetaDeg: number };
 }
 
 export interface LoadsPanel {
@@ -25,7 +33,7 @@ export interface LoadsPanel {
   /** Replace the list (does not fire onChange). */
   setInputs(inputs: LoadInput[]): void;
   /** New roof geometry for the snow calculator (does not fire onChange). */
-  setRoof(slopesDeg: number[], widthFt: number): void;
+  setRoof(slopesDeg: number[], widthFt: number, sides?: RoofSides): void;
   destroy(): void;
 }
 
@@ -103,7 +111,7 @@ function summary(l: LoadInput, roof?: { slopes: number[]; widthFt: number }): st
 
 export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions): LoadsPanel {
   let inputs: LoadInput[] = opts.inputs.map((l) => structuredClone(l));
-  const roof = { slopes: opts.roofSlopes ?? [], widthFt: opts.roofWidthFt ?? 0 };
+  const roof: { slopes: number[]; widthFt: number; sides?: RoofSides } = { slopes: opts.roofSlopes ?? [], widthFt: opts.roofWidthFt ?? 0, ...(opts.roofSides ? { sides: opts.roofSides } : {}) };
   const snowSteps = new Map<string, () => void>();
   const sumOf = (l: LoadInput): string => summary(l, roof);
   const root = el('div', { class: 'ui-loads' });
@@ -159,10 +167,49 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
     box.checked = Boolean(l.unbalanced);
     box.addEventListener('change', () => {
       replace(l.id, (x) => ({ ...x, unbalanced: box.checked }) as LoadInput);
-      sum.textContent = sumOf(inputs.find((x) => x.id === l.id) ?? l);
+      render();
     });
-    wrap.append(box, el('label', { for: cid, class: 'ui-label' }, 'Unbalanced'));
+    wrap.append(box, el('label', { for: cid, class: 'ui-label' }, 'Unbalanced (ASCE 7 section 7.6.1, hip and gable roofs)'));
     body.append(wrap);
+    if (!l.unbalanced) return;
+    const cur = (): Extract<LoadInput, { type: 'snow' }> => (inputs.find((x) => x.id === l.id) as Extract<LoadInput, { type: 'snow' }> | undefined) ?? l;
+    const preview = el('div', { class: 'ui-snow-steps', 'aria-live': 'polite' });
+    const showPreview = (): void => {
+      const c = cur();
+      const g = resolveGroundSnow(c);
+      const kids: HTMLElement[] = [];
+      if (!g) {
+        kids.push(el('p', { class: 'ui-hint' }, 'Enter the ground snow load pg to use the ASCE 7 procedure; without it a simplified rule is used (leeward 1.5x, windward 0.3x of the balanced load).'));
+      } else if (roof.sides) {
+        const lee = roof.sides.left;
+        const r = computeUnbalanced({ edition: g.edition, pg: g.pg, Is: g.Is, W: lee.W, thetaDeg: lee.thetaDeg, rafterRule: c.rafterRule === true });
+        const list = el('ul', { class: 'ui-snow-step-list' });
+        for (const t of [`Ground snow load: ${g.source}`, ...r.steps]) list.append(el('li', {}, t));
+        kids.push(list);
+      }
+      preview.replaceChildren(...kids);
+    };
+    snowSteps.set(`${l.id}:unbal`, showPreview);
+    if (!l.calc) {
+      body.append(
+        createQuantityField({ label: 'Ground snow load pg (for the unbalanced procedure)', kind: 'pressure', value: l.pg ?? 0, minimum: 0, onValue: (v) => {
+          replace(l.id, (x) => ({ ...x, pg: v }) as LoadInput);
+          showPreview();
+        } }).el,
+      );
+    }
+    const rid = nextId('ui-chk');
+    const rbox = el('input', { id: rid, type: 'checkbox', class: 'ui-checkbox' });
+    rbox.checked = l.rafterRule === true;
+    rbox.addEventListener('change', () => {
+      replace(l.id, (x) => ({ ...x, rafterRule: rbox.checked }) as LoadInput);
+      showPreview();
+    });
+    const rwrap = el('div', { class: 'ui-field ui-check' });
+    rwrap.append(rbox, el('label', { for: rid, class: 'ui-label' }, 'Members are simply supported prismatic rafters (allows the W ≤ 20 ft rule; not for trusses)'));
+    body.append(rwrap, preview);
+    showPreview();
+    sum.textContent = sumOf(cur());
   }
 
   /** ASCE 7 calculator fields and the live calculation steps. */
@@ -190,7 +237,8 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
     body.append(
       createQuantityField({ label: valueLabel, kind: 'pressure', value: c.value, minimum: 0, onValue: (v) => set({ value: v }, false) }).el,
     );
-    if (c.start === 'pg') {
+    if (c.start === 'pg' || l.unbalanced) {
+      if (c.start === 'pf') body.append(el('p', { class: 'ui-hint' }, 'Used only to back-calculate pg from pf for the unbalanced snow procedure:'));
       selectField(body, 'Exposure category', [['B', 'B'], ['C', 'C'], ['D', 'D']], c.exposure, (v) => set({ exposure: v as SnowCalcInput['exposure'] }, false));
       selectField(body, 'Roof exposure', [['fully', 'Fully exposed'], ['partially', 'Partially exposed'], ['sheltered', 'Sheltered']], c.roofExposure, (v) => set({ roofExposure: v as SnowCalcInput['roofExposure'] }, false));
       if (c.edition !== 'asce7-22') {
@@ -383,9 +431,10 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
 
   return {
     getInputs: () => inputs.map((l) => structuredClone(l)),
-    setRoof(slopes, widthFt) {
+    setRoof(slopes, widthFt, sides) {
       roof.slopes = slopes;
       roof.widthFt = widthFt;
+      if (sides) roof.sides = sides;
       for (const f of snowSteps.values()) f();
     },
     setInputs(next) {

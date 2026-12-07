@@ -35,7 +35,15 @@ Example (5/12 roof, 22.6 degrees, pf 25 psf, Ct 1.1): non-slippery gives Cs = 1.
 
 ### Unbalanced snow
 
-The **Unbalanced** checkbox adds the leeward-heavy cases with a fixed-factor approximation (leeward 1.5 times, windward 0.3 times the balanced load of that slope, split at the peak). It is not the ASCE 7 section 7.6.1 procedure (no slope limits, drift surcharge or the 20 ft rafter rule); check the governing code case yourself.
+The **Unbalanced** checkbox adds two extra cases, heavy side left and heavy side right, following ASCE 7 section 7.6.1 (7-10 and 7-16; 7-22 section 7.6.1 is the same procedure). It needs the ground snow load pg: the calculator starting from pg uses it as entered, the calculator starting from pf back-calculates pg = pf / (0.7 Ce Ct Is) (no Is in 7-22), and a directly entered snow load has its own **Ground snow load pg** field. With no pg the old simplified rule is used (leeward 1.5 times, windward 0.3 times the balanced load) and the report says so.
+
+- **Slope limits.** Required only for roof slopes from 1/2 on 12 (2.38 degrees) to 7 on 12 (30.26 degrees). Outside that range no unbalanced case is made. W is the horizontal eave-to-ridge distance of each side; each side uses its own mean slope.
+- **General case (trusses, and any W over 20 ft).** Windward side 0.3 ps, leeward side ps, plus a rectangular surcharge on the leeward side next to the ridge: hd γ / sqrt(S) psf over 8 hd sqrt(S) / 3 ft, where hd = 0.43 W^(1/3) (pg + 10)^(1/4) - 1.5 ft (Eq. 7.7-1 with lu = W), γ = 0.13 pg + 14 pcf (at most 30) and S = run/rise.
+- **Rafter rule.** W of 20 ft or less with simply supported prismatic rafters spanning ridge to eave: windward 0, leeward Is pg uniform (pg in 7-22). A truss is not a prismatic member, so the rule is not used for trusses. For an A-frame rafter pair, tick **Members are simply supported prismatic rafters**; the rule applies only if W is 20 ft or less.
+- **Templates.** Mono-slope roofs have no ridge and no unbalanced case. Dual pitch is treated as a gable with each side's own W and slope. Gambrel and other multi-slope sides are treated as a gable using the mean slope of each side, which is an approximation (7.6.2 curved and 7.6.3 multiple-fold roofs are not modelled).
+- The 7-22 drift equation is taken as the 7-16 one; check it against the 7-22 text. The report and the JSON export show W, the rule applied, pg, hd, gamma, S, the surcharge and its width, and the windward and leeward loads.
+
+Example: 36 ft span, 5 on 12, pf 25 psf, Ce 1.0, Ct 1.1, Is 1.0 gives pg = 32.47 psf and W = 18 ft. General case: hd = 1.38 ft, γ = 18.2 pcf, S = 2.4, surcharge 16.2 psf over 5.69 ft, windward 7.5 psf, leeward 25 psf. Rafter rule: windward 0, leeward 32.47 psf.
 
 ## Limits
 

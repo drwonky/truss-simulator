@@ -4,13 +4,12 @@
  * designWall, the sketch renderer) and only formats their results; nothing is recomputed
  * differently here. pdf.ts lays the Report out; json.ts exports it.
  */
-import type { AnalysisRun, Combination, LoadInput } from '@/analysis/types';
+import type { AnalysisContext, AnalysisRun, Combination, LoadInput } from '@/analysis/types';
 import { runPipeline } from '@/app';
 import { getLumberSizeFactor, getLumberValues, getPlate, getSection } from '@/data';
 import { lumberLabel } from '@/data/lumberLabel';
 import {
   adjustedValues,
-  DEFAULT_BEARING_WIDTH,
   DEFAULT_LIVE_LIMIT,
   DEFAULT_TOTAL_LIMIT,
   nominalWidth,
@@ -22,9 +21,9 @@ import type { BoltSpec, ConnectionChoice } from '@/design/types';
 import type { WallDesign, WallInput } from '@/design/walls';
 import { assemblyFactLines, beamName, defaultWallInput, designWall, itemOk, wallLoadNotes, inchesText as wallInches } from '@/design/walls';
 import type { ProgressiveEvent } from '@/design/progressive';
-import { computeSnowForSlopes, getLoadType, registerLoadTypes, roofWidthFt, topChordSlopesDeg } from '@/loads';
+import { computeSnowForSlopes, getLoadType, planUnbalanced, registerLoadTypes, roofWidthFt, topChordSlopesDeg, type UnbalancedPlan } from '@/loads';
 import { memberName } from '@/model/numbering';
-import type { HeelFixity, TrussMember, TrussModel } from '@/model/types';
+import type { HeelFixity, TrussMember, TrussModel, TrussNode } from '@/model/types';
 import { DEFAULT_SKETCH_STYLE, renderFrame } from '@/render/sketch';
 import { defaultParams, getTemplate } from '@/templates';
 import type { ParamSpec, TemplateParams } from '@/templates';
@@ -222,6 +221,28 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
     blocks.push({ kind: 'list', items: r.steps });
     for (const note of r.notes) blocks.push(para(note, 'note'));
   }
+  for (const l of input.loads) {
+    if (l.type !== 'snow' || !l.unbalanced) continue;
+    blocks.push(heading('Unbalanced snow load (ASCE 7 section 7.6.1)'));
+    const plans = unbalancedPlans(l, run.ctx);
+    if (plans.every((p) => p.kind === 'legacy')) {
+      blocks.push(para('Ground snow load pg was not given, so the simplified rule was used: leeward 1.5 times and windward 0.3 times the balanced load, split at the peak. This is not the ASCE 7 procedure; enter pg (or use the calculator) to get section 7.6.1.', 'note'));
+      continue;
+    }
+    const lines: string[] = [];
+    const [pl, pr] = plans;
+    if (pl && pl.kind !== 'legacy') lines.push(`Ground snow load: ${pl.ground.source}`);
+    const same = pl && pr && pl.kind !== 'legacy' && pr.kind !== 'legacy' && pl.result.steps.slice(1).join() === pr.result.steps.slice(1).join();
+    if (same) lines.push(...(pl as Extract<UnbalancedPlan, { result: unknown }>).result.steps);
+    else {
+      for (const [name, p] of [['Heavy side left', pl], ['Heavy side right', pr]] as const) {
+        if (p && p.kind !== 'legacy') lines.push(`${name}:`, ...p.result.steps);
+      }
+    }
+    blocks.push({ kind: 'list', items: lines });
+    if (!l.rafterRule) blocks.push(para('The W ≤ 20 ft rule applies to simply supported prismatic rafters spanning ridge to eave. A truss is not a prismatic member, so the general case is used. For an A-frame rafter pair, tick the rafter rule on the snow load.', 'note'));
+    blocks.push(para('Windward and leeward sides are separate load cases (heavy left, heavy right). Hip and gable roofs only; roofs with a single slope have no unbalanced case.', 'note'));
+  }
   const caseRows = run.cases.map((c, i) => [c.id, c.label, c.type, nd(caseTotal(run, i), 0)]);
   blocks.push(table('cases', 'Load cases applied to one truss', [L('Case'), L('Label'), L('Type'), R('Total downward load (lb)')], caseRows, undefined, `Area loads (psf) are converted to line loads with the truss spacing of ${ftIn(truss.spacing)}. Snow and roof live loads act on the horizontal projection, dead loads along the member.`));
   const comboRows = run.combos.map((c) => [c.combo.label, termsText(c.combo), nd(c.combo.CD, 2), c.outcome.ok ? 'solved' : `not solved: ${c.outcome.message}`]);
@@ -256,6 +277,8 @@ function safeDescribe(f: (i: LoadInput) => string, l: LoadInput): string {
 
 interface KeyDims {
   span: number | null;
+  /** Industry heel height at the outside face of the left wall: bottom of the bottom chord to top of the top chord (null if unknown). */
+  heelEdge: number | null;
   overall: number;
   overhangL: number;
   overhangR: number;
@@ -265,13 +288,47 @@ interface KeyDims {
   pitches: string[];
 }
 
+/**
+ * The heel height as the truss industry quotes it: at the outside face of the left wall (x = `face`),
+ * from the bottom edge of the bottom chord to the top edge of the top chord. The member centre lines
+ * are offset by half their depth (perpendicular to the member).
+ */
+function heelEdgeHeight(truss: TrussModel, face: number | undefined): number | null {
+  if (face === undefined) return null;
+  const nodeOf = new Map(truss.nodes.map((n) => [n.id, n]));
+  const heel = truss.joints.filter((j) => j.isHeel).map((j) => nodeOf.get(j.node)).filter((n): n is TrussNode => n !== undefined).sort((a, b) => a.x - b.x)[0];
+  if (!heel) return null;
+  /** Height of the member's centre line at x, and half its vertical depth there, for the member that leaves the heel inward. */
+  const edgeAt = (role: TrussMember['role'], sign: 1 | -1): number | null => {
+    for (const m of truss.members) {
+      if (m.role !== role || (m.start !== heel.id && m.end !== heel.id)) continue;
+      const other = nodeOf.get(m.start === heel.id ? m.end : m.start);
+      if (!other || other.x <= heel.x + 1e-6) continue;
+      const slope = (other.y - heel.y) / (other.x - heel.x);
+      const half = getSection(m.section).d / 2 / Math.cos(Math.atan(slope));
+      return heel.y + slope * (face - heel.x) + sign * half;
+    }
+    return null;
+  };
+  const top = edgeAt('topChord', 1);
+  if (top === null) return null;
+  return top - (edgeAt('bottomChord', -1) ?? 0);
+}
+
 function keyDimensions(truss: TrussModel): KeyDims {
   const xs = truss.nodes.map((n) => n.x);
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);
   const nodeOf = new Map(truss.nodes.map((n) => [n.id, n]));
-  const sx = truss.supports.map((s) => nodeOf.get(s.node)?.x).filter((x): x is number => x !== undefined).sort((a, b) => a - b);
-  const sy = truss.supports.map((s) => nodeOf.get(s.node)?.y).filter((y): y is number => y !== undefined);
+  // Support nodes are bearing centres: the outside faces of the walls are half a bearing width further out.
+  const faces = truss.supports
+    .map((s) => ({ x: nodeOf.get(s.node)?.x, bw: s.bearingWidth }))
+    .filter((f): f is { x: number; bw: number } => f.x !== undefined)
+    .sort((a, b) => a.x - b.x);
+  const sx = faces.length >= 2 ? [faces[0]!.x - faces[0]!.bw / 2, faces[faces.length - 1]!.x + faces[faces.length - 1]!.bw / 2] : faces.map((f) => f.x);
+  const heelNodes = truss.joints.filter((j) => j.isHeel).map((j) => nodeOf.get(j.node)).filter((n): n is TrussNode => n !== undefined);
+  const sy = (heelNodes.length > 0 ? heelNodes : truss.supports.map((s) => nodeOf.get(s.node)).filter((n): n is TrussNode => n !== undefined)).map((n) => n.y);
+  // Heel working point height (bearing level = bottom edge of the bottom chord = 0).
   const heel = sy.length ? Math.min(...sy) : Math.min(...truss.nodes.map((n) => n.y));
   const peak = Math.max(...truss.nodes.map((n) => n.y));
   const slopes = new Map<string, number>();
@@ -283,6 +340,7 @@ function keyDimensions(truss: TrussModel): KeyDims {
     slopes.set(ang.toFixed(3), ang);
   }
   return {
+    heelEdge: heelEdgeHeight(truss, sx[0]),
     span: sx.length >= 2 ? sx[sx.length - 1]! - sx[0]! : null,
     overall: maxX - minX,
     overhangL: sx.length ? sx[0]! - minX : 0,
@@ -346,10 +404,11 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
     title: 'Key dimensions',
     columns: 3,
     items: [
-      kv('Span, bearing to bearing', k.span !== null ? `${ftIn(k.span)}  (${inch(k.span)})` : 'n/a'),
+      kv('Span, out to out of bearings', k.span !== null ? `${ftIn(k.span)}  (${inch(k.span)})` : 'n/a'),
       kv('Overall length, tip to tip', `${ftIn(k.overall)}  (${inch(k.overall)})`),
       kv('Overhang, left / right', `${ftIn(k.overhangL)} / ${ftIn(k.overhangR)}`),
-      kv('Heel height (bearing level to heel working point)', `${ftIn(k.heel)}  (${inch(k.heel)})`),
+      ...(k.heelEdge !== null ? [kv('Heel height (outside face: bottom of bottom chord to top of top chord)', `${ftIn(k.heelEdge)}  (${inch(k.heelEdge)})`)] : []),
+      kv('Heel working point height (chord centre lines meet)', `${ftIn(k.heel)}  (${inch(k.heel)})`),
       kv('Rise, heel to peak', `${ftIn(k.rise)}  (${inch(k.rise)})`),
       kv('Overall height at the peak working point', `${ftIn(k.height)}`),
       kv('Top chord pitch', k.pitches.join(', ') || 'n/a'),
@@ -966,7 +1025,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   const checks = runChecks(run, truss, {
     liveLimit: input.checks?.liveLimit ?? DEFAULT_LIVE_LIMIT,
     totalLimit: input.checks?.totalLimit ?? DEFAULT_TOTAL_LIMIT,
-    bearingWidth: input.checks?.bearingWidth ?? DEFAULT_BEARING_WIDTH,
+    ...(input.checks?.bearingWidth !== undefined ? { bearingWidth: input.checks.bearingWidth } : {}),
     ...(joints ? { bolted: joints } : {}),
   });
   const walls = designWall(run, truss, input.walls ?? defaultWallInput());
@@ -1009,7 +1068,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
       para(`${checks.summary.ok ? 'PASS' : 'FAILS'}: ${checks.summary.headline}`, checks.summary.ok ? 'ok' : 'fail'),
       { kind: 'keyvalue', title: 'At a glance', columns: 3, items: [
         { label: 'Truss type', value: template.name },
-        { label: 'Span (bearing to bearing)', value: k.span !== null ? ftIn(k.span) : 'n/a' },
+        { label: 'Span (out to out of bearings)', value: k.span !== null ? ftIn(k.span) : 'n/a' },
         { label: 'Overall length', value: ftIn(k.overall) },
         { label: 'Top chord pitch', value: k.pitches.join(', ') || 'n/a' },
         { label: 'Rise (heel to peak)', value: ftIn(k.rise) },
@@ -1028,10 +1087,11 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     blocks: [
       { kind: 'drawing', id: 'engineering', title: 'Dimensioned drawing', caption: `${template.name}, ${k.span !== null ? ftIn(k.span) : ''} span. Boards are drawn as the trimmed outlines of the cut list (end cuts against the faces they butt against). Member names (C = chord, W = web) are written along each member; circled numbers are panel points; the triangles are the bearings. Dimensions are horizontal and vertical distances between working points.` },
       { kind: 'keyvalue', title: 'Key dimensions', columns: 3, items: [
-        { label: 'Span, bearing to bearing', value: k.span !== null ? ftIn(k.span) : 'n/a' },
+        { label: 'Span, out to out of bearings', value: k.span !== null ? ftIn(k.span) : 'n/a' },
         { label: 'Overall length', value: ftIn(k.overall) },
         { label: 'Overhang left / right', value: `${ftIn(k.overhangL)} / ${ftIn(k.overhangR)}` },
-        { label: 'Heel height', value: ftIn(k.heel) },
+        ...(k.heelEdge !== null ? [{ label: 'Heel height', value: ftIn(k.heelEdge) }] : []),
+      { label: 'Heel working point height', value: ftIn(k.heel) },
         { label: 'Rise, heel to peak', value: ftIn(k.rise) },
         { label: 'Pitch', value: k.pitches.join(', ') || 'n/a' },
       ] },
@@ -1067,4 +1127,9 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
 export function reportFileName(report: Report, ext: 'pdf' | 'json'): string {
   const slug = report.meta.templateId.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
   return `truss-report-${slug}-${report.meta.date}.${ext}`;
+}
+
+/** Unbalanced plans (heavy left, heavy right) of a snow input, for the report and JSON. */
+export function unbalancedPlans(l: Extract<LoadInput, { type: 'snow' }>, ctx: AnalysisContext): UnbalancedPlan[] {
+  return [planUnbalanced(l, ctx, 'unbalL'), planUnbalanced(l, ctx, 'unbalR')];
 }

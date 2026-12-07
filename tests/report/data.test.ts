@@ -95,6 +95,19 @@ describe('buildReport', () => {
     expect(reportToJson(r, { templateId: 'fink', ...inp })).toContain('Fig 7.4-1b');
   });
 
+  it('unbalanced snow: report and JSON show the ASCE 7 7.6.1 calculation', () => {
+    const calc = { edition: 'asce7-16', start: 'pf', value: 25, exposure: 'C', roofExposure: 'partially', thermal: 'cold', riskCategory: 'II', slippery: false } as const;
+    const inp = { params: { pitch: riseToAngle(5) }, loads: [{ id: 'snow', type: 'snow' as const, psf: 25, calc, unbalanced: true }] };
+    const r = make(inp);
+    const text = r.sections.flatMap((x) => x.blocks.flatMap((b) => (b.kind === 'list' ? b.items : []))).join('\n');
+    expect(text).toContain('general case');
+    expect(text).toContain('pg = 32.47 psf');
+    expect(text).toMatch(/hd = /);
+    const obj = JSON.parse(reportToJson(r, { templateId: 'fink', ...inp })) as { analysis: { snowUnbalanced: { heavyLeft: { rule: string; pg: number } }[] } };
+    expect(obj.analysis.snowUnbalanced[0]!.heavyLeft.rule).toBe('general');
+    expect(obj.analysis.snowUnbalanced[0]!.heavyLeft.pg).toBeCloseTo(32.4675, 3);
+  });
+
   it('results match the app: the same pipeline, checks and walls', () => {
     const r = make();
     const template = getTemplate('fink')!;

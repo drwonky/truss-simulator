@@ -77,7 +77,18 @@ export interface XRange {
 export type LoadInput =
   | { id: string; type: 'tcdl'; psf: number }
   | { id: string; type: 'bcdl'; psf: number }
-  | { id: string; type: 'snow'; psf: number; regionId?: string; unbalanced?: boolean; calc?: SnowCalcInput }
+  | {
+      id: string;
+      type: 'snow';
+      psf: number;
+      regionId?: string;
+      unbalanced?: boolean;
+      calc?: SnowCalcInput;
+      /** Ground snow load pg (psf) for the ASCE 7 unbalanced procedure when the snow load is entered directly. */
+      pg?: number;
+      /** Members are simply supported prismatic rafters ridge to eave: allows the W <= 20 ft rule (7.6.1). */
+      rafterRule?: boolean;
+    }
   | { id: string; type: 'roofLive'; psf: number }
   | { id: string; type: 'person'; lb: number; x: number; chord?: 'top' | 'bottom'; caseType?: 'L' | 'Lr' }
   | { id: string; type: 'atticLive'; psf: number; range: XRange }

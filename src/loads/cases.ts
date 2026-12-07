@@ -9,9 +9,10 @@ import { getSnowRegions } from '@/data';
 import type { AnalysisLoad, LoadCase, LoadCaseId } from '@/model/types';
 import type { AnalysisContext, BuildLoadCases, LoadInput, XRange } from '@/analysis/types';
 import { computeSnow } from './snow';
+import { computeUnbalanced, resolveGroundSnow, type GroundSnow, type UnbalancedResult } from './unbalanced';
 import { chordElements, clipToElement, locateOnElements, type ChordElement, type ChordSide } from './chords';
 
-/** Leeward / windward multipliers of the balanced snow load for the unbalanced cases. */
+/** Leeward / windward multipliers of the legacy simplified unbalanced rule (used only when pg is unknown). */
 export const UNBALANCED_LEEWARD_FACTOR = 1.5;
 export const UNBALANCED_WINDWARD_FACTOR = 0.3;
 
@@ -113,31 +114,92 @@ function hasRidge(ctx: AnalysisContext): boolean {
   return ctx.xPeak > ctx.xMin + 1e-6 && ctx.xPeak < ctx.xMax - 1e-6;
 }
 
+/** Unbalanced snow plan of one snow input for one variant. */
+export type UnbalancedPlan =
+  | { kind: 'legacy' }
+  | { kind: 'asce'; result: UnbalancedResult; ground: GroundSnow; leewardLeft: boolean }
+  | { kind: 'notRequired'; result: UnbalancedResult; ground: GroundSnow; leewardLeft: boolean };
+
+/** Eave-to-ridge distance W (ft) and mean slope (deg) of the left and right roof sides. */
+export function roofSides(ctx: AnalysisContext): { left: { W: number; thetaDeg: number }; right: { W: number; thetaDeg: number } } {
+  const nodes = ctx.analysis.nodes;
+  const top = chordElements(ctx, 'top');
+  const yAt = (x: number): number => {
+    let best = 0;
+    let bd = Infinity;
+    for (const el of top) {
+      for (const id of [el.i, el.j]) {
+        const n = nodes.find((m) => m.id === id);
+        if (n && Math.abs(n.x - x) < bd) {
+          bd = Math.abs(n.x - x);
+          best = n.y;
+        }
+      }
+    }
+    return best;
+  };
+  const yP = yAt(ctx.xPeak);
+  const side = (x0: number): { W: number; thetaDeg: number } => {
+    const run = Math.abs(ctx.xPeak - x0);
+    return { W: run / 12, thetaDeg: run > 0 ? (Math.atan2(Math.abs(yP - yAt(x0)), run) * 180) / Math.PI : 0 };
+  };
+  return { left: side(ctx.xMin), right: side(ctx.xMax) };
+}
+
+/** The unbalanced plan of a snow input: ASCE 7 7.6.1 when pg is known, else the legacy fixed factors. */
+export function planUnbalanced(input: Extract<LoadInput, { type: 'snow' }>, ctx: AnalysisContext, variant: Exclude<Variant, 'balanced'>): UnbalancedPlan {
+  const ground = resolveGroundSnow(input);
+  if (!ground) return { kind: 'legacy' };
+  const sides = roofSides(ctx);
+  const leewardLeft = variant === 'unbalL';
+  const lee = leewardLeft ? sides.left : sides.right;
+  const result = computeUnbalanced({ edition: ground.edition, pg: ground.pg, Is: ground.Is, W: lee.W, thetaDeg: lee.thetaDeg, rafterRule: input.rafterRule === true });
+  return { kind: result.required ? 'asce' : 'notRequired', result, ground, leewardLeft };
+}
+
 /**
- * Snow on the top chord, projected. For the unbalanced variants the load is split at the peak:
- * the leeward (heavy) side gets 1.5x and the windward side 0.3x of the balanced load. 'unbalL' puts
- * the leeward side on the left of the peak, 'unbalR' on the right.
+ * Snow on the top chord, projected. For the unbalanced variants 'unbalL' puts the leeward (heavy) side
+ * on the left of the peak, 'unbalR' on the right.
  *
+ * With an ASCE 7 plan (pg known, section 7.6.1, see unbalanced.ts): rafter rule = windward 0, leeward
+ * Is.pg uniform; general case = windward 0.3 ps, leeward ps plus the rectangular drift surcharge next to
+ * the ridge. With no pg the legacy simplified rule applies (leeward 1.5x, windward 0.3x of the balanced
+ * load): no slope limits, no drift terms; the engineer of record must check the governing case.
  * With a calculator input (`calc`) each top chord element gets the ps of its own slope (Cs of that slope).
- *
- * SIMPLIFIED APPROXIMATION, not the ASCE 7 section 7.6.1 procedure: no roof-slope applicability
- * limits, no drift/surcharge or sliding-snow terms, no eave-to-ridge distance dependence. It is a
- * fixed-factor stand-in to exercise asymmetric loading; the engineer of record must check the
- * governing code case.
  */
-function snowLoads(g: Geometry, psfOf: (el: ChordElement) => number, variant: Variant, spacing: number): AnalysisLoad[] {
-  const unbal = variant !== 'balanced' && hasRidge(g.ctx);
+function snowLoads(g: Geometry, psfOf: (el: ChordElement) => number, variant: Variant, plan: UnbalancedPlan | null, spacing: number): AnalysisLoad[] {
   const { xPeak } = g.ctx;
-  const leftFactor = variant === 'unbalL' ? UNBALANCED_LEEWARD_FACTOR : UNBALANCED_WINDWARD_FACTOR;
-  const rightFactor = variant === 'unbalL' ? UNBALANCED_WINDWARD_FACTOR : UNBALANCED_LEEWARD_FACTOR;
-  return g.top.flatMap((el) => {
+  if (!plan || plan.kind === 'notRequired' || !hasRidge(g.ctx)) {
+    return g.top.flatMap((el) => lineLoads([el], 'projected', psfToLbPerIn(psfOf(el), spacing), -Infinity, Infinity));
+  }
+  if (plan.kind === 'legacy') {
+    const leftFactor = variant === 'unbalL' ? UNBALANCED_LEEWARD_FACTOR : UNBALANCED_WINDWARD_FACTOR;
+    const rightFactor = variant === 'unbalL' ? UNBALANCED_WINDWARD_FACTOR : UNBALANCED_LEEWARD_FACTOR;
+    return g.top.flatMap((el) => {
+      const w = psfToLbPerIn(psfOf(el), spacing);
+      return [
+        ...lineLoads([el], 'projected', w * leftFactor, -Infinity, xPeak),
+        ...lineLoads([el], 'projected', w * rightFactor, xPeak, Infinity),
+      ];
+    });
+  }
+  const r = plan.result;
+  const lw = plan.leewardLeft;
+  const out = g.top.flatMap((el) => {
     const w = psfToLbPerIn(psfOf(el), spacing);
-    if (!unbal) return lineLoads([el], 'projected', w, -Infinity, Infinity);
+    const leeW = r.rule === 'rafter' ? psfToLbPerIn(r.leewardUniform ?? 0, spacing) : w;
+    const winW = w * (r.windwardFactor ?? 0);
     return [
-      ...lineLoads([el], 'projected', w * leftFactor, -Infinity, xPeak),
-      ...lineLoads([el], 'projected', w * rightFactor, xPeak, Infinity),
+      ...lineLoads([el], 'projected', lw ? leeW : winW, -Infinity, xPeak),
+      ...lineLoads([el], 'projected', lw ? winW : leeW, xPeak, Infinity),
     ];
   });
+  if (r.rule === 'general' && r.surchargePsf && r.surchargeWidthFt) {
+    const width = Math.min(r.surchargeWidthFt, r.W) * 12;
+    const w = psfToLbPerIn(r.surchargePsf, spacing);
+    out.push(...lineLoads(g.top, 'projected', w, lw ? xPeak - width : xPeak, lw ? xPeak : xPeak + width));
+  }
+  return out;
 }
 
 /** Slope of each top chord element in degrees (from the analysis node coordinates). */
@@ -174,7 +236,7 @@ function loadsFromInput(g: Geometry, input: LoadInput, variant: Variant): Contri
         loads: lineLoads(g.bottom, 'global', psfToLbPerIn(input.psf, spacing), -Infinity, Infinity),
       };
     case 'snow': {
-      const v: Variant = input.unbalanced ? variant : 'balanced';
+      const plan = input.unbalanced && variant !== 'balanced' ? planUnbalanced(input, g.ctx, variant) : null;
       if (input.calc) {
         checkFinite(input, input.calc.value, input.calc.ct ?? 1);
         const deg = topChordSlopesDeg(g.ctx);
@@ -182,12 +244,12 @@ function loadsFromInput(g: Geometry, input: LoadInput, variant: Variant): Contri
         const W = roofWidthFt(g.ctx);
         return {
           type: 'S',
-          loads: snowLoads(g, (el) => computeSnow(input.calc!, slopes.get(el.element) ?? 0, W).ps, v, spacing),
+          loads: snowLoads(g, (el) => computeSnow(input.calc!, slopes.get(el.element) ?? 0, W).ps, variant, plan, spacing),
         };
       }
       const psf = resolveSnowPsf(input);
       checkFinite(input, psf);
-      return { type: 'S', loads: snowLoads(g, () => psf, v, spacing) };
+      return { type: 'S', loads: snowLoads(g, () => psf, variant, plan, spacing) };
     }
     case 'roofLive':
       checkFinite(input, input.psf);
@@ -264,6 +326,9 @@ export const buildLoadCases: BuildLoadCases = (inputs, ctx) => {
       ['unbalR', SNOW_UNBAL_RIGHT, 'Snow, unbalanced (heavy right)'],
     ];
     for (const [variant, id, label] of variants) {
+      // Skip a direction where every unbalanced snow input is "not required" (7.6.1 slope limits).
+      const snowIns = inputs.filter((i): i is Extract<LoadInput, { type: 'snow' }> => i.type === 'snow' && i.unbalanced === true);
+      if (snowIns.every((i) => planUnbalanced(i, ctx, variant as Exclude<Variant, 'balanced'>).kind === 'notRequired')) continue;
       const loads = inputs
         .map((input) => loadsFromInput(g, input, variant))
         .filter((c) => c.type === 'S')
