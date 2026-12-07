@@ -1,20 +1,21 @@
 [
   {
-    "id": "msr-1650f-1.5e",
-    "species": "Machine stress rated (species group per Table 4C footnotes)",
-    "grade": "1650f-1.5E",
-    "G": null,
+    "id": "df-msr-900f-1.0e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "900f-1.0E",
+    "G": 0.5,
     "values": {
-      "Fb": 1650,
-      "Ft": 1020,
-      "Fv": null,
-      "Fc_perp": null,
-      "Fc": 1700,
-      "E": 1500000,
-      "Emin": 760000
+      "Fb": 900,
+      "Ft": 350,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1050,
+      "E": 1000000,
+      "Emin": 510000
     },
     "notes": [
-      "Fv, Fc_perp and G for MSR lumber depend on the species group (Table 4C footnotes). They are null here because PLAN.md 6.5 gives no single value; the per-species records are not yet in the data set."
+      "Fb, Ft, Fc, E and Emin from Table 4C (900f-1.0E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.0x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
     ],
     "provenance": {
       "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
@@ -24,21 +25,873 @@
     }
   },
   {
-    "id": "msr-2100f-1.8e",
-    "species": "Machine stress rated (species group per Table 4C footnotes)",
+    "id": "df-msr-1200f-1.2e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "1200f-1.2E",
+    "G": 0.5,
+    "values": {
+      "Fb": 1200,
+      "Ft": 600,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1400,
+      "E": 1200000,
+      "Emin": 610000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1200f-1.2E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.2x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-1350f-1.3e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "1350f-1.3E",
+    "G": 0.5,
+    "values": {
+      "Fb": 1350,
+      "Ft": 750,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1600,
+      "E": 1300000,
+      "Emin": 660000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1350f-1.3E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.3x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-1450f-1.3e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "1450f-1.3E",
+    "G": 0.5,
+    "values": {
+      "Fb": 1450,
+      "Ft": 800,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1625,
+      "E": 1300000,
+      "Emin": 660000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1450f-1.3E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.3x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-1500f-1.4e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "1500f-1.4E",
+    "G": 0.5,
+    "values": {
+      "Fb": 1500,
+      "Ft": 900,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1650,
+      "E": 1400000,
+      "Emin": 710000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1500f-1.4E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.4x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-1650f-1.5e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "1650f-1.5E",
+    "G": 0.5,
+    "values": {
+      "Fb": 1650,
+      "Ft": 1020,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1700,
+      "E": 1500000,
+      "Emin": 760000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1650f-1.5E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.5x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-1800f-1.6e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "1800f-1.6E",
+    "G": 0.5,
+    "values": {
+      "Fb": 1800,
+      "Ft": 1175,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1750,
+      "E": 1600000,
+      "Emin": 810000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1800f-1.6E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.6x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-1950f-1.7e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "1950f-1.7E",
+    "G": 0.5,
+    "values": {
+      "Fb": 1950,
+      "Ft": 1375,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1800,
+      "E": 1700000,
+      "Emin": 860000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1950f-1.7E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.7x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-2100f-1.8e",
+    "species": "Douglas Fir-Larch, machine stress rated",
     "grade": "2100f-1.8E",
-    "G": null,
+    "G": 0.5,
     "values": {
       "Fb": 2100,
       "Ft": 1575,
-      "Fv": null,
-      "Fc_perp": null,
+      "Fv": 180,
+      "Fc_perp": 625,
       "Fc": 1875,
       "E": 1800000,
       "Emin": 910000
     },
     "notes": [
-      "Fv, Fc_perp and G for MSR lumber depend on the species group (Table 4C footnotes). They are null here because PLAN.md 6.5 gives no single value; the per-species records are not yet in the data set."
+      "Fb, Ft, Fc, E and Emin from Table 4C (2100f-1.8E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.8x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-2250f-1.9e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "2250f-1.9E",
+    "G": 0.5,
+    "values": {
+      "Fb": 2250,
+      "Ft": 1750,
+      "Fv": 180,
+      "Fc_perp": 625,
+      "Fc": 1925,
+      "E": 1900000,
+      "Emin": 970000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2250f-1.9E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 1.9x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-2400f-2.0e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "2400f-2.0E",
+    "G": 0.51,
+    "values": {
+      "Fb": 2400,
+      "Ft": 1925,
+      "Fv": 180,
+      "Fc_perp": 670,
+      "Fc": 1975,
+      "E": 2000000,
+      "Emin": 1020000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2400f-2.0E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 2.0x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-2550f-2.1e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "2550f-2.1E",
+    "G": 0.52,
+    "values": {
+      "Fb": 2550,
+      "Ft": 2050,
+      "Fv": 180,
+      "Fc_perp": 690,
+      "Fc": 2025,
+      "E": 2100000,
+      "Emin": 1070000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2550f-2.1E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 2.1x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-2700f-2.2e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "2700f-2.2E",
+    "G": 0.53,
+    "values": {
+      "Fb": 2700,
+      "Ft": 2150,
+      "Fv": 180,
+      "Fc_perp": 715,
+      "Fc": 2100,
+      "E": 2200000,
+      "Emin": 1120000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2700f-2.2E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 2.2x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "df-msr-2850f-2.3e",
+    "species": "Douglas Fir-Larch, machine stress rated",
+    "grade": "2850f-2.3E",
+    "G": 0.54,
+    "values": {
+      "Fb": 2850,
+      "Ft": 2300,
+      "Fv": 185,
+      "Fc_perp": 735,
+      "Fc": 2150,
+      "E": 2300000,
+      "Emin": 1170000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2850f-2.3E). G, Fv and Fc_perp from Table 4C footnote 2, Douglas Fir-Larch (WWPA values; WCLIB lists Fv 170 psi), for E = 2.3x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-1650f-1.5e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "1650f-1.5E",
+    "G": 0.55,
+    "values": {
+      "Fb": 1650,
+      "Ft": 1020,
+      "Fv": 175,
+      "Fc_perp": 565,
+      "Fc": 1700,
+      "E": 1500000,
+      "Emin": 760000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1650f-1.5E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 1.5x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-1800f-1.6e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "1800f-1.6E",
+    "G": 0.55,
+    "values": {
+      "Fb": 1800,
+      "Ft": 1175,
+      "Fv": 175,
+      "Fc_perp": 565,
+      "Fc": 1750,
+      "E": 1600000,
+      "Emin": 810000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1800f-1.6E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 1.6x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-1950f-1.7e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "1950f-1.7E",
+    "G": 0.55,
+    "values": {
+      "Fb": 1950,
+      "Ft": 1375,
+      "Fv": 175,
+      "Fc_perp": 565,
+      "Fc": 1800,
+      "E": 1700000,
+      "Emin": 860000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1950f-1.7E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 1.7x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-2100f-1.8e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "2100f-1.8E",
+    "G": 0.57,
+    "values": {
+      "Fb": 2100,
+      "Ft": 1575,
+      "Fv": 190,
+      "Fc_perp": 805,
+      "Fc": 1875,
+      "E": 1800000,
+      "Emin": 910000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2100f-1.8E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 1.8x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width.",
+      "Southern Pine 1.8E stamped with G = 0.55 has Fv 175 psi and Fc_perp 565 psi (footnote 2); the unstamped table values 0.57 / 190 / 805 are used here."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-2250f-1.9e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "2250f-1.9E",
+    "G": 0.57,
+    "values": {
+      "Fb": 2250,
+      "Ft": 1750,
+      "Fv": 190,
+      "Fc_perp": 805,
+      "Fc": 1925,
+      "E": 1900000,
+      "Emin": 970000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2250f-1.9E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 1.9x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-2400f-2.0e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "2400f-2.0E",
+    "G": 0.57,
+    "values": {
+      "Fb": 2400,
+      "Ft": 1925,
+      "Fv": 190,
+      "Fc_perp": 805,
+      "Fc": 1975,
+      "E": 2000000,
+      "Emin": 1020000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2400f-2.0E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 2.0x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-2550f-2.1e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "2550f-2.1E",
+    "G": 0.57,
+    "values": {
+      "Fb": 2550,
+      "Ft": 2050,
+      "Fv": 190,
+      "Fc_perp": 805,
+      "Fc": 2025,
+      "E": 2100000,
+      "Emin": 1070000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2550f-2.1E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 2.1x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-2700f-2.2e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "2700f-2.2E",
+    "G": 0.57,
+    "values": {
+      "Fb": 2700,
+      "Ft": 2150,
+      "Fv": 190,
+      "Fc_perp": 805,
+      "Fc": 2100,
+      "E": 2200000,
+      "Emin": 1120000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2700f-2.2E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 2.2x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "sp-msr-2850f-2.3e",
+    "species": "Southern Pine, machine stress rated",
+    "grade": "2850f-2.3E",
+    "G": 0.57,
+    "values": {
+      "Fb": 2850,
+      "Ft": 2300,
+      "Fv": 190,
+      "Fc_perp": 805,
+      "Fc": 2150,
+      "E": 2300000,
+      "Emin": 1170000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2850f-2.3E). G, Fv and Fc_perp from Table 4C footnote 2, Southern Pine (SPIB), for E = 2.3x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-1200f-1.2e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "1200f-1.2E",
+    "G": 0.42,
+    "values": {
+      "Fb": 1200,
+      "Ft": 600,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1400,
+      "E": 1200000,
+      "Emin": 610000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1200f-1.2E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.2x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-1350f-1.3e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "1350f-1.3E",
+    "G": 0.42,
+    "values": {
+      "Fb": 1350,
+      "Ft": 750,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1600,
+      "E": 1300000,
+      "Emin": 660000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1350f-1.3E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.3x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-1450f-1.3e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "1450f-1.3E",
+    "G": 0.42,
+    "values": {
+      "Fb": 1450,
+      "Ft": 800,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1625,
+      "E": 1300000,
+      "Emin": 660000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1450f-1.3E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.3x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-1500f-1.4e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "1500f-1.4E",
+    "G": 0.42,
+    "values": {
+      "Fb": 1500,
+      "Ft": 900,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1650,
+      "E": 1400000,
+      "Emin": 710000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1500f-1.4E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.4x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-1650f-1.5e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "1650f-1.5E",
+    "G": 0.42,
+    "values": {
+      "Fb": 1650,
+      "Ft": 1020,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1700,
+      "E": 1500000,
+      "Emin": 760000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1650f-1.5E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.5x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-1800f-1.6e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "1800f-1.6E",
+    "G": 0.42,
+    "values": {
+      "Fb": 1800,
+      "Ft": 1175,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1750,
+      "E": 1600000,
+      "Emin": 810000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1800f-1.6E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.6x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-1950f-1.7e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "1950f-1.7E",
+    "G": 0.42,
+    "values": {
+      "Fb": 1950,
+      "Ft": 1375,
+      "Fv": 135,
+      "Fc_perp": 425,
+      "Fc": 1800,
+      "E": 1700000,
+      "Emin": 860000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (1950f-1.7E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.7x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-2100f-1.8e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "2100f-1.8E",
+    "G": 0.46,
+    "values": {
+      "Fb": 2100,
+      "Ft": 1575,
+      "Fv": 160,
+      "Fc_perp": 525,
+      "Fc": 1875,
+      "E": 1800000,
+      "Emin": 910000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2100f-1.8E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.8x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-2250f-1.9e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "2250f-1.9E",
+    "G": 0.46,
+    "values": {
+      "Fb": 2250,
+      "Ft": 1750,
+      "Fv": 160,
+      "Fc_perp": 525,
+      "Fc": 1925,
+      "E": 1900000,
+      "Emin": 970000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2250f-1.9E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 1.9x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-2400f-2.0e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "2400f-2.0E",
+    "G": 0.5,
+    "values": {
+      "Fb": 2400,
+      "Ft": 1925,
+      "Fv": 170,
+      "Fc_perp": 615,
+      "Fc": 1975,
+      "E": 2000000,
+      "Emin": 1020000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2400f-2.0E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 2.0x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-2550f-2.1e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "2550f-2.1E",
+    "G": 0.5,
+    "values": {
+      "Fb": 2550,
+      "Ft": 2050,
+      "Fv": 170,
+      "Fc_perp": 615,
+      "Fc": 2025,
+      "E": 2100000,
+      "Emin": 1070000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2550f-2.1E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 2.1x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-2700f-2.2e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "2700f-2.2E",
+    "G": 0.5,
+    "values": {
+      "Fb": 2700,
+      "Ft": 2150,
+      "Fv": 170,
+      "Fc_perp": 615,
+      "Fc": 2100,
+      "E": 2200000,
+      "Emin": 1120000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2700f-2.2E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 2.2x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
+    ],
+    "provenance": {
+      "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",
+      "tables": "4C",
+      "edition": "2024",
+      "checked": "2026-12"
+    }
+  },
+  {
+    "id": "spf-msr-2850f-2.3e",
+    "species": "Spruce-Pine-Fir, machine stress rated",
+    "grade": "2850f-2.3E",
+    "G": 0.5,
+    "values": {
+      "Fb": 2850,
+      "Ft": 2300,
+      "Fv": 170,
+      "Fc_perp": 615,
+      "Fc": 2150,
+      "E": 2300000,
+      "Emin": 1170000
+    },
+    "notes": [
+      "Fb, Ft, Fc, E and Emin from Table 4C (2850f-2.3E). G, Fv and Fc_perp from Table 4C footnote 2, Spruce-Pine-Fir (NLGA), for E = 2.3x10^6 psi.",
+      "Size factor CF does not apply to machine stress rated lumber (Table 4C adjustment factors), so the record has no sizeFactors and CF = 1.0 for every width."
     ],
     "provenance": {
       "source": "2024 NDS Supplement, Chapter 4, Table 4A/4B/4C",

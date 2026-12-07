@@ -462,8 +462,14 @@ export function listLumber(): LumberRecord[] {
   return [...LUMBER];
 }
 
+/** Ids of the first MSR records (generic species, no Fv/Fc_perp/G); saved designs map to the SPF record. */
+const LEGACY_LUMBER_IDS: Record<string, string> = {
+  'msr-1650f-1.5e': 'spf-msr-1650f-1.5e',
+  'msr-2100f-1.8e': 'spf-msr-2100f-1.8e',
+};
+
 export function getLumber(id: string): LumberRecord {
-  const rec = LUMBER.find((r) => r.id === id);
+  const rec = LUMBER.find((r) => r.id === (LEGACY_LUMBER_IDS[id] ?? id));
   if (!rec) throw new Error(`Unknown lumber id "${id}"`);
   return rec;
 }

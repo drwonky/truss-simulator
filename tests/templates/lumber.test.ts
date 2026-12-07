@@ -27,13 +27,13 @@ describe('separate top chord, bottom chord and web lumber', () => {
   it('every template gives each role its own size and lumber (overhang tails are top chord)', () => {
     const params = {
       topChordSection: '2x6', bottomChordSection: '2x8', webSection: '2x3',
-      topChordLumber: 'dfl-no2', bottomChordLumber: 'hf-no2', webLumber: 'msr-1650f-1.5e',
+      topChordLumber: 'dfl-no2', bottomChordLumber: 'hf-no2', webLumber: 'df-msr-1650f-1.5e',
     };
     for (const t of builtInTemplates) {
       const m = t.build({ ...params, overhang: 12 });
       for (const mem of m.members) {
         const want =
-          mem.role === 'topChord' ? ['2x6', 'dfl-no2'] : mem.role === 'bottomChord' ? ['2x8', 'hf-no2'] : ['2x3', 'msr-1650f-1.5e'];
+          mem.role === 'topChord' ? ['2x6', 'dfl-no2'] : mem.role === 'bottomChord' ? ['2x8', 'hf-no2'] : ['2x3', 'df-msr-1650f-1.5e'];
         // the attic floor section overrides the bottom chord size
         if (t.id === 'attic' && mem.role === 'bottomChord') {
           expect(mem.lumber).toBe(want[1]);
@@ -89,12 +89,12 @@ describe('separate top chord, bottom chord and web lumber', () => {
     // each member's modulus comes from its own lumber record
     expect(out.run.ctx.members[top.member]!.E).toBe(getLumberValues('sp-no2', 6).E);
     expect(out.run.ctx.members[web.member]!.E).toBe(getLumberValues('spf-no2', 4).E);
-    const dfl = runPipeline({ templateId: 'fink', params: { topChordLumber: 'msr-2100f-1.8e', webLumber: 'dfl-no2' }, loads: defaultLoadInputs() });
+    const dfl = runPipeline({ templateId: 'fink', params: { topChordLumber: 'df-msr-2100f-1.8e', webLumber: 'dfl-no2' }, loads: defaultLoadInputs() });
     if (!dfl.ok) throw new Error(dfl.error);
     const tm = dfl.truss.members.find((m) => m.role === 'topChord')!.id;
     const wm = dfl.truss.members.find((m) => m.role === 'web')!.id;
     const bm = dfl.truss.members.find((m) => m.role === 'bottomChord')!.id;
-    expect(dfl.run.ctx.members[tm]!.E).toBe(getLumberValues('msr-2100f-1.8e').E);
+    expect(dfl.run.ctx.members[tm]!.E).toBe(getLumberValues('df-msr-2100f-1.8e').E);
     expect(dfl.run.ctx.members[wm]!.E).toBe(getLumberValues('dfl-no2', 4).E);
     expect(dfl.run.ctx.members[bm]!.E).toBe(getLumberValues('spf-no2', 4).E);
     expect(dfl.run.ctx.members[tm]!.E).not.toBe(dfl.run.ctx.members[bm]!.E);
@@ -117,6 +117,6 @@ describe('separate top chord, bottom chord and web lumber', () => {
   it('short labels read like "SYP No.2"', () => {
     expect(lumberShortLabel('sp-no2')).toBe('SYP No.2');
     expect(lumberShortLabel('spf-no2')).toBe('SPF No.2');
-    expect(lumberShortLabel('msr-1650f-1.5e')).toBe('MSR 1650f-1.5E');
+    expect(lumberShortLabel('df-msr-1650f-1.5e')).toBe('DF 1650f-1.5E MSR');
   });
 });

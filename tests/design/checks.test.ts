@@ -107,7 +107,7 @@ describe('TPI 1 buckling lengths, CT and Km by hand', () => {
 
   it('E6.4-1: CT = 1 + 2300 L\' / (k E), k 0.59 visually graded (E = 1.4e6), 0.82 MSR; 2x4 top chords only', () => {
     expect(bucklingStiffnessFactor(info(), 50, true)).toBeCloseTo(1 + (2300 * 50) / (0.59 * 1.4e6), 9); // 1.1392
-    expect(bucklingStiffnessFactor(info({ lumber: 'msr-1650f-1.5e', E: 1.5e6 }), 50, true)).toBeCloseTo(1 + (2300 * 50) / (0.82 * 1.5e6), 9);
+    expect(bucklingStiffnessFactor(info({ lumber: 'df-msr-1650f-1.5e', E: 1.5e6 }), 50, true)).toBeCloseTo(1 + (2300 * 50) / (0.82 * 1.5e6), 9);
     expect(bucklingStiffnessFactor(info(), 150, true)).toBeCloseTo(1 + (2300 * 96) / (0.59 * 1.4e6), 9); // L' capped at 96 in
     expect(bucklingStiffnessFactor(info(), 50, false)).toBe(1); // not in combined bending and compression
     expect(bucklingStiffnessFactor(info({ role: 'bottomChord' }), 50, true)).toBe(1); // no wood structural panel sheathing

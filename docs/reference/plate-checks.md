@@ -18,7 +18,7 @@ Ap   = P / VLR'                     required contact area per member, one face
 use  = Ap / contact area
 ```
 
-- VLR by species and by angle: AA, EA, AE, EE values. The angle of the force to the plate axis and to the grain use a **Hankinson-type curve** between the table values: first between AA and EA (and AE and EE) by the plate angle, then between the two by the grain angle. TPI 1 equations E8.3-4/E8.3-5 are not in the data; the Hankinson curve lies below a straight-line interpolation, so it is on the conservative side. MSR lumber uses the lowest (SPF) values.
+- VLR by species and by angle: AA, EA, AE, EE values. The angle of the force to the plate axis and to the grain use a **Hankinson-type curve** between the table values: first between AA and EA (and AE and EE) by the plate angle, then between the two by the grain angle. TPI 1 equations E8.3-4/E8.3-5 are not in the data; the Hankinson curve lies below a straight-line interpolation, so it is on the conservative side. MSR lumber uses the values of its species group (Douglas Fir-Larch, Southern Pine, SPF).
 - CD: the combination's load duration factor. CM = 1 (dry). **Cq = 0.80** (TPI 1 Table 6.4-6, editable in the data).
 - **HR** (TPI 1 8.3.2.2, E8.3-1): `0.85 - 0.05 (12 tan(theta) - 2)`, limited to 0.65-0.85, for heel joints; 1.0 for other joints, for slopes of 12/12 or steeper and for raised (energy) heels.
 - **Contact area**: the plate rectangle over each member's footprint (a strip of the member's depth from the joint centre line), minus overlaps, which go to the bottom chord first, then top chords, then webs. The net-area method distances (TPI 1 8.3.2.1, Figure 8.3-1) are not in the source text; **1/2 in at member ends and 1/4 in at edges are assumed**, not applied at heels.

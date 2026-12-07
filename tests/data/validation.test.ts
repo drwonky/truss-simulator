@@ -30,7 +30,7 @@ const EXPECTED_DATA_FILES = [
 
 describe('built-in data files validate', () => {
   it('loads every lumber, plate, section and snow file without throwing', () => {
-    expect(listLumber().length).toBe(6);
+    expect(listLumber().length).toBe(40);
     expect(listPlates().length).toBe(1);
     expect(listSections().length).toBe(6);
     expect(getDefaultSnowRegion().id).toBe('standard-30');
