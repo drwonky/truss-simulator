@@ -1,5 +1,5 @@
 import { TemplateParamError, type ParamSpec, type TemplateParams } from './types';
-import { L, num, pct, topChordLines } from './common';
+import { L, atBottom, num, topChordLines, type ChordHeights } from './common';
 
 /**
  * Web layout shared by the two pitch-break trusses (Dual-pitch and Gambrel): a symmetric roof
@@ -20,11 +20,10 @@ export const pointKey = (i: number): string => `point${i}`;
 export interface BreakWebLayout {
   /** Fixed parameters of the roof shape. */
   span: number;
-  heelHeight: number;
   overhang: number;
-  /** Tangent of the pitch of the first (lower) and second (upper) top chord segment. */
-  lowerSlope: number;
-  upperSlope: number;
+  overhangRight: number;
+  /** Heights of the chord working lines (centre lines) at horizontal distance x from the left outside wall face. */
+  heights: ChordHeights;
   /** Break position, % of the half span from the heel. */
   breakPct: number;
   /** Number of zig-zag webs per half. */
@@ -150,8 +149,7 @@ const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  */
 export function breakWebLines(w: BreakWebLayout): string[] {
   const half = w.span / 2;
-  const d = (w.breakPct / 100) * half;
-  const topY = (x: number): number => w.heelHeight + w.lowerSlope * Math.min(x, d) + w.upperSlope * Math.max(0, x - d);
+  const topY = w.heights.top;
   const { m } = w;
   const isTop = (i: number): boolean => (w.startTop ? i % 2 === 0 : i % 2 === 1);
   const pos = breakPositions(w.breakPct, m, w.fixedIdx, w.f);
@@ -168,7 +166,7 @@ export function breakWebLines(w: BreakWebLayout): string[] {
   // The bottom chord node under the break: the foot of the knee post, or the start of the zig-zag.
   const underBreak = !w.startTop || w.kneePost;
   if (underBreak && w.startTop) {
-    nodes.push(`bcL = onChord(bottom, ${pct(w.breakPct / 2)})`, `bcR = onChord(bottom, ${pct(100 - w.breakPct / 2)})`);
+    nodes.push('bcL = intersect(ray(breakL1, 270°), chord(bottom))', 'bcR = intersect(ray(breakR1, 270°), chord(bottom))');
     leftBottom.push('bcL');
     rightBottom.push('bcR');
   }
@@ -188,14 +186,14 @@ export function breakWebLines(w: BreakWebLayout): string[] {
         rightTop.push(`tR${i}`);
       }
     } else if (atBreak) {
-      // bcL / bcR, under the break (and the knee post's foot)
-      nodes.push(`bcL = onChord(bottom, ${pct(pos[i]! / 2)})`, `bcR = onChord(bottom, ${pct(100 - pos[i]! / 2)})`);
+      // bcL / bcR, straight under the break (and the knee post's foot)
+      nodes.push('bcL = intersect(ray(breakL1, 270°), chord(bottom))', 'bcR = intersect(ray(breakR1, 270°), chord(bottom))');
       leftBottom.push('bcL');
       rightBottom.push('bcR');
       leftSeq.push('bcL');
       rightSeq.push('bcR');
     } else {
-      nodes.push(`bL${i} = onChord(bottom, ${pct(pos[i]! / 2)})`, `bR${i} = onChord(bottom, ${pct(100 - pos[i]! / 2)})`);
+      nodes.push(`bL${i} = ${atBottom(w.heights, (pos[i]! / 100) * half)}`, `bR${i} = ${atBottom(w.heights, w.span - (pos[i]! / 100) * half)}`);
       leftBottom.push(`bL${i}`);
       rightBottom.push(`bR${i}`);
       leftSeq.push(`bL${i}`);
@@ -214,7 +212,7 @@ export function breakWebLines(w: BreakWebLayout): string[] {
 
   return [
     ...nodes,
-    ...topChordLines({ overhang: w.overhang }, leftTop, [...rightTop].reverse()),
+    ...topChordLines({ overhang: w.overhang, overhangRight: w.overhangRight }, leftTop, [...rightTop].reverse()),
     `chord BC: ${['heelL', ...leftBottom, ...(needMid ? ['bmid'] : []), ...[...rightBottom].reverse(), 'heelR'].join(' - ')}`,
     ...webs,
   ];

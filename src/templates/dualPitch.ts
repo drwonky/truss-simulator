@@ -1,5 +1,6 @@
 import { formatLength, formatPitch, riseToAngle } from '@/units';
-import { baseNodes, commonParams, defineTemplate, num } from './common';
+import type { EnvelopeParams } from '@/geometry';
+import { baseNodes, commonParams, chordHeights, defineTemplate, envelopeOf, num, overhangs } from './common';
 import {
   breakPointParams,
   breakWebLines,
@@ -105,7 +106,7 @@ export const dualPitch = defineTemplate({
     }
   },
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     const span = num(p, 'span');
     const lower = num(p, 'lowerPitch');
     const upper = num(p, 'upperPitch');
@@ -114,26 +115,26 @@ export const dualPitch = defineTemplate({
     const n = num(p, 'webs');
     const m = zigzags(n);
     const f = resolveBreakPoints(p, bp, m, fixedIdx(n));
+    const envelope: EnvelopeParams = {
+      span,
+      leftPitch: lower,
+      rightPitch: lower,
+      leftBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
+      rightBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
+      leftOverhang: o.overhang,
+      rightOverhang: o.overhangRight,
+      heelHeight,
+    };
     return {
       title: `Dual-pitch ${formatLength(span)} ${formatPitch(lower)} / ${formatPitch(upper)}`,
-      envelope: {
-        span,
-        leftPitch: lower,
-        rightPitch: lower,
-        leftBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
-        rightBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
-        leftOverhang: o.overhang,
-        rightOverhang: o.overhang,
-        heelHeight,
-      },
+      envelope,
       dsl: [
         ...baseNodes(o),
         ...breakWebLines({
           span,
-          heelHeight,
           overhang: o.overhang,
-          lowerSlope: Math.tan(lower),
-          upperSlope: Math.tan(upper),
+          overhangRight: o.overhangRight,
+          heights: chordHeights(envelopeOf(envelope, p)),
           breakPct: bp,
           m,
           startTop: fixedIdx(n) === 0,

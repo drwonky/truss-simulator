@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import { defaultLoadInputs } from '@/loads';
 import { buildVizFrame, registerVizModes, type VizFrame } from '@/viz';
 import { DEFAULT_SKETCH_STYLE } from '@/render/sketch';

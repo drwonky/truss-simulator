@@ -14,7 +14,7 @@ import type { Template } from './types';
 
 export * from './types';
 export * from './schema';
-export { defineTemplate, commonParams } from './common';
+export { defineTemplate, commonParams, withCentreLineConvention } from './common';
 export { kingPost, queenPost, fink, howe, pratt, fan, scissor, mono, dualPitch, gambrel, attic, aFrame };
 
 /** Every built-in template, in catalog order. */

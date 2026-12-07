@@ -21,7 +21,9 @@ describe('A-frame geometry', () => {
     expect(collar).toHaveLength(1);
     expect(collar[0]).toMatchObject({ start: 'cL', end: 'cR', section: '2x4' });
     for (const m of t.members.filter((x) => x.role === 'topChord')) expect(m.section).toBe('2x8');
-    expect(node(t, 'peak').y - node(t, 'heelL').y).toBeCloseTo(96, 6);
+    // The heel working point is on the rafter centre line at the bearing centre, 1.75 in inside the wall
+    // face (2x4 plate), so it is 1.75 in short of the 96 in rise of a 12/12 rafter from the face.
+    expect(node(t, 'peak').y - node(t, 'heelL').y).toBeCloseTo(96 - 1.75, 6);
     expect(aFrame.paramSchema.properties.pitch).toMatchObject({ default: riseToAngle(12) });
     expect(aFrame.paramSchema.properties.bottomChordSection!.visibleWhen).toBeDefined(); // unused, hidden
   });

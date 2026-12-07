@@ -1,5 +1,6 @@
 import { riseToAngle } from '@/units';
-import { commonParams, defineTemplate, num, pct } from './common';
+import type { EnvelopeParams } from '@/geometry';
+import { atBottom, atTop, chordHeights, commonParams, defineTemplate, envelopeOf, num } from './common';
 import { normalizePoints, resolvePoints, webPointParams, type PointLayout } from './webs';
 
 /**
@@ -43,7 +44,7 @@ export const mono = defineTemplate({
   description:
     'A single-slope (shed) truss for lean-tos and additions: angled zig-zag webs and a vertical post at the high end.',
   properties: {
-    ...commonParams({ span: { default: 192, minimum: 48, maximum: 480 }, pitch: { default: riseToAngle(4), minimum: riseToAngle(1), maximum: riseToAngle(12) } }),
+    ...commonParams({ omit: ['separateOverhangs', 'overhangRight'], span: { default: 192, minimum: 48, maximum: 480 }, pitch: { default: riseToAngle(4), minimum: riseToAngle(1), maximum: riseToAngle(12) } }),
     highEnd: {
       type: 'string',
       title: 'High end',
@@ -70,7 +71,19 @@ export const mono = defineTemplate({
     const n = num(p, 'webs');
     const f = resolvePoints(layout, p, n);
     const overhang = num(p, 'overhang');
-    const top = highRight ? 'topLeft' : 'topRight';
+    const span = num(p, 'span');
+    const envelope: EnvelopeParams = {
+      span,
+      leftPitch: num(p, 'pitch'),
+      leftOverhang: highRight ? overhang : 0,
+      rightOverhang: highRight ? 0 : overhang,
+      heelHeight: num(p, 'heelHeight'),
+      mono: highRight ? 'highRight' : 'highLeft',
+    };
+    const env = envelopeOf(envelope, p);
+    const ascending = (poly: readonly { x: number; y: number }[] = []) => [...poly].sort((a, b) => a.x - b.x);
+    const topPoly = ascending(env.chords.topLeft ?? env.chords.topRight);
+    const heights = chordHeights({ ...env, chords: { topLeft: topPoly, bottom: ascending(env.chords.bottom) }, peakX: Infinity });
     const tail = highRight ? 'tailL' : 'tailR';
     const tailChord = highRight ? 'tailLeft' : 'tailRight';
     const low = highRight ? 'heelL' : 'heelR';
@@ -79,6 +92,8 @@ export const mono = defineTemplate({
     // that point n + 1 (the high heel) is on the bottom chord. Positions: % of the run from the low end.
     const firstTop = n % 2 === 1;
     const isTop = (i: number): boolean => (i % 2 === 1) === firstTop;
+    // Panel points sit at f % of the span from the outside face of the low wall, on the chord working lines.
+    const xAt = (i: number): number => (highRight ? (f[i - 1]! / 100) * span : span - (f[i - 1]! / 100) * span);
     const nodes: string[] = [];
     const lowToHighBottom: string[] = [];
     const lowToHighTop: string[] = [];
@@ -86,11 +101,11 @@ export const mono = defineTemplate({
     for (let i = 1; i <= n; i++) {
       if (isTop(i)) {
         // the top chord starts at the low heel
-        nodes.push(`t${i} = onChord(${top}, ${pct(f[i - 1]!)})`);
+        nodes.push(`t${i} = ${atTop(heights, xAt(i))}`);
         lowToHighTop.push(`t${i}`);
       } else {
         // the bottom chord runs left to right, so measure from the left end
-        nodes.push(`b${i} = onChord(bottom, ${pct(highRight ? f[i - 1]! : 100 - f[i - 1]!)})`);
+        nodes.push(`b${i} = ${atBottom(heights, xAt(i))}`);
         lowToHighBottom.push(`b${i}`);
       }
     }
@@ -99,14 +114,7 @@ export const mono = defineTemplate({
     webs.push(`web EP: ${high} - peak`);
     const bottomLeftToRight = highRight ? lowToHighBottom : [...lowToHighBottom].reverse();
     return {
-      envelope: {
-        span: num(p, 'span'),
-        leftPitch: num(p, 'pitch'),
-        leftOverhang: highRight ? overhang : 0,
-        rightOverhang: highRight ? 0 : overhang,
-        heelHeight: num(p, 'heelHeight'),
-        mono: highRight ? 'highRight' : 'highLeft',
-      },
+      envelope,
       dsl: [
         'heelL = support(left)',
         'heelR = support(right)',

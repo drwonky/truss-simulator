@@ -28,7 +28,10 @@ export interface ChecksOptions {
   liveLimit?: number;
   /** Total load deflection limit L/n (default 180). */
   totalLimit?: number;
-  /** Bearing length at the supports, inches (default 3.5). */
+  /**
+   * Bearing length at the supports, inches. Default: each support's own `bearingWidth` (the
+   * template's "Bearing (wall plate) width", the one value that also locates the reaction).
+   */
   bearingWidth?: number;
   /** Plate quality control factor Cq (default from the data). */
   Cq?: number;
@@ -136,9 +139,10 @@ export function runChecks(
 ): Checks {
   const liveLimit = opts.liveLimit ?? DEFAULT_LIVE_LIMIT;
   const totalLimit = opts.totalLimit ?? DEFAULT_TOTAL_LIMIT;
-  const bearingWidth = opts.bearingWidth ?? DEFAULT_BEARING_WIDTH;
+  const bearing = checkBearing(run, truss, opts.bearingWidth);
+  // One number for display: the override, else the widest support (they are all equal for a template).
+  const bearingWidth = opts.bearingWidth ?? (Math.max(0, ...truss.supports.map((s) => s.bearingWidth)) || DEFAULT_BEARING_WIDTH);
   const members = checkMembers(run, truss);
-  const bearing = checkBearing(run, truss, bearingWidth);
   const deflection = checkDeflection(run, truss, liveLimit, totalLimit);
   const anyBolted = truss.joints.some((j) => j.connection === 'bolted');
   const anyPlate = truss.joints.some((j) => j.connection === 'plate');

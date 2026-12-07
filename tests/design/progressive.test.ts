@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import type { PipelineInput } from '@/app';
 import { defaultLoadInputs } from '@/loads';
 import { checkMembers, checkStress, demand, failureLoadFactor, memberContext, memberGeometry, memberStations, runProgressive, runProgressiveAll, DEFAULT_BOLT_SPEC, type BoltSpec } from '@/design';

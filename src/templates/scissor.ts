@@ -1,4 +1,4 @@
-import { commonParams, defineTemplate, num, baseEnvelope, baseNodes } from './common';
+import { chordHeights, commonParams, defineTemplate, envelopeOf, num, baseEnvelope, baseNodes, overhangs } from './common';
 import { gablePointLayout, gableWebLines, normalizePoints, resolvePoints, webPointParams } from './webs';
 import { riseToAngle } from '@/units';
 import { TemplateParamError } from './types';
@@ -50,20 +50,19 @@ export const scissor = defineTemplate({
     }
   },
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     const n = num(p, 'webs');
     const f = resolvePoints(layout, p, Math.floor(n / 2));
-    return {
-      envelope: {
-        ...baseEnvelope({
-          span: num(p, 'span'),
-          pitch: num(p, 'pitch'),
-          overhang: o.overhang,
-          heelHeight: num(p, 'heelHeight'),
-        }),
-        bottomPitch: num(p, 'bottomPitch'),
-      },
-      dsl: [...baseNodes(o), ...gableWebLines(o, n, f, true)],
+    const envelope = {
+      ...baseEnvelope({
+        span: num(p, 'span'),
+        pitch: num(p, 'pitch'),
+        overhang: o.overhang,
+        overhangRight: o.overhangRight,
+        heelHeight: num(p, 'heelHeight'),
+      }),
+      bottomPitch: num(p, 'bottomPitch'),
     };
+    return { envelope, dsl: [...baseNodes(o), ...gableWebLines(o, n, f, chordHeights(envelopeOf(envelope, p)), true)] };
   },
 });

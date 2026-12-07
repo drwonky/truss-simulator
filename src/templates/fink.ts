@@ -1,4 +1,4 @@
-import { baseEnvelope, baseNodes, commonParams, defineTemplate, num } from './common';
+import { baseEnvelope, baseNodes, chordHeights, commonParams, defineTemplate, envelopeOf, num, overhangs } from './common';
 import { gablePointLayout, gableWebLines, normalizePoints, resolvePoints, webPointParams } from './webs';
 
 const layout = gablePointLayout(
@@ -37,15 +37,16 @@ export const fink = defineTemplate({
   },
   normalize: normalizePoints(layout),
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     const n = num(p, 'webs');
     const envelope = baseEnvelope({
       span: num(p, 'span'),
       pitch: num(p, 'pitch'),
       overhang: o.overhang,
+      overhangRight: o.overhangRight,
       heelHeight: num(p, 'heelHeight'),
     });
     const f = resolvePoints(layout, p, Math.floor(n / 2));
-    return { envelope, dsl: [...baseNodes(o), ...gableWebLines(o, n, f)] };
+    return { envelope, dsl: [...baseNodes(o), ...gableWebLines(o, n, f, chordHeights(envelopeOf(envelope, p)))] };
   },
 });

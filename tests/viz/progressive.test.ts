@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import { defaultLoadInputs } from '@/loads';
 import { buildVizFrame, registerVizModes, type VizSettings } from '@/viz';
 

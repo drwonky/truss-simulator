@@ -595,6 +595,8 @@ export function checkMembers(run: AnalysisRun, truss: TrussModel = run.ctx.truss
   }
   const envelope: MemberCheck[] = [];
   for (const [i, m] of truss.members.entries()) {
+    // The heel stub is part of the heel joint (see TrussMember.heelStub): analysed, not checked as a member.
+    if (m.heelStub) continue;
     let worst: MemberComboCheck | null = null;
     for (const list of Object.values(byCombo)) {
       const c = list[i]!;

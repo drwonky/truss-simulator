@@ -19,13 +19,19 @@ describe('Dual-pitch (Florida style) geometry', () => {
   it('defaults: flat lower slope 3/12 flaring to 6/12 above a break at 35% of the run', () => {
     const t = build();
     const n = nodeMap(t);
+    // The break is at 35% of the half span on the top EDGE (the wall face is x = 0). The working line (chord
+    // centre line) is the edge offset by half the 3.5" depth, so it is v = 1.75 sqrt(1 + slope^2) lower
+    // (vertically) on each slope and bends where the two offset lines meet, a little further out than the edge.
     const d = 0.35 * half;
-    expect(n.get('breakL1')!.x).toBeCloseTo(d, 6);
-    expect(n.get('breakL1')!.y).toBeCloseTo(3.5 + (3 / 12) * d, 6);
-    expect(n.get('breakR1')!.x).toBeCloseTo(span - d, 6);
+    const v1 = 1.75 * Math.sqrt(1 + (3 / 12) ** 2);
+    const v2 = 1.75 * Math.sqrt(1 + (6 / 12) ** 2);
+    const bx = d + (v2 - v1) / (6 / 12 - 3 / 12);
+    expect(n.get('breakL1')!.x).toBeCloseTo(bx, 6);
+    expect(n.get('breakL1')!.y).toBeCloseTo(3.5 + (3 / 12) * d - v1 + (3 / 12) * (bx - d), 6);
+    expect(n.get('breakR1')!.x).toBeCloseTo(span - bx, 6);
     const peak = n.get('peak')!;
     expect(peak.x).toBeCloseTo(half, 6);
-    expect(peak.y).toBeCloseTo(3.5 + (3 / 12) * d + (6 / 12) * (half - d), 6);
+    expect(peak.y).toBeCloseTo(3.5 + (3 / 12) * d + (6 / 12) * (half - d) - v2, 6);
   });
 
   it('the lower slope is flatter than the upper slope', () => {
@@ -45,7 +51,8 @@ describe('Dual-pitch (Florida style) geometry', () => {
     const t = dual.build({ overhang: 24 });
     const tail = nodeMap(t).get('tailL')!;
     expect(tail.x).toBeCloseTo(-24, 6);
-    expect(tail.y).toBeCloseTo(3.5 - (24 * 3) / 12, 6);
+    // the top edge at the tail tip (3.5 - 24 * 3/12) moved down to the chord centre line by 1.75 sqrt(1 + (3/12)^2)
+    expect(tail.y).toBeCloseTo(3.5 - (24 * 3) / 12 - 1.75 * Math.sqrt(1 + (3 / 12) ** 2), 6);
   });
 
   it('is a mirror image, with symmetric members', () => {
@@ -115,9 +122,14 @@ describe('Dual-pitch webs', () => {
   });
 
   it('manual positions move the free panel points; the break stays a panel point', () => {
+    const lowerSlope = 3 / 12;
+    const upperSlope = 6 / 12;
     const t = build({ webs: 8, autoPoints: false, point1: 50, point2: 70, point3: 90, breakPosition: 25 });
     const n = nodeMap(t);
-    expect(n.get('breakL1')!.x).toBeCloseTo(0.25 * half, 6);
+    // the break stays at 25% of the half span on the top edge; the centre line breaks 4 (v2 - v1) further out
+    const v1 = 1.75 * Math.sqrt(1 + (lowerSlope) ** 2);
+    const v2 = 1.75 * Math.sqrt(1 + (upperSlope) ** 2);
+    expect(n.get('breakL1')!.x).toBeCloseTo(0.25 * half + (v2 - v1) / (upperSlope - lowerSlope), 6);
     expect(n.get('bL1')!.x).toBeCloseTo(0.5 * half, 6);
     expect(n.get('tL2')!.x).toBeCloseTo(0.7 * half, 6);
     expect(n.get('bL3')!.x).toBeCloseTo(0.9 * half, 6);

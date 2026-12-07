@@ -1,4 +1,4 @@
-import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines } from './common';
+import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines, overhangs } from './common';
 
 /** Queen post: two vertical posts joined at the top by a horizontal strut. */
 export const queenPost = defineTemplate({
@@ -26,13 +26,14 @@ export const queenPost = defineTemplate({
     },
   },
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     const pp = num(p, 'postPosition');
     return {
       envelope: baseEnvelope({
         span: num(p, 'span'),
         pitch: num(p, 'pitch'),
         overhang: o.overhang,
+        overhangRight: o.overhangRight,
         heelHeight: num(p, 'heelHeight'),
       }),
       dsl: [

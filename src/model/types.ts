@@ -50,6 +50,13 @@ export interface TrussMember {
   /** Moment release (pin) at each end. Webs: both true. Chords: false (continuous). */
   releaseStart: boolean;
   releaseEnd: boolean;
+  /**
+   * The short piece of bottom chord between a heel joint (where the chord centre lines meet) and the
+   * bearing node inside it (see geometry/envelope.ts). It carries the heel reaction between the two,
+   * through the heel plate and the top chord end bearing on it, so it is part of the heel joint: it
+   * stays in the analysis (stiffness, forces) but is not checked as a member.
+   */
+  heelStub?: boolean;
 }
 
 export type SupportType = 'pin' | 'roller';

@@ -20,7 +20,7 @@ If several things fail, the worst is named and the rest are listed under it. Und
 ## Settings
 
 - **Live load deflection limit** (default L/240) and **total load deflection limit** (default L/180).
-- **Bearing length** (default 3.5 in): how much of the truss rests on the wall at each support. A longer bearing lowers the pressure.
+The bearing length is not a setting here: it is the **Bearing (wall plate) width** of the template (Template tab, default 3.5 in), which also puts the reaction at the centre of the plate. A longer bearing lowers the pressure.
 
 ## What the numbers mean
 
@@ -31,7 +31,7 @@ If several things fail, the worst is named and the rest are listed under it. Und
 
 ## What to do when it fails
 
-Make the failing member deeper (Template tab, the Size of the Top chord, Bottom chord or Webs, or a stronger Species / grade), add webs so the panels are shorter, reduce the spacing, or lower the load. For bearing, lengthen the bearing. For bolts, use bigger or more bolts.
+Make the failing member deeper (Template tab, the Size of the Top chord, Bottom chord or Webs, or a stronger Species / grade), add webs so the panels are shorter, reduce the spacing, or lower the load. For bearing, widen the Bearing (wall plate) width on the Template tab. For bolts, use bigger or more bolts.
 
 ::: warning
 This is an educational tool. The checks follow the NDS and TPI 1 in a simplified way (see the [design check reference](/reference/design-checks) and [plate check reference](/reference/plate-checks)); they are not a substitute for a sealed truss design.

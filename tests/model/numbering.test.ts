@@ -9,9 +9,11 @@ const points = (t: TrussModel): Record<string, number> => Object.fromEntries(t.n
 describe('panel point numbering', () => {
   it('Fink without overhang: 1 at the left heel, clockwise over the top, back along the bottom', () => {
     const t = getTemplate('fink')!.build({ overhang: 0 });
-    expect(points(t)).toMatchObject({ heelL: 1, tcL: 2, peak: 3, tcR: 4, heelR: 5, bcR: 6, bcL: 7 });
+    // The bearing nodes (bearing centre on the bottom chord, inside the heel working point) follow the
+    // heel on the way back along the bottom, so the heel stub is C1-9 (left) and C5-6 (right).
+    expect(points(t)).toMatchObject({ heelL: 1, tcL: 2, peak: 3, tcR: 4, heelR: 5, bearingR: 6, bcR: 7, bcL: 8, bearingL: 9 });
     const n = Object.values(names(t)).sort();
-    expect(n).toEqual(['C1-2', 'C1-7', 'C2-3', 'C3-4', 'C4-5', 'C5-6', 'C6-7', 'W2-7', 'W3-6', 'W3-7', 'W4-6'].sort());
+    expect(n).toEqual(['C1-2', 'C1-9', 'C2-3', 'C3-4', 'C4-5', 'C5-6', 'C6-7', 'C7-8', 'C8-9', 'W2-8', 'W3-7', 'W3-8', 'W4-7'].sort());
   });
 
   it('with an overhang the left tail tip is point 1', () => {

@@ -202,7 +202,7 @@ test('bolted 1/2 in x 1: heel lets go, boards break, the truss comes down onto t
   const list = panel.locator('.ui-failures');
   await expect(list).toBeVisible();
   await expect(list.locator('li').first()).toContainText('lets go');
-  await expect(list.locator('li').first()).toContainText('38% load');
+  await expect(list.locator('li').first()).toContainText('40% load'); // 38% before the support moved to the bearing centre (a longer heel lever arm)
   await expect(list).toContainText('breaks in bending');
   await expect(list).toContainText('collapses');
   expect(await list.locator('li').count()).toBeGreaterThan(3);

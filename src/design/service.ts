@@ -58,13 +58,17 @@ export interface BearingCheck {
 
 const COLLINEAR = -0.985;
 
-/** True if the bottom chord runs on through the node (two collinear bottom chord segments). */
+/**
+ * True if the bottom chord runs on through the node (two collinear bottom chord segments). The heel stub
+ * (heel joint to bearing node) is the end of the board, not a run-on: the board ends at the heel, within
+ * the wall plate, so a heel bearing never gets the bearing area factor.
+ */
 function chordContinues(truss: TrussModel, node: string): boolean {
   const at = truss.nodes.find((n) => n.id === node);
   if (!at) return false;
   const dirs: { x: number; y: number }[] = [];
   for (const m of truss.members) {
-    if (m.role !== 'bottomChord' || (m.start !== node && m.end !== node)) continue;
+    if (m.role !== 'bottomChord' || m.heelStub || (m.start !== node && m.end !== node)) continue;
     const other = truss.nodes.find((n) => n.id === (m.start === node ? m.end : m.start));
     if (!other) continue;
     const len = Math.hypot(other.x - at.x, other.y - at.y);

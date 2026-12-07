@@ -1,5 +1,5 @@
 import { TemplateParamError, type ParamSpec, type TemplateParams } from './types';
-import { num, pct, topChordLines } from './common';
+import { atBottom, atTop, num, topChordLines, type ChordHeights } from './common';
 
 /**
  * Shared web layout logic: angled zig-zag webs between a top and a bottom chord, with web panel
@@ -114,17 +114,19 @@ export function gableAutoPoints(k: number): number[] {
  * points in % of the half span from the heel. `bendAtMid` keeps the middle bottom chord node (the
  * apex of a vaulted bottom chord) even when no web touches it.
  */
-export function gableWebLines(o: { overhang: number }, n: number, f: number[], bendAtMid = false): string[] {
+export function gableWebLines(o: { overhang: number; overhangRight?: number }, n: number, f: number[], h: ChordHeights, bendAtMid = false): string[] {
+  const half = h.span / 2;
+  const xs = (i: number): number => (f[i]! / 100) * half; // from the outside face of the left wall
   const post = n % 2 === 1;
   const midNode = post || bendAtMid;
   const k = Math.floor(n / 2);
   if (k === 2) {
     // The classic W (plus a center post for 5 webs).
     return [
-      `tcL = onChord(topLeft, ${pct(f[0]!)})`,
-      `tcR = onChord(topRight, ${pct(f[0]!)})`,
-      `bcL = onChord(bottom, ${pct(f[1]! / 2)})`,
-      `bcR = onChord(bottom, ${pct(100 - f[1]! / 2)})`,
+      `tcL = ${atTop(h, xs(0))}`,
+      `tcR = ${atTop(h, h.span - xs(0))}`,
+      `bcL = ${atBottom(h, xs(1))}`,
+      `bcR = ${atBottom(h, h.span - xs(1))}`,
       ...(midNode ? ['bmid = onChord(bottom, 50%)'] : []),
       ...topChordLines(o, ['tcL'], ['tcR']),
       `chord BC: ${['heelL', 'bcL', ...(midNode ? ['bmid'] : []), 'bcR', 'heelR'].join(' - ')}`,
@@ -146,13 +148,12 @@ export function gableWebLines(o: { overhang: number }, n: number, f: number[], b
   const right: string[] = [];
   const nodes: string[] = [];
   for (let i = 0; i < k; i++) {
-    const fi = f[i]!;
     if (isTop(i)) {
-      nodes.push(`tL${i} = onChord(topLeft, ${pct(fi)})`, `tR${i} = onChord(topRight, ${pct(fi)})`);
+      nodes.push(`tL${i} = ${atTop(h, xs(i))}`, `tR${i} = ${atTop(h, h.span - xs(i))}`);
       left.push(`tL${i}`);
       right.push(`tR${i}`);
     } else {
-      nodes.push(`bL${i} = onChord(bottom, ${pct(fi / 2)})`, `bR${i} = onChord(bottom, ${pct(100 - fi / 2)})`);
+      nodes.push(`bL${i} = ${atBottom(h, xs(i))}`, `bR${i} = ${atBottom(h, h.span - xs(i))}`);
       left.push(`bL${i}`);
       right.push(`bR${i}`);
     }

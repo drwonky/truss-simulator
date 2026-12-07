@@ -51,9 +51,35 @@ export function pruneCantilevers(model: TrussModel): TrussModel {
   }
 }
 
+/**
+ * Fold each heel stub away: the short piece of bottom chord between a heel joint and the bearing
+ * node inside it (see geometry/envelope.ts). In the pin-jointed idealization the support sits at
+ * the heel joint; the stub is a beam that carries the heel shear in the real (frame) analysis, and
+ * as a pin-ended bar it would only make a mechanism of the heel.
+ */
+export function foldHeelStubs(model: TrussModel): TrussModel {
+  const heels = new Set(model.joints.filter((j) => j.isHeel).map((j) => j.node));
+  const supportNodes = new Set(model.supports.map((s) => s.node));
+  const stubs = model.members.filter(
+    (m) => m.role === 'bottomChord' && ((heels.has(m.start) && supportNodes.has(m.end)) || (heels.has(m.end) && supportNodes.has(m.start))),
+  );
+  if (stubs.length === 0) return model;
+  const move = new Map<string, string>();
+  for (const m of stubs) move.set(heels.has(m.start) ? m.end : m.start, heels.has(m.start) ? m.start : m.end);
+  const gone = new Set(stubs.map((m) => m.id));
+  return {
+    ...model,
+    nodes: model.nodes.filter((n) => !move.has(n.id)),
+    members: model.members
+      .filter((m) => !gone.has(m.id))
+      .map((m) => ({ ...m, start: move.get(m.start) ?? m.start, end: move.get(m.end) ?? m.end })),
+    supports: model.supports.map((s) => ({ ...s, node: move.get(s.node) ?? s.node })),
+  };
+}
+
 /** Treat every member as a pin-ended bar and supports as reactions; check the equilibrium matrix. */
 export function pinJointedRigidity(full: TrussModel): Rigidity {
-  const model = pruneCantilevers(full);
+  const model = pruneCantilevers(foldHeelStubs(full));
   const index = new Map(model.nodes.map((n, i) => [n.id, i]));
   const nEq = model.nodes.length * 2;
   const cols: number[][] = [];

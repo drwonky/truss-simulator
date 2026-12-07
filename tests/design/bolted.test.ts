@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import type { PipelineInput } from '@/app';
 import type { AnalysisRun } from '@/analysis/types';
 import { getBoltData } from '@/data';

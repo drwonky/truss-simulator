@@ -1,5 +1,6 @@
 import { formatLength, formatPitch, riseToAngle } from '@/units';
-import { baseNodes, commonParams, defineTemplate, num } from './common';
+import type { EnvelopeParams } from '@/geometry';
+import { baseNodes, commonParams, chordHeights, defineTemplate, envelopeOf, num, overhangs } from './common';
 import { breakPointParams, breakWebLines, normalizeBreakPoints, resolveBreakPoints } from './breakWebs';
 import { TemplateParamError } from './types';
 
@@ -25,7 +26,7 @@ export const gambrel = defineTemplate({
   description:
     'Barn-style gambrel: a steep lower slope and a flat upper slope, with a vertical knee post under each break framing the loft. Angled webs run from the knee posts to the peak; choose the web count (the knee posts count as two). An odd number adds a center post.',
   properties: {
-    ...commonParams({ omit: ['pitch'] }),
+    ...commonParams({ omit: ['pitch'], overhangRight: { default: 0, maximum: 36 } }),
     // The overhang follows the steep lower slope, so it drops far below the bearing: none by default.
     overhang: {
       type: 'number',
@@ -98,7 +99,7 @@ export const gambrel = defineTemplate({
     }
   },
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     const span = num(p, 'span');
     const lower = num(p, 'lowerPitch');
     const upper = num(p, 'upperPitch');
@@ -107,26 +108,26 @@ export const gambrel = defineTemplate({
     const n = num(p, 'webs');
     const m = zigzags(n);
     const f = resolveBreakPoints(p, bp, m, 0);
+    const envelope: EnvelopeParams = {
+      span,
+      leftPitch: lower,
+      rightPitch: lower,
+      leftBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
+      rightBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
+      leftOverhang: o.overhang,
+      rightOverhang: o.overhangRight,
+      heelHeight,
+    };
     return {
       title: `Gambrel ${formatLength(span)} ${formatPitch(lower)} / ${formatPitch(upper)}`,
-      envelope: {
-        span,
-        leftPitch: lower,
-        rightPitch: lower,
-        leftBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
-        rightBreaks: [{ at: { fraction: bp / 100 }, pitch: upper }],
-        leftOverhang: o.overhang,
-        rightOverhang: o.overhang,
-        heelHeight,
-      },
+      envelope,
       dsl: [
         ...baseNodes(o),
         ...breakWebLines({
           span,
-          heelHeight,
           overhang: o.overhang,
-          lowerSlope: Math.tan(lower),
-          upperSlope: Math.tan(upper),
+          overhangRight: o.overhangRight,
+          heights: chordHeights(envelopeOf(envelope, p)),
           breakPct: bp,
           m,
           startTop: m % 2 === 0,

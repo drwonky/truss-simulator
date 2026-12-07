@@ -240,7 +240,12 @@ export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string
   const levelGap = T * 3.2;
   const bottomItems = truss.nodes.filter((n) => bottomNodes.has(n.id) || truss.supports.some((s) => s.node === n.id)).map((n) => ({ x: n.x, fromY: n.y - depthMax / 2 - (truss.supports.some((s) => s.node === n.id) ? supportH : 0) }));
   const topItems = truss.nodes.filter((n) => topNodes.has(n.id)).map((n) => ({ x: n.x, fromY: n.y + depthMax * 0.8 + 2 * R + R * 0.6 }));
-  const supportXs = truss.supports.map((s) => node.get(s.node)?.x).filter((x): x is number => x !== undefined).sort((a, b) => a - b);
+  // The span is out to out of the bearing walls: the outside faces are half a bearing width beyond the outermost supports.
+  const faces = truss.supports
+    .map((s) => ({ x: node.get(s.node)?.x, bw: s.bearingWidth }))
+    .filter((f): f is { x: number; bw: number } => f.x !== undefined)
+    .sort((a, b) => a.x - b.x);
+  const supportXs = faces.length >= 2 ? [faces[0]!.x - faces[0]!.bw / 2, faces[faces.length - 1]!.x + faces[faces.length - 1]!.bw / 2] : faces.map((f) => f.x);
 
   const level1 = botY - supportH - T * 4.2;
   hChain(bottomItems, level1, -1);
@@ -259,10 +264,11 @@ export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string
   const topLevel = topY + T * 4.2;
   hChain(topItems, topLevel, 1);
 
-  // Vertical dimensions on the right: heel height (bearing level 0 to the heel node), rise (heel to peak), overall.
+  // Vertical dimensions on the right: bearing level 0 (bottom of the bottom chord) to the heel working point, rise (heel to peak), overall.
   const peak = truss.nodes.reduce((a, n) => (n.y > a.y ? n : a), truss.nodes[0]!);
   const supportNodes = truss.supports.map((s) => node.get(s.node)).filter((n): n is TrussNode => n !== undefined);
-  const heelY = supportNodes.length > 0 ? Math.min(...supportNodes.map((n) => n.y)) : Math.min(...ys);
+  const heelNodes = truss.joints.filter((j) => j.isHeel).map((j) => node.get(j.node)).filter((n): n is TrussNode => n !== undefined);
+  const heelY = heelNodes.length > 0 ? Math.min(...heelNodes.map((n) => n.y)) : supportNodes.length > 0 ? Math.min(...supportNodes.map((n) => n.y)) : Math.min(...ys);
   const vx = maxX + T * 4.5;
   const vItems: { y: number; fromX: number }[] = [{ y: 0, fromX: maxX }, { y: heelY, fromX: maxX }, { y: peak.y, fromX: maxX }];
   vChain(vItems, vx, 1);

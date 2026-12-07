@@ -50,7 +50,7 @@ for (const [targetName, url] of Object.entries(targets)) {
       const obj = JSON.parse(json.bytes.toString('utf8')) as Record<string, any>;
       expect(obj.schema).toBe('truss-simulator-design/1');
       expect(obj.input.templateId).toBe('fink');
-      expect(obj.model.members).toHaveLength(13);
+      expect(obj.model.members).toHaveLength(15); // 13 boards plus the two heel stubs
       expect(obj.analysis.combinations.length).toBeGreaterThanOrEqual(3);
       expect(obj.checks.members.envelope).toHaveLength(13);
       expect(obj.walls).toBeTruthy();

@@ -26,7 +26,10 @@ describe('buildEnvelope: symmetric gable', () => {
   });
 
   it('has no tails, breaks or bottom apex by default', () => {
-    expect(Object.keys(env.points).sort()).toEqual(['heelL', 'heelR', 'peak']);
+    // bearingL/R are the bearing centres: the same points as the heels in this centre-line envelope.
+    expect(Object.keys(env.points).sort()).toEqual(['bearingL', 'bearingR', 'heelL', 'heelR', 'peak']);
+    expect(env.points.bearingL).toEqual(env.points.heelL);
+    expect(env.points.bearingR).toEqual(env.points.heelR);
     expect(Object.keys(env.chords).sort()).toEqual(['bottom', 'topLeft', 'topRight']);
     expect(env.warnings).toEqual([]);
   });

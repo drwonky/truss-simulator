@@ -238,10 +238,12 @@ describe('JSON export', () => {
     expect(obj.input.templateId).toBe('fink');
     expect(obj.input.params.span).toBe(336);
     expect(obj.input.loads.length).toBe(4);
-    expect(obj.model.members.length).toBe(13);
+    // 13 boards of the Fink plus the two heel stubs (bottom chord between a heel joint and its bearing).
+    expect(obj.model.members.length).toBe(15);
     expect(obj.analysis.combinations.length).toBe(3);
     expect(obj.analysis.combinations[0].reactions.length).toBe(2);
     expect(obj.analysis.combinations[0].elements[0].stations).toBeUndefined();
+    // The heel stubs are part of the heel joints, not checked as members.
     expect(obj.checks.members.envelope.length).toBe(13);
     expect(obj.checks.plates.joints.length).toBe(7);
     expect(obj.walls.summary).toMatch(/studs/);

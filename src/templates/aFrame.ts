@@ -1,6 +1,6 @@
 import { riseToAngle } from '@/units';
 import type { ParamSpec } from './types';
-import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines } from './common';
+import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines, overhangs } from './common';
 
 /** A condition no collar height can meet: hides the field in forms. */
 const NEVER = { param: 'collarHeight', min: 1000 };
@@ -54,14 +54,19 @@ export const aFrame = defineTemplate({
     },
   },
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     return {
-      envelope: baseEnvelope({
-        span: num(p, 'span'),
-        pitch: num(p, 'pitch'),
-        overhang: o.overhang,
-        heelHeight: num(p, 'heelHeight'),
-      }),
+      // No bottom chord: the rafter's working line meets the bearing centre (see geometry/envelope.ts).
+      envelope: {
+        ...baseEnvelope({
+          span: num(p, 'span'),
+          pitch: num(p, 'pitch'),
+          overhang: o.overhang,
+          overhangRight: o.overhangRight,
+          heelHeight: num(p, 'heelHeight'),
+        }),
+        bottomChordDepth: 0,
+      },
       dsl: [
         ...baseNodes(o),
         `cL = onChord(topLeft, ${pct(num(p, 'collarHeight'))})`,

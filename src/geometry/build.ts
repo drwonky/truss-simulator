@@ -43,7 +43,9 @@ const clean = (v: number): number => {
  *  - web members get both ends released; chords are continuous
  *  - joints are created at every node where two or more members meet (not at free ends such as
  *    overhang tail tips); heel joints (top + bottom chord meeting at a heel) get isHeel
- *  - default supports: pin at the left heel, roller at the right heel
+ *  - default supports: pin at the left bearing, roller at the right bearing (the bearing centre on the
+ *    bottom chord; see envelope.ts. The bottom chord is split there, the short piece between the heel
+ *    working point and the bearing carrying the shear. In the legacy convention bearing = heel)
  *  - node names that are not defined but are envelope key points (heelL, tailL, ...) are created on demand
  */
 export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
@@ -171,10 +173,17 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
   /* 5. supports (may add implicit heel nodes) */
   const bearing = (s: SupportDef) => s.bearingWidth ?? d.bearingWidth;
   if (def.supports === undefined) {
-    const heelL = ensureNodeAt(envelope.points.heelL as Point, 'heelL');
-    const heelR = ensureNodeAt(envelope.points.heelR as Point, 'heelR');
-    supports.push({ node: heelL, type: 'pin', bearingWidth: d.bearingWidth });
-    supports.push({ node: heelR, type: 'roller', bearingWidth: d.bearingWidth });
+    // The reaction acts at the bearing centre: on the bottom chord, usually a little inside the heel
+    // working point (the same node in the legacy convention).
+    const support = (side: 'L' | 'R'): string => {
+      const heel = envelope.points[`heel${side}`] as Point;
+      const at = envelope.points[`bearing${side}`] ?? heel;
+      return ensureNodeAt(at, samePoint(at, heel, 1e-4) ? `heel${side}` : `bearing${side}`);
+    };
+    const bearingL = support('L');
+    const bearingR = support('R');
+    supports.push({ node: bearingL, type: 'pin', bearingWidth: d.bearingWidth });
+    supports.push({ node: bearingR, type: 'roller', bearingWidth: d.bearingWidth });
   } else {
     const synthOf = new Map([...synthesized].map(([id, idx]) => [idx, id]));
     supportDefs.forEach((s, i) => {
@@ -301,6 +310,14 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
       ...(d.connection === 'plate' ? { plate: d.plate } : {}),
       ...(isHeel ? { isHeel: true } : {}),
     });
+  }
+
+  // The bottom chord piece between a heel joint and the bearing node (an interior support) is the heel stub.
+  const heelNodes = new Set(joints.filter((j) => j.isHeel).map((j) => j.node));
+  const supportNodes = new Set(supports.map((q) => q.node));
+  for (const m of members) {
+    if (m.role !== 'bottomChord') continue;
+    if ((heelNodes.has(m.start) && supportNodes.has(m.end)) || (heelNodes.has(m.end) && supportNodes.has(m.start))) m.heelStub = true;
   }
 
   const model: TrussModel = {

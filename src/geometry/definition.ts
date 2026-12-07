@@ -29,7 +29,7 @@ export interface TrussDefaults {
   connection?: ConnectionType;
   /** Plate product for plate joints. Default 'mitek-mt20'. */
   plate?: string;
-  /** Bearing length at supports, inches. Default 3.5. */
+  /** Bearing length (wall plate width) at supports, inches. The reaction acts at its centre. Default 3.5. */
   bearingWidth?: number;
 }
 
@@ -51,7 +51,7 @@ export interface TrussDefinition {
   envelope: EnvelopeParams;
   nodes: NodeDef[];
   members: MemberDef[];
-  /** Default when omitted: pin at the left heel, roller at the right heel. */
+  /** Default when omitted: pin at the left bearing, roller at the right bearing (envelope key points bearingL / bearingR). */
   supports?: SupportDef[];
   defaults?: TrussDefaults;
 }

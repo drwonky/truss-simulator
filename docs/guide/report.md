@@ -7,7 +7,7 @@ Two buttons at the top of the **Results** tab, above the member table and its CS
 
 Both work on a phone or tablet as well as on a computer; the file goes to your browser's downloads. The PDF is made on your own device (nothing is sent anywhere), and it takes a second or two. The file name is `truss-report-<truss type>-<date>.pdf`, for example `truss-report-fink-2026-12-04.pdf`.
 
-The report follows the tabs as they are right now: the template and its parameters, lumber, loads, joint type (plates or bolts), heel fixity, the deflection limits and bearing length on the Checks tab, and the wall you set up on the Walls & Beams tab.
+The report follows the tabs as they are right now: the template and its parameters, lumber, loads, joint type (plates or bolts), heel fixity, the deflection limits on the Checks tab (the bearing length is the template's Bearing (wall plate) width), and the wall you set up on the Walls & Beams tab.
 
 ## What is in the PDF
 

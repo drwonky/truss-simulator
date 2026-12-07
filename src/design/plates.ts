@@ -244,16 +244,54 @@ function buildJoint(run: AnalysisRun, truss: TrussModel, combo: ComboResult, nod
     for (const e of p.ends) {
       const info = run.ctx.members[e.member.id]!;
       const continuous = p.ends.length > 1;
-      list.push({ end: e, piece: i, depth: info.d, length: info.length, lumber: info.lumber, t0: continuous || isHeel ? 0 : net.endDistanceIn });
+      list.push({ end: e, piece: i, depth: info.d, length: info.length + stubExtension(run, truss, e.member), lumber: info.lumber, t0: continuous || isHeel ? 0 : net.endDistanceIn });
     }
   });
-  const bottom = ends.find((e) => e.member.role === 'bottomChord');
-  const bcDepth = bottom ? run.ctx.members[bottom.member.id]!.d : 3.5;
   let rise = 0;
   for (const e of ends) {
     if (e.member.role === 'topChord' && e.u.y > 1e-9 && Math.abs(e.u.x) > 1e-9) rise = Math.max(rise, (12 * e.u.y) / Math.abs(e.u.x));
   }
-  return { node, at: { x: at.x, y: at.y }, ends: list, pieces, isHeel, riseOver12: rise, raisedHeel: at.y > bcDepth + 1e-6 };
+  const raisedHeel = isHeel && isRaisedHeel(run, truss, at, ends);
+  return { node, at: { x: at.x, y: at.y }, ends: list, pieces, isHeel, riseOver12: rise, raisedHeel };
+}
+
+/**
+ * A heel stub is a model segment of one bottom chord board that runs on past the bearing: the plate sees
+ * the whole board, so the footprint of its end is limited by the stub plus the next piece, not the stub alone.
+ */
+function stubExtension(run: AnalysisRun, truss: TrussModel, m: TrussModel['members'][number]): number {
+  if (!m.heelStub) return 0;
+  const bearing = truss.supports.find((q) => q.node === m.start || q.node === m.end)?.node;
+  const next = truss.members.find((o) => o.id !== m.id && o.role === 'bottomChord' && (o.start === bearing || o.end === bearing));
+  return next ? (run.ctx.members[next.id]?.length ?? 0) : 0;
+}
+
+/**
+ * A raised (energy) heel: at the outside face of the wall the top chord's lower edge is still above
+ * the bottom chord's upper edge, so a vertical heel stands between them. A standard heel is cut so
+ * the two edges meet at or inside the wall face. The edges of the two chords (the member centre
+ * lines offset by half their depth) meet `(db/2cos(phi) + dt/2cos(theta)) / (tan(theta) - tan(phi))`
+ * inward of the heel working point; the face is half the bearing width outside the support node.
+ */
+function isRaisedHeel(run: AnalysisRun, truss: TrussModel, at: Pt, ends: End[]): boolean {
+  const top = ends.find((e) => e.member.role === 'topChord' && Math.abs(e.u.x) > 1e-9 && e.u.y > 1e-9);
+  const bottom = ends.find((e) => e.member.role === 'bottomChord' && Math.abs(e.u.x) > 1e-9);
+  const supports = truss.supports
+    .map((s) => ({ s, n: truss.nodes.find((n) => n.id === s.node) }))
+    .filter((x): x is { s: (typeof truss.supports)[number]; n: (typeof truss.nodes)[number] } => x.n !== undefined);
+  if (!top || !bottom || supports.length === 0) return false;
+  const near = supports.reduce((a, b) => (Math.abs(b.n.x - at.x) < Math.abs(a.n.x - at.x) ? b : a));
+  const inward = Math.sign(bottom.u.x);
+  const tanT = top.u.y / Math.abs(top.u.x);
+  const tanB = bottom.u.y / Math.abs(bottom.u.x);
+  if (!(tanT > tanB + 1e-9)) return false;
+  const dt = run.ctx.members[top.member.id]!.d;
+  const db = run.ctx.members[bottom.member.id]!.d;
+  const toEdges = (db / (2 * Math.abs(bottom.u.x)) + dt / (2 * Math.abs(top.u.x))) / (tanT - tanB);
+  // Heel working point's inward distance from the outside face of the wall.
+  const faceX = near.n.x - inward * (near.s.bearingWidth / 2);
+  const heelInside = inward * (at.x - faceX);
+  return heelInside + toEdges < -1e-6;
 }
 
 interface Layout {

@@ -22,15 +22,21 @@ describe('Gambrel geometry', () => {
     const d = 0.35 * half;
     const slope1 = Math.tan(riseToAngle(21));
     const slope2 = Math.tan(riseToAngle(7));
-    expect(n.get('breakL1')).toMatchObject({ x: expect.closeTo(d, 6), y: expect.closeTo(3.5 + slope1 * d, 6) });
-    expect(n.get('breakR1')!.x).toBeCloseTo(span - d, 6);
+    // The break is at 35% of the half span on the top EDGE; the chord centre lines are the edges moved down by
+    // v = 1.75 sqrt(1 + slope^2) and meet at bx = d + (v1 - v2) / (s1 - s2), a little inside the edge break.
+    const v1 = 1.75 * Math.sqrt(1 + slope1 ** 2);
+    const v2 = 1.75 * Math.sqrt(1 + slope2 ** 2);
+    const bx = d + (v1 - v2) / (slope1 - slope2);
+    expect(n.get('breakL1')).toMatchObject({ x: expect.closeTo(bx, 6), y: expect.closeTo(3.5 + slope1 * bx - v1, 6) });
+    expect(n.get('breakR1')!.x).toBeCloseTo(span - bx, 6);
     const peak = t.nodes.reduce((a, b) => (b.y > a.y ? b : a));
     expect(peak.x).toBeCloseTo(half, 6);
-    expect(peak.y).toBeCloseTo(3.5 + slope1 * d + slope2 * (half - d), 6);
+    expect(peak.y).toBeCloseTo(3.5 + slope1 * d + slope2 * (half - d) - v2, 6);
     // knee post: break straight down to a bottom chord node
     const post = t.members.find((m) => m.id === 'KL')!;
     expect(post).toMatchObject({ role: 'web', start: 'breakL1', end: 'bcL' });
-    expect(n.get('bcL')).toMatchObject({ x: expect.closeTo(d, 6), y: 3.5 });
+    // the post is vertical: its foot is on the bottom chord centre line (1.75 above the bottom edge) under the break
+    expect(n.get('bcL')).toMatchObject({ x: expect.closeTo(bx, 6), y: 1.75 });
   });
 
   it('top chord bends at the breaks; the lower slope is the steeper one', () => {
@@ -58,7 +64,8 @@ describe('Gambrel geometry', () => {
     const n = nodeMap(t);
     const tail = n.get('tailL')!;
     expect(tail.x).toBeCloseTo(-24, 6);
-    expect(tail.y).toBeCloseTo(3.5 - (24 * 21) / 12, 6);
+    // top edge at the tail tip, moved down to the centre line by 1.75 sqrt(1 + slope^2)
+    expect(tail.y).toBeCloseTo(3.5 - (24 * 21) / 12 - 1.75 * Math.sqrt(1 + (21 / 12) ** 2), 6);
   });
 });
 
@@ -86,7 +93,7 @@ describe('Gambrel webs', () => {
     for (const k of ['KL', 'KR']) {
       const m = verticals.find((v) => v.id === k)!;
       expect(n.get(m.start)!.y).toBeGreaterThan(n.get(m.end)!.y);
-      expect(n.get(m.end)!.y).toBeCloseTo(3.5, 9);
+      expect(n.get(m.end)!.y).toBeCloseTo(1.75, 9); // the bottom chord centre line
     }
   });
 
@@ -121,7 +128,7 @@ describe('Gambrel webs', () => {
     expect(n.get('bL2')!.x).toBeCloseTo(0.8 * half, 6);
     // the top node sits on the upper slope
     const brk = n.get('breakL1')!;
-    expect(n.get('tL1')!.y).toBeCloseTo(brk.y + Math.tan(riseToAngle(7)) * (0.55 - 0.35) * half, 6);
+    expect(n.get('tL1')!.y).toBeCloseTo(brk.y + Math.tan(riseToAngle(7)) * (0.55 * half - brk.x), 6);
   });
 
   it('normalize shows the positions in use and resets them when webs or the break change', () => {

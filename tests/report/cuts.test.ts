@@ -53,18 +53,20 @@ describe('cut list geometry', () => {
 
   it('default Fink: web W1 against the top chord face and the bottom chord, hand geometry', () => {
     const r = make('fink');
-    const w = piece(r, 'W3-9');
-    // W1 runs from the top chord point (84, 45.5) to the bottom chord point (112, 3.5): 28 across, 42 down,
-    // 50.478 long, 33.69 deg from plumb. At the top chord (6/12, 26.57 deg) the lower face cut is
-    // 33.69 - 26.57 = 7.12 deg from square. At the bottom chord it meets W2 at the same point: face cut
-    // 33.69 deg, plus the bisector (plumb) miter, 90 - 33.69 = 56.31 deg.
-    expect(w.centerline).toBeCloseTo(50.4777, 3);
+    const w = piece(r, 'W3-10');
+    // Chord centre lines are offset 1.75 in (half of 3.5) from the envelope edges, so the top chord point
+    // is (84, 43.54) and the bottom chord point (112, 1.75): 28 across, 41.79 down (the top chord centre line
+    // passes the heel working point (0.41, 1.75) at 6/12, so it is at 1.75 + 0.5 * 83.59 = 43.54 at x = 84), 50.306 long,
+    // atan(28 / 41.79) = 33.82 deg from plumb. At the top chord (6/12, 26.57 deg) the lower face cut is
+    // 33.82 - 26.57 = 7.26 deg from square. At the bottom chord it meets W4 at the same point: face cut
+    // 33.82 deg plus the miter with its neighbour, about 90 - 33.8 = 56.2 deg.
+    expect(w.centerline).toBeCloseTo(50.306, 3);
     expect(w.start.angles).toHaveLength(1);
-    expect(w.start.angles[0]).toBeCloseTo(7.125, 2);
+    expect(w.start.angles[0]).toBeCloseTo(7.2555, 2);
     expect(w.end.angles).toHaveLength(2);
-    expect(w.end.angles[0]).toBeCloseTo(33.69, 2);
-    expect(w.end.angles[1]).toBeCloseTo(56.31, 2);
-    expect(w.end.against[1]).toMatch(/miter with W4-9/);
+    expect(w.end.angles[0]).toBeCloseTo(33.82, 2);
+    expect(w.end.angles[1]).toBeCloseTo(56.21, 2);
+    expect(w.end.against[1]).toMatch(/miter with W4-10/);
     expect(w.longPoint).toBeGreaterThanOrEqual(w.shortPoint);
     expect(w.stockFt).toBe(8);
     // Rafter ends at the peak are plumb: tan(26.57) * 3.5 = 1.75 in of long point at each end.
@@ -72,7 +74,7 @@ describe('cut list geometry', () => {
     expect(c.longPointExact).toBeCloseTo(c.centerline + 3.5 * 0.5, 3);
     expect(c.start.angles[0]).toBeCloseTo(26.565, 2);
     // The bottom chord butts the lower face of the top chord at the heel: 63.43 deg, shorter than its centerline.
-    const b = piece(r, 'C2-9');
+    const b = piece(r, 'C2-11'); // heel stub, bottom chord panels and the right stub: one board
     expect(b.start.angles[0]).toBeCloseTo(63.435, 2);
     expect(b.longPoint).toBeLessThan(b.centerline);
   });

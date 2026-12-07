@@ -7,7 +7,7 @@
  * same way (the host passes the id on to the canvas).
  */
 import type { Checks, MemberCheck } from '@/design';
-import { DEFAULT_BEARING_WIDTH, DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design';
+import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design';
 import { trimNumber, withThousands } from '@/units';
 import { lumberShortLabel } from '@/data/lumberLabel';
 import { ROLE_LABEL } from './csv';
@@ -18,14 +18,11 @@ export interface ChecksSettings {
   liveLimit: number;
   /** Total load deflection limit, L/n. */
   totalLimit: number;
-  /** Bearing length at the supports, inches. */
-  bearingWidth: number;
 }
 
 export const DEFAULT_CHECKS_SETTINGS: ChecksSettings = {
   liveLimit: DEFAULT_LIVE_LIMIT,
   totalLimit: DEFAULT_TOTAL_LIMIT,
-  bearingWidth: DEFAULT_BEARING_WIDTH,
 };
 
 export interface ChecksPanelOptions {
@@ -110,7 +107,6 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
   };
   numberField('Live load deflection limit, L / n', 'Snow, roof live and other live loads alone. Typical: 240.', settings.liveLimit, 1, 10, (v) => (settings.liveLimit = v));
   numberField('Total load deflection limit, L / n', 'Dead plus live load. Typical: 180.', settings.totalLimit, 1, 10, (v) => (settings.totalLimit = v));
-  numberField('Bearing length (in)', 'How much of the truss rests on the wall at each support.', settings.bearingWidth, 0.5, 0.5, (v) => (settings.bearingWidth = v));
   settingsBox.append(fields);
 
   const help = el('details', { class: 'ui-checks-help' });
@@ -289,7 +285,7 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
       );
       body.append(tr);
     }
-    const hint = c.bearing.some((b) => b.uplift > 0) ? 'A support that lifts needs a hold-down (uplift is not a bearing check).' : `Bearing length ${trimNumber(c.options.bearingWidth, 2)} in, compression perpendicular to grain (NDS 3.10).`;
+    const hint = c.bearing.some((b) => b.uplift > 0) ? 'A support that lifts needs a hold-down (uplift is not a bearing check).' : `Bearing length ${trimNumber(c.options.bearingWidth, 2)} in (the template's Bearing (wall plate) width), compression perpendicular to grain (NDS 3.10).`;
     return [el('h4', { class: 'ui-heading' }, 'Supports (bearing)'), wrap, el('p', { class: 'ui-hint' }, hint)];
   }
 

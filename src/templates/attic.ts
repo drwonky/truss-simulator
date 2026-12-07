@@ -1,5 +1,5 @@
 import { riseToAngle } from '@/units';
-import { L, baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines } from './common';
+import { L, atBottom, baseEnvelope, baseNodes, chordHeights, commonParams, defineTemplate, envelopeOf, num, sectionDepth, topChordLines, overhangs } from './common';
 import { TemplateParamError, type ParamSpec } from './types';
 import { SECTION_IDS } from '@/model/validate';
 
@@ -10,7 +10,11 @@ export const attic = defineTemplate({
   description:
     'Room-in-attic truss: the bottom chord is the floor, two vertical posts and a ceiling joist frame the room. Needs a steep pitch.',
   properties: {
-    ...commonParams({ pitch: { default: riseToAngle(12), minimum: riseToAngle(8), maximum: riseToAngle(16) } }),
+    ...commonParams({
+      pitch: { default: riseToAngle(12), minimum: riseToAngle(8), maximum: riseToAngle(16) },
+      // The default floor is a 2x8, and the heel cannot be shallower than the bottom chord.
+      heelHeight: { default: 7.25 },
+    }),
     roomWidth: {
       type: 'number',
       title: 'Room width',
@@ -57,18 +61,34 @@ export const attic = defineTemplate({
     }
   },
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     const span = num(p, 'span');
     const xL = (span - num(p, 'roomWidth')) / 2;
     const h = num(p, 'heelHeight');
-    const ceilingY = h + num(p, 'roomHeight');
-    const f = (xL / span) * 100;
+    const envelope = {
+      ...baseEnvelope({ span, pitch: num(p, 'pitch'), overhang: o.overhang, overhangRight: o.overhangRight, heelHeight: h }),
+      // The floor joist (bottom chord) can be a different size from the other bottom chords.
+      bottomChordDepth: sectionDepth(p.floorSection as string),
+    };
+    // The room height is measured up from the centre line of the floor (the bottom chord).
+    const env = envelopeOf(envelope, p);
+    const heights = chordHeights(env);
+    const floorY = env.points.bearingL!.y;
+    const ceilingY = floorY + num(p, 'roomHeight');
+    // The top chord centre line at the room edge, not the simple pitch estimate of validate(), sets what fits.
+    const available = heights.top(xL) - floorY;
+    if (num(p, 'roomHeight') > available - 6) {
+      throw new TemplateParamError(
+        `Room height ${L(num(p, 'roomHeight'))} does not fit under the top chords at the room edge (${L(Math.max(0, available - 6))} available); steepen the pitch, narrow the room or lower the ceiling`,
+        'roomHeight',
+      );
+    }
     return {
-      envelope: baseEnvelope({ span, pitch: num(p, 'pitch'), overhang: o.overhang, heelHeight: h }),
+      envelope,
       dsl: [
         ...baseNodes(o),
-        `bcL = onChord(bottom, ${pct(f)})`,
-        `bcR = onChord(bottom, ${pct(100 - f)})`,
+        `bcL = ${atBottom(heights, xL)}`,
+        `bcR = ${atBottom(heights, span - xL)}`,
         'tcL = intersect(ray(bcL, 90°), chord(topLeft))',
         'tcR = intersect(ray(bcR, 90°), chord(topRight))',
         `cL = at(x=${L(xL)}, y=${L(ceilingY)})`,

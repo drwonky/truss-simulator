@@ -312,9 +312,11 @@ function memberCandidates(
   const best = new Map<MemberId, Best>();
   // What each member's stations say (compression + bending for CT, moments for Km), then its capacities.
   const stationsOf = new Map<MemberId, Station[]>();
+  // The heel stub is part of the heel joint (TrussMember.heelStub): it never fails as a member.
+  const stubs = new Set(input.truss.members.filter((m) => m.heelStub).map((m) => m.id));
   for (const el of w.elements) {
     const r = byElement.get(el.id);
-    if (!r) continue;
+    if (!r || stubs.has(el.member)) continue;
     const list = stationsOf.get(el.member) ?? [];
     for (const st of r.stations) list.push({ s: el.s0 + st.x, N: st.N, M: st.M, V: st.V });
     stationsOf.set(el.member, list);
@@ -327,7 +329,7 @@ function memberCandidates(
   }
   for (const el of w.elements) {
     const r = byElement.get(el.id);
-    if (!r) continue;
+    if (!r || stubs.has(el.member)) continue;
     const info = ctx.members[el.member]!;
     const mc = contexts.get(el.member)!;
     const mid = info.length / 2;

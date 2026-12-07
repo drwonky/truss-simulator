@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import { runChecks } from '@/design';
 import { defaultLoadInputs } from '@/loads';
 import { createChecksPanel } from '@/ui';
@@ -101,18 +101,16 @@ describe('checks panel', () => {
     expect(ids().length).toBe(13);
   });
 
-  it('settings: changing the limits and the bearing length reports the new values', () => {
+  it('settings: changing the deflection limits reports the new values', () => {
     const onSettings = vi.fn();
     const p = createChecksPanel(host, { onSettings });
     p.update(checks());
     const inputs = host.querySelectorAll<HTMLInputElement>('.ui-checks-fields input');
-    expect([...inputs].map((i) => i.value)).toEqual(['240', '180', '3.5']);
+    expect([...inputs].map((i) => i.value)).toEqual(['240', '180']); // the bearing length is the template's Bearing (wall plate) width, not a setting here
     inputs[1]!.value = '360';
     inputs[1]!.dispatchEvent(new Event('change'));
-    inputs[2]!.value = '5.5';
-    inputs[2]!.dispatchEvent(new Event('change'));
-    expect(p.getSettings()).toEqual({ liveLimit: 240, totalLimit: 360, bearingWidth: 5.5 });
-    expect(onSettings).toHaveBeenCalledTimes(2);
+    expect(p.getSettings()).toEqual({ liveLimit: 240, totalLimit: 360 });
+    expect(onSettings).toHaveBeenCalledTimes(1);
     // An invalid entry is ignored and flagged.
     inputs[0]!.value = '';
     inputs[0]!.dispatchEvent(new Event('change'));

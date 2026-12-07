@@ -70,7 +70,9 @@ Every solved combination is checked; each member shows the combination with the 
 
 ## Bearing (NDS 3.10)
 
-fc,perp = R / (b lb) with R the largest downward reaction of any combination, b the bottom chord thickness (1.5 in) and lb the bearing length (default 3.5 in). Cb = (lb + 0.375)/lb for lb < 6 in applies only where the bottom chord runs on through the support (bearing at least 3 in from a member end, NDS 3.10.4); at a heel the chord ends at the support, so Cb = 1. A negative reaction is reported as uplift (it needs a hold-down).
+fc,perp = R / (b lb) with R the largest downward reaction of any combination, b the bottom chord thickness (1.5 in) and lb the bearing length, which is the template's Bearing (wall plate) width (default 3.5 in; `supports[].bearingWidth`, with an optional override in the checks options). Cb = (lb + 0.375)/lb for lb < 6 in applies only where the bottom chord runs on through the support (bearing at least 3 in from a member end, NDS 3.10.4). At a heel the board ends within the wall plate, so Cb = 1: the heel stub (heel joint to bearing node) is part of the end of the board and does not count as the chord running on.
+
+The support is at the bearing centre, bearing width / 2 inside the outside face of the wall; the heel working point (where the chord centre lines meet) is usually outside it. The bottom chord piece between them, the heel stub (`TrussMember.heelStub`), is analysed but is not a member of the member check table nor a candidate for the progressive failure analysis: it belongs to the heel joint, whose plate or bolts are checked for the forces that meet there. A negative reaction is reported as uplift (it needs a hold-down).
 
 ## Deflection
 
