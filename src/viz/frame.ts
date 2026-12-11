@@ -7,6 +7,8 @@ import type { AnalysisRun, ComboResult, MemberResult } from '@/analysis/types';
 import { combineLoads } from '@/loads';
 import { DEFAULT_BOLT_SPEC, type BoltedPiece, type JointCheck, type JointChecks } from '@/design/types';
 import type { ProgressiveResults } from '@/design/progressive';
+import type { SteelJointCheck, SteelJointChecks } from '@/design/steel/joints';
+import { isSteelSection, parseSteelSection } from '@/steel/catalog';
 import type { ElementResult, MemberId, NodeId, TrussMember, TrussModel } from '@/model/types';
 import { formatForce, formatLinearLoad, trimNumber, withThousands } from '@/units';
 import { boltedPlate, layoutBoltRows, type BoltMember } from './bolts';
@@ -359,6 +361,71 @@ function geometricPieces(node: NodeId, members: TrussMember[], dirOf: (m: TrussM
 }
 
 /** Worst piece of a joint check. */
+/**
+ * Weld beads and the doubler of a welded steel joint, in model coordinates. Each web that ends at the joint gets a fillet
+ * triangle at both of its edges where they meet the chord face; the doubler is a thin plate on the chord face that the
+ * webs are welded to (drawn at least 0.3 in thick so it reads), centred on the joint.
+ */
+function weldGeometry(members: VizMember[], model: TrussModel, node: NodeId, at: Pt, sj: SteelJointCheck | undefined): { welds: Pt[][]; doubler?: { polygon: Pt[]; thickness: number } } {
+  const dirAway = (m: TrussMember, vm: VizMember): Pt | null => {
+    const c = vm.centerline;
+    if (c.length < 2) return null;
+    const atStart = m.start === node;
+    if (!atStart && m.end !== node) return null;
+    const p = atStart ? c[0]! : c[c.length - 1]!;
+    const q = atStart ? c[1]! : c[c.length - 2]!;
+    const l = Math.hypot(q.x - p.x, q.y - p.y);
+    return l > EPS ? { x: (q.x - p.x) / l, y: (q.y - p.y) / l } : null;
+  };
+  const vmOf = new Map(members.map((m) => [m.member, m]));
+  const here = model.members.filter((m) => m.start === node || m.end === node).map((m) => ({ m, vm: vmOf.get(m.id), d: vmOf.get(m.id) ? dirAway(m, vmOf.get(m.id)!) : null }));
+  const webs = here.filter((x) => x.m.role === 'web' && x.vm && x.d);
+  const chords = here.filter((x) => x.m.role !== 'web' && x.vm && x.d);
+  if (webs.length === 0 || chords.length === 0) return { welds: [] };
+  // The chord direction at the joint (the first chord member), and the side of the chord the webs lie on.
+  const cd = chords[0]!.d!;
+  const depth = chords[0]!.vm!.depth;
+  const mean = webs.reduce((s, w) => ({ x: s.x + w.d!.x, y: s.y + w.d!.y }), { x: 0, y: 0 });
+  let n = { x: -cd.y, y: cd.x };
+  if (n.x * mean.x + n.y * mean.y < 0) n = { x: -n.x, y: -n.y };
+  const welds: Pt[][] = [];
+  const leg = Math.max(0.5, (sj?.weldLeg ?? 0.12) * 3);
+  for (const w of webs) {
+    const wd = w.d!;
+    const wn = { x: -wd.y, y: wd.x };
+    const half = w.vm!.depth / 2;
+    for (const side of [1, -1]) {
+      // Point on the web edge (offset side*half from the web axis) that lies on the chord face (n . (p - at) = depth/2 + plate).
+      const e0 = { x: at.x + wn.x * half * side, y: at.y + wn.y * half * side };
+      const nd = wd.x * n.x + wd.y * n.y;
+      if (Math.abs(nd) < 0.05) continue;
+      const t = (depth / 2 - ((e0.x - at.x) * n.x + (e0.y - at.y) * n.y)) / nd;
+      const p = { x: e0.x + wd.x * t, y: e0.y + wd.y * t };
+      // Along the chord face, away from the web footprint.
+      const along = (p.x - at.x) * cd.x + (p.y - at.y) * cd.y;
+      const away = { x: cd.x * Math.sign(along || side), y: cd.y * Math.sign(along || side) };
+      welds.push([p, { x: p.x + away.x * leg, y: p.y + away.y * leg }, { x: p.x + wd.x * leg, y: p.y + wd.y * leg }]);
+    }
+  }
+  const out: { welds: Pt[][]; doubler?: { polygon: Pt[]; thickness: number } } = { welds };
+  if (sj?.doubler) {
+    const th = Math.max(0.3, sj.doubler.thickness);
+    const hl = sj.doubler.length / 2;
+    const base = { x: at.x + n.x * (depth / 2), y: at.y + n.y * (depth / 2) };
+    const top = { x: at.x + n.x * (depth / 2 + th), y: at.y + n.y * (depth / 2 + th) };
+    out.doubler = {
+      polygon: [
+        { x: base.x - cd.x * hl, y: base.y - cd.y * hl },
+        { x: base.x + cd.x * hl, y: base.y + cd.y * hl },
+        { x: top.x + cd.x * hl, y: top.y + cd.y * hl },
+        { x: top.x - cd.x * hl, y: top.y - cd.y * hl },
+      ],
+      thickness: sj.doubler.thickness,
+    };
+  }
+  return out;
+}
+
 function worstPiece(check: JointCheck): BoltedPiece | null {
   let worst: BoltedPiece | null = null;
   for (const p of check.pieces) if (!worst || p.ratio > worst.ratio) worst = p;
@@ -371,6 +438,7 @@ export function buildVizFrame(
   settings: VizSettings,
   joints?: JointChecks,
   progressive?: ProgressiveResults,
+  steelJoints?: SteelJointChecks,
 ): VizFrame {
   const model = truss ?? run?.ctx.truss ?? null;
   const exagSetting = numericExaggeration(settings.exaggeration);
@@ -469,6 +537,10 @@ export function buildVizFrame(
       const sense = forceSense(row.axial * lf);
       if (sense) vm.force = sense;
     }
+    if (isSteelSection(m.section)) {
+      vm.material = 'steel';
+      vm.wall = parseSteelSection(m.section).t;
+    }
     members.push(vm);
   }
 
@@ -480,6 +552,8 @@ export function buildVizFrame(
     : undefined;
   const checkOf = new Map<NodeId, JointCheck>((checkList ?? []).map((c) => [c.node, c]));
   const spec = joints?.spec ?? DEFAULT_BOLT_SPEC;
+  const steelList = steelJoints ? (view.viewId === 'envelope' ? steelJoints.envelope : (steelJoints.byCombo[view.viewId] ?? steelJoints.envelope)) : [];
+  const steelJointOf = new Map<NodeId, SteelJointCheck>(steelList.map((c) => [c.node, c]));
   const memberById = new Map(model.members.map((m) => [m.id, m]));
   let failure: VizFrame['failure'];
   let failureRatio = 1;
@@ -489,6 +563,15 @@ export function buildVizFrame(
     .map((j) => {
       const at = nodeAt(j.node, true);
       const vj: VizJoint = { node: j.node, at, connection: j.connection };
+      if (j.connection === 'welded') {
+        const sj = steelJointOf.get(j.node);
+        const w = weldGeometry(members, model, j.node, at, sj);
+        if (w.welds.length > 0) vj.welds = w.welds;
+        if (w.doubler) vj.doubler = w.doubler;
+        if (sj && sj.status === 'fail') vj.failed = true;
+        if (sj && (sj.status === 'ok' || sj.status === 'fail')) vj.ratio = sj.ratio;
+        return vj;
+      }
       if (j.connection !== 'bolted') return vj;
 
       // Walk along a member's drawn (deflected) centreline from this joint.
@@ -620,6 +703,7 @@ export function buildVizFrame(
   for (const j of vizJoints) {
     add(j.at);
     if (j.plate) for (const p of j.plate) add(p);
+    if (j.doubler) for (const p of j.doubler.polygon) add(p);
   }
   for (const s of supports) add(s.at);
   for (const a of arrows) {

@@ -4,6 +4,8 @@
  * Bearing (NDS 3.10): fc,perp = R / (b lb) against Fc,perp' = Fc,perp Cb (CM = Ct = Ci = 1; CD does
  * not apply to Fc,perp). R is the largest downward reaction of any load combination, b the
  * thickness of the bottom chord at the support, lb the bearing length (a setting, default 3.5 in).
+ * A steel chord bears on a wood wall plate here: the plate's Fc,perp (SPF No. 2, 425 psi) is the allowable and the
+ * contact width is the tube width B (a bearing plate or the wall detail is outside the scope).
  * Cb = (lb + 0.375) / lb for lb under 6 in (NDS 3.10.4), but only when the bearing is at least 3 in
  * from the member end: here only where the bottom chord runs on through the support (an interior
  * bearing). At a heel the chord ends at the support, so Cb = 1.
@@ -21,6 +23,8 @@ import type { AnalysisRun, Combination } from '@/analysis/types';
 import type { SolveResult, TrussModel } from '@/model/types';
 import { nominalWidth } from './member';
 
+/** Fc,perp of the wood wall plate a steel truss is assumed to bear on, psi (SPF No. 2). */
+export const STEEL_BEARING_PLATE_FC_PERP = 425;
 /** Default bearing length, in. */
 export const DEFAULT_BEARING_WIDTH = 3.5;
 /** Default deflection limits: live L/240, total L/180. */
@@ -104,7 +108,9 @@ export function checkBearing(run: AnalysisRun, truss: TrussModel, bearingWidth?:
     const lb = bearingWidth ?? s.bearingWidth;
     const b = info?.b ?? 1.5;
     let FcPerp: number | null = null;
-    if (info) {
+    if (info?.steel) {
+      FcPerp = STEEL_BEARING_PLATE_FC_PERP;
+    } else if (info) {
       try {
         FcPerp = getLumberValues(info.lumber, nominalWidth(info)).Fc_perp;
       } catch {

@@ -14,6 +14,8 @@
 import type { LoadInput } from '@/analysis/types';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
+import { DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design/steel/joints';
+import { PLATE_GRADES } from '@/steel/grades';
 import { defaultWallInput, type WallInput } from '@/design/walls';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import { defaultLoadInputs } from '@/loads';
@@ -48,6 +50,8 @@ export interface DesignInput {
   heelStiffness: number;
   connection: ConnectionChoice;
   bolt: BoltSpec;
+  /** Steel trusses: the doubler (chord face reinforcing plate) option. Older designs have none (no doubler). */
+  steelJoint?: SteelJointSpec;
   checks: { liveLimit?: number; totalLimit?: number; bearingWidth?: number };
   walls: WallInput;
 }
@@ -159,6 +163,11 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
   const connection: ConnectionChoice = raw.connection === 'bolted' ? 'bolted' : 'plate';
   const bolt = mergeKnown({ ...DEFAULT_BOLT_SPEC }, raw.bolt ?? undefined, 'bolt.', notices);
 
+  const steelJoint = mergeKnown(structuredClone(DEFAULT_STEEL_JOINT_SPEC), raw.steelJoint ?? undefined, 'steelJoint.', notices);
+  if (!(['off', 'all', 'auto'] as DoublerMode[]).includes(steelJoint.doubler.mode)) steelJoint.doubler.mode = DEFAULT_STEEL_JOINT_SPEC.doubler.mode;
+  if (!(steelJoint.doubler.thickness > 0 && steelJoint.doubler.thickness <= 1)) steelJoint.doubler.thickness = DEFAULT_STEEL_JOINT_SPEC.doubler.thickness;
+  if (!PLATE_GRADES.some((g) => g.id === steelJoint.doubler.grade)) steelJoint.doubler.grade = DEFAULT_STEEL_JOINT_SPEC.doubler.grade;
+
   const checks: DesignInput['checks'] = {};
   if (isObj(raw.checks)) {
     for (const k of ['liveLimit', 'totalLimit', 'bearingWidth'] as const) {
@@ -168,7 +177,7 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
   }
   const walls = mergeKnown(defaultWallInput(), raw.walls ?? undefined, 'walls.', notices);
 
-  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, checks, walls }, notices };
+  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls }, notices };
 }
 
 /** Truss type and key dimensions for the list. */

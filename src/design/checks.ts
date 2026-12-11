@@ -5,11 +5,14 @@
  *  - members: NDS 2024 ASD member checks per combination and the governing one (./member.ts)
  *  - bearing and deflection (./service.ts)
  *  - joints: truss plates (./plates.ts) or the bolted joint results the pipeline already computed
- *    (./bolted.ts), depending on the truss's connection type
+ *    (./bolted.ts), depending on the truss's connection type; welded steel joints: AISC 360-22 Chapter K
+ *    (./steel/joints.ts)
+ *  - steel members: AISC 360-22 ASD (./steel/check.ts, through ./member.ts)
  */
 import type { AnalysisRun } from '@/analysis/types';
 import type { TrussModel } from '@/model/types';
 import { checkBoltedJoints } from './bolted';
+import { checkSteelJoints, hasWeldedJoints, DEFAULT_STEEL_JOINT_SPEC, type SteelJointChecks, type SteelJointSpec } from './steel/joints';
 import { checkMembers, type MemberCheck, type MemberChecks, type MemberMode } from './member';
 import { checkPlates, type PlateChecks, type PlateJointCheck, type PlateSize } from './plates';
 import {
@@ -40,9 +43,13 @@ export interface ChecksOptions {
   /** Already computed bolted joint checks (default: computed from `bolt` when the truss is bolted). */
   bolted?: JointChecks | null;
   bolt?: BoltSpec;
+  /** Already computed welded steel joint checks (default: computed from `steelJoint` when the truss is welded). */
+  steelJoints?: SteelJointChecks | null;
+  /** The doubler option of a steel truss (default: none). */
+  steelJoint?: SteelJointSpec;
 }
 
-export type IssueKind = 'member' | 'plate' | 'bolts' | 'bearing' | 'deflection';
+export type IssueKind = 'member' | 'plate' | 'bolts' | 'weld' | 'bearing' | 'deflection';
 
 /** One thing that fails (or, in `worst` lists, the closest to failing), with a plain-language sentence. */
 export interface CheckIssue {
@@ -63,6 +70,9 @@ export interface ChecksSummary {
   /** Bolted joint with the highest use, if the truss is bolted. */
   worstBolted: { point: number | null; ratio: number; combo: string } | null;
   worstBearing: BearingCheck | null;
+  /** Steel: the welded joint with the highest use, and notes (joints outside the Chapter K limits, slenderness advisories). */
+  worstWelded: { point: number | null; ratio: number; combo: string } | null;
+  notices: string[];
 }
 
 /** One bolted joint in the Checks tab (worst piece under the worst combination). */
@@ -88,6 +98,8 @@ export interface Checks {
   plates: PlateChecks | null;
   /** Bolted joint checks; null for plates. */
   bolted: JointChecks | null;
+  /** Welded steel joint checks (AISC 360 Chapter K); null unless the truss is steel. */
+  steelJoints: SteelJointChecks | null;
   /** The bolted joints as table rows, in truss joint order. */
   boltedRows: BoltedJointRow[];
   bearing: BearingCheck[];
@@ -106,6 +118,7 @@ const psi = (v: number): string => `${Math.round(v).toLocaleString('en-US')} psi
 export function describeMember(m: MemberCheck): string {
   const who = `${ROLE_WORD[m.role]} ${m.name}`;
   const under = `under ${m.comboLabel.replace(/\s*\+\s*/g, '+')}`;
+  if (m.steel) return `${who} is overstressed: ${m.steel.governing} (AISC 360 ${m.steel.section}) at ${num(m.ratio)} of its allowable ${under}`;
   const mode: MemberMode = m.mode;
   switch (mode) {
     case 'shear':
@@ -147,6 +160,7 @@ export function runChecks(
   const anyBolted = truss.joints.some((j) => j.connection === 'bolted');
   const anyPlate = truss.joints.some((j) => j.connection === 'plate');
   const bolted = anyBolted ? (opts.bolted ?? (opts.bolt ? checkBoltedJoints(run, truss, opts.bolt) : null)) : null;
+  const steelJoints = hasWeldedJoints(truss) ? (opts.steelJoints ?? checkSteelJoints(run, truss, opts.steelJoint ?? DEFAULT_STEEL_JOINT_SPEC)) : null;
   const plates = anyPlate
     ? checkPlates(run, truss, { ...(opts.Cq !== undefined ? { Cq: opts.Cq } : {}), ...(opts.plateSizes ? { plateSizes: opts.plateSizes } : {}) })
     : null;
@@ -180,6 +194,27 @@ export function runChecks(
       });
     }
   }
+  const point2 = new Map(truss.nodes.map((n) => [n.id, n.point ?? null]));
+  let worstWelded: ChecksSummary['worstWelded'] = null;
+  const notices: string[] = [];
+  let outside = 0;
+  for (const j of steelJoints?.envelope ?? []) {
+    if (j.status === 'outside') outside++;
+    if (j.status === 'ok' || j.status === 'fail') {
+      if (!worstWelded || j.ratio > worstWelded.ratio) worstWelded = { point: point2.get(j.node) ?? null, ratio: j.ratio, combo: j.combo };
+    }
+    if (j.status === 'fail') {
+      issues.push({
+        kind: 'weld',
+        ratio: j.ratio,
+        text: `Joint ${point2.get(j.node) ?? j.node}: the welded connection is overloaded to ${pct(j.ratio)} of its capacity (${j.governing}) under ${j.combo}${j.doubler ? ', even with the reinforcing plate' : '. Use a heavier chord wall, smaller webs, or add a reinforcing plate (doubler)'}`,
+      });
+    }
+  }
+  if (outside > 0) notices.push(`${outside} welded joint${outside > 1 ? 's are' : ' is'} outside the limits of applicability of AISC 360 Chapter K and ${outside > 1 ? 'are' : 'is'} not verified: see the joint table`);
+  for (const m of members.envelope) {
+    for (const a of m.steel?.advisories ?? []) notices.push(`${m.name}: ${a}`);
+  }
   for (const b of bearing) if (!b.ok) issues.push({ kind: 'bearing', ratio: b.ratio, text: describeBearing(b) });
   for (const d of [deflection.live, deflection.total]) {
     if (!d || d.ok) continue;
@@ -204,11 +239,13 @@ export function runChecks(
     headline = 'Nothing to check yet.';
   } else {
     headline = `Everything passes. The most heavily used member is ${ROLE_WORD[worstMember.role].toLowerCase()} ${worstMember.name} at stress index ${num(worstMember.ratio)}.`;
+    if (outside > 0) headline += ` ${outside} welded joint${outside > 1 ? 's are' : ' is'} outside the Chapter K limits and not verified.`;
   }
   return {
     members,
     plates,
     bolted,
+    steelJoints,
     boltedRows,
     bearing,
     deflection,
@@ -221,6 +258,8 @@ export function runChecks(
       worstPlate: plates?.worst ?? null,
       worstBolted,
       worstBearing,
+      worstWelded,
+      notices,
     },
   };
 }

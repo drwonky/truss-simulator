@@ -25,6 +25,8 @@ import type { TrussMember, TrussModel, TrussNode } from '@/model/types';
 import type { Pt } from '@/viz/types';
 
 export const STANDARD_STOCK_FT = [8, 10, 12, 14, 16, 18, 20] as const;
+/** Standard stock lengths of HSS tube, ft (20 and 24 ft are the usual mill lengths; longer needs a splice or special order). */
+export const STEEL_STOCK_FT = [20, 24] as const;
 
 export type CutFace = 'upper' | 'lower' | 'left' | 'right';
 
@@ -63,6 +65,13 @@ export interface CutPiece {
   stockFt: number | null;
   /** Outline in model coordinates (inches, y up). */
   outline: Pt[];
+  /** Steel tube: weight per foot and weight of the piece (long point length), lb. Absent for lumber. */
+  steel?: { weightPlf: number; weightLb: number };
+}
+
+export function steelStockLengthFt(longPointIn: number): number | null {
+  for (const ft of STEEL_STOCK_FT) if (longPointIn <= ft * 12 + 1e-9) return ft;
+  return null;
 }
 
 export function stockLengthFt(longPointIn: number): number | null {

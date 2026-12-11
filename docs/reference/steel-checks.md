@@ -1,0 +1,62 @@
+# Steel checks
+
+Reference for the steel option: section properties, the AISC 360-22 ASD member checks, the Chapter K welded joint checks, the doubler, and the steel post-and-beam wall. Educational tool: not a sealed design.
+
+## Section properties
+
+Rectangular HSS `H x B x t`: `H` in the plane of the truss, `B` across it, `t` the nominal wall. The properties come from the geometry (outside corner radius 2 t_des, inside radius t_des): A, Ix, Iy, Sx, Sy, Zx, Zy, rx, ry and J (Bredt plus 4 corner terms). The design wall is t_des = 0.93 t (ERW A500, A513; AISC 360-22 B4.2) and t for A1085. Weight = A_nominal x 490 pcf using the nominal wall. E = 29,000 ksi, G = 11,200 ksi.
+
+Verified against the AISC Steel Construction Manual values: HSS4x4x1/4 A 3.37, I 7.80, S 3.90, r 1.52, 12.21 plf; HSS6x6x3/8 I 39.5; HSS2x2x1/8 A 0.840, I 0.486, 3.05 plf (tests/steel/section.test.ts, within 1 to 2 %).
+
+## Members (AISC 360-22, ASD)
+
+| Check | Section | Notes |
+|---|---|---|
+| Tension | D2 | Pn = Fy Ag (Omega 1.67), Fu Ae (2.00), Ae = Ag |
+| Compression | E3, E7 | Fe = pi^2 E / (KL/r)^2; Fcr = 0.658^(Fy/Fe) Fy or 0.877 Fe; slender walls by effective width (c1 0.20, c2 1.38), Pn = Fcr Ae; Omega 1.67 |
+| Flexure | F7 | Mp = Fy Zx; flange and web local buckling; lateral-torsional buckling with Cb = 1; Omega 1.67 |
+| Shear | G4 | Aw = 2 h t, kv = 5; Omega 1.67 |
+| Combined | H1-1a / H1-1b | Pr/Pc >= 0.2: Pr/Pc + 8/9 Mr/Mc; else Pr/(2Pc) + Mr/Mc |
+| Amplification | App. 8 (B1) | Cm = 1, alpha = 1.6; none at a panel point |
+
+Effective length factors: K = 1.0 for chords, 0.9 for webs (in plane), 2.1 for an overhang tip; out of plane the unbraced length is the brace spacing for chords (K = 1) and the member length for webs. KL/r over 200 (compression) and L/r over 300 (tension) are advisories (AISC E2 and D1 user notes). The load duration factor CD does not apply. The weight of the steel is added to the dead load. Bearing on the support assumes a wood plate (Fc-perp 425 psi) under the tube.
+
+Hand calculation (tests/design/steel.test.ts): HSS2x2x1/8 A500C, 60 in pinned: KL/r 78.9, Fe 46.0 ksi, Fcr 31.7 ksi, Pn 26.7 kips, Pn/1.67 = 15.98 kips; H1-1a with Pr 10 kips and Mr 5 kip-in against Mc 17.5 kip-in gives 0.88.
+
+## Welded joints (AISC 360-22 Chapter K)
+
+Planar K, N, T and Y connections of rectangular HSS with a continuous chord, welded all round. Webs on opposite senses next to each other are a gapped K or N connection when the gap is in range, otherwise each web is a T/Y connection. Limit states (Omega 1.67 plastification, 1.58 other, 2.00 side wall):
+
+- chord wall plastification: Pn sin(theta) = Fy t^2 [2 eta/(1 - beta) + 4/sqrt(1 - beta)] Qf (T/Y); Fy t^2 (9.8 beta_eff sqrt(gamma)) Qf (gapped K), for beta (beta_eff) <= 0.85. Qf = 1.3 - 0.4 U / beta (at most 1) with U the chord stress ratio on the compressed side;
+- shear yielding (punching), local yielding of the branch (effective widths), chord side wall (T/Y at large beta, interpolated), chord shear in the gap with the axial and shear interaction.
+
+Hand calculation (tests/design/steel.test.ts): chord HSS4x4x1/4 (t 0.233), branch 2x2 at 90 degrees, Qf 1: Pn = 20.78 kips, Pn/1.67 = 12.45 kips. Gapped K with two 2x2 branches at 45 degrees: beta_eff 0.5, gamma 8.58, Pn = 38.98 / sin 45 = 55.1 kips.
+
+Limits of applicability (Table K3.2A): Fy <= 52 ksi, Fy/Fu <= 0.8, B/t and H/t <= 35, 0.5 <= H/B <= 2, branch angle >= 30 degrees, beta_eff >= 0.35, gap range 0.5 (1 - beta_eff) B <= g, and g >= sum of the branch walls. A joint outside the limits gets no number. **Not implemented** (reported as not verified, never guessed): overlapped K and N connections, KT, cross connections, chord ends and mitred chord corners.
+
+Weld: a fillet that develops the branch wall (throat 0.92 to 1.1 t_b by grade, after Packer et al.); the weld is not otherwise designed.
+
+### Doubler
+
+CIDECT Design Guide 3 (2nd edition, 2009) section 9.1.1 and AISC Design Guide 24. The chord face limit states (plastification, punching, branch local yielding) use the plate thickness and plate Fy as the chord wall (the plate alone is credited, which is conservative, and the capacity is never less than the bare chord). Plate width = chord width; length per the CIDECT rules (K joints: 1.5 x (web footprints + gap), single web: footprint + sqrt(B (B - Bb)) and at least 2 B). tp >= 2 tb is advised. The perimeter weld throat is at least the branch wall; the plate-to-chord weld is checked (AISC J2.4, E70). Side wall and gap shear keep the chord wall.
+
+Hand calculation (tests): with a 1/4 in A36 plate on a 0.112 in A500C chord, the T/Y plastification capacity rises by 36 x 0.25^2 / (50 x 0.112^2) = 3.6 times.
+
+## Values that could not be verified against the source
+
+The AISC and CIDECT documents are copyrighted and the AISC site could not be read; the following were entered from the published equations and cross-checked for magnitude against the CIDECT guide, but should be checked against the specification before relying on them: the Table K3.2A equations and the Qf form; the E7 effective width constants of the 2022 edition; the F7 lateral-torsional buckling limits; the A513 typical Fy and Fu; the interpolation used for the chord side wall at beta > 0.85; the weld throat factors; and the HSS section property values beyond the ones listed above.
+
+## Steel post and beam (Walls & Beams)
+
+Beam on posts, steel option. The model is the wood option's (simple span between posts, trusses as movable point loads, worst position, post load of two spans); only the strengths change (ASD, no CD):
+
+- **Beam candidates**: rectangular HSS (long side vertical, all sizes with a long side of 3 in or more, every wall offered for the size, grade from the form) and the W-shapes W6x9, W6x12, W8x10, W8x13, W8x18, W10x12, W10x19, W12x14, W12x19, W12x26 (A992, Fy 50). The W-shape values were typed from AISC Table 1-1 and cross-checked in tests (weight = A x 490 pcf; Ix, Zx, Iy recomputed from d, bf, tw, tf); check them against the Manual.
+- **Bending**: F2 and F3 for W-shapes (yielding, lateral-torsional buckling with Lp = 1.76 ry sqrt(E/Fy), Lr and the elastic range, Cb = 1; flange local buckling for noncompact flanges), F7 for HSS. **Unbraced length Lb = the truss spacing**: the trusses are assumed to brace the top flange at every bearing. If they are not tied to the beam, Lb is the span.
+- **Shear**: G2 (W-shapes, Omega 1.50 when h/tw <= 2.24 sqrt(E/Fy)), G4 (HSS).
+- **Deflection**: live and total against L/n, E = 29,000 ksi.
+- **Web yielding and crippling** (J10.2, J10.3): under a truss (interior: N = the truss bottom chord thickness) and at the post (end: N = the post size). k is taken as the flange (wall) thickness. For an HSS beam the formulas are applied to its two walls; the limits of AISC K1 are not checked.
+- **Posts**: square HSS 2x2 and larger, E3/E7 with K L = the post height on both axes (K = 1, no bracing credit), concentric load.
+- **Cap plate**: a 3/8 in A36 plate the size of the post top, welded all round to the post and welded or bolted to the beam. Only the bearing of the beam on the plate is checked (J7: 1.8 Fy Apb / 1.67); plate bending, welds, bolts, base plate, anchors, uplift and lateral loads are not designed.
+- **Sizing**: every beam is tried on every post; the recommended assembly is the **lightest beam (by weight per foot)** that passes, with the lightest post that passes with it. The weight per foot of the beam and the post are shown.
+
+Hand calculation (tests/design/steelWalls.test.ts): W8x18, Zx 17.0, Fy 50, Lb 24 in < Lp 52 in: Mc = 850 / 1.67 = 509 kip-in; Vc = 0.6 x 50 x 8.14 x 0.23 / 1.5 = 37.4 kips; web yielding under a truss (N 1.5 in, k 0.33) = 50 x 0.23 x (5 x 0.33 + 1.5) / 1.5 = 24.2 kips, crippling 40.3 kips.

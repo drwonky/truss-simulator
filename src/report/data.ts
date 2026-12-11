@@ -7,7 +7,9 @@
 import type { AnalysisContext, AnalysisRun, Combination, LoadInput } from '@/analysis/types';
 import { runPipeline } from '@/app';
 import { getLumberSizeFactor, getLumberValues, getPlate, getSection } from '@/data';
-import { lumberLabel } from '@/data/lumberLabel';
+import { lumberLabel, memberSizeLabel } from '@/data/lumberLabel';
+import { getPlateGrade, getSteelGrade, isSteelSection, parseSteelSection, steelProperties } from '@/steel';
+import { DEFAULT_STEEL_JOINT_SPEC, type SteelJointSpec } from '@/design/steel/joints';
 import {
   adjustedValues,
   DEFAULT_LIVE_LIMIT,
@@ -18,6 +20,7 @@ import {
   type Checks,
 } from '@/design';
 import type { BoltSpec, ConnectionChoice } from '@/design/types';
+import type { SteelJointChecks } from '@/design/steel/joints';
 import type { WallDesign, WallInput } from '@/design/walls';
 import { assemblyFactLines, beamName, defaultWallInput, designWall, itemOk, wallLoadNotes, inchesText as wallInches } from '@/design/walls';
 import type { ProgressiveEvent } from '@/design/progressive';
@@ -31,10 +34,10 @@ import { formatQuantity, trimNumber } from '@/units';
 import { describeEvent, describeOutcome } from '@/ui/failureSequence';
 import { buildVizFrame, type VizSettings } from '@/viz';
 import { memberCalcs } from './calc';
-import { buildCutPieces, groupMembers, type CutEnd, type CutPiece } from './cuts';
+import { buildCutPieces, groupMembers, steelStockLengthFt, type CutEnd, type CutPiece } from './cuts';
 import { boundsOf, engineeringDrawing } from './drawing';
 import { deg, ftIn, inch, isoDate, n0, n2, nd, okText, pct, ratio, riseOver12, signed } from './format';
-import type { Report, ReportBlock, ReportColumn, ReportSection, RowStatus } from './types';
+import type { Report, ReportBlock, ReportColumn, ReportData, ReportSection, RowStatus } from './types';
 
 export const APP_NAME = 'Roof Truss Simulator';
 export const DISCLAIMER =
@@ -50,6 +53,8 @@ export interface ReportInput {
   heelStiffness?: number;
   connection?: ConnectionChoice;
   bolt?: BoltSpec;
+  /** Steel trusses: the reinforcing plate (doubler) option of the Material & Connections tab. */
+  steelJoint?: SteelJointSpec;
   /** Checks tab settings (defaults: L/240 live, L/180 total, 3.5 in bearing). */
   checks?: { liveLimit?: number; totalLimit?: number; bearingWidth?: number };
   /** Walls & Beams tab inputs (default: the tab's defaults). */
@@ -159,7 +164,7 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
 
   // Lumber per role.
   const seen = new Map<string, TrussMember>();
-  for (const m of truss.members) seen.set(`${m.role}|${m.section}|${m.lumber}`, seen.get(`${m.role}|${m.section}|${m.lumber}`) ?? m);
+  for (const m of truss.members) if (!isSteelSection(m.section)) seen.set(`${m.role}|${m.section}|${m.lumber}`, seen.get(`${m.role}|${m.section}|${m.lumber}`) ?? m);
   const lumberRows: string[][] = [];
   for (const m of seen.values()) {
     const info = run.ctx.members[m.id]!;
@@ -183,7 +188,8 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
       `${nd(av.CrFb, 2)} / ${nd(av.CrOther, 2)}`,
     ]);
   }
-  blocks.push(
+  if (steelRows(truss).length > 0) blocks.push(...steelInputBlocks(truss, input));
+  if (lumberRows.length > 0) blocks.push(
     table(
       'lumber',
       'Lumber and reference design values (psi, NDS 2024 Supplement)',
@@ -196,10 +202,12 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
 
   // Truss-level facts.
   const bolted = truss.joints.some((j) => j.connection === 'bolted');
+  const welded = truss.joints.some((j) => j.connection === 'welded');
+  const doubler = (input.steelJoint ?? DEFAULT_STEEL_JOINT_SPEC).doubler;
   const heel = truss.joints.find((j) => j.isHeel);
   const facts: { label: string; value: string }[] = [
     { label: 'Truss spacing, on center', value: ftIn(truss.spacing) },
-    { label: 'Joints', value: bolted ? `Bolted steel side plates, ${input.bolt ? `${bolt16(input.bolt.diameter)} in bolts, ${input.bolt.perPiece} per member, ${bolt16(input.bolt.plateThickness)} in plates` : 'default bolt layout'}` : `Truss connector plates (${getPlate(truss.joints.find((j) => j.plate)?.plate ?? 'mitek-mt20').product})` },
+    { label: 'Joints', value: welded ? `Welded HSS (AISC 360-22 Chapter K); chord face reinforcing plate (doubler): ${doubler.mode === 'off' ? 'none' : `${doubler.mode === 'all' ? 'on every joint with webs' : 'automatic, only where the bare chord face fails'}, ${trimNumber(doubler.thickness, 4)} in ${getPlateGrade(doubler.grade).label} plate`}` : bolted ? `Bolted steel side plates, ${input.bolt ? `${bolt16(input.bolt.diameter)} in bolts, ${input.bolt.perPiece} per member, ${bolt16(input.bolt.plateThickness)} in plates` : 'default bolt layout'}` : `Truss connector plates (${getPlate(truss.joints.find((j) => j.plate)?.plate ?? 'mitek-mt20').product})` },
     { label: 'Heel joint', value: heel?.heelFixity === 'rigid' ? 'Rigid (fully continuous)' : heel?.heelFixity === 'semiRigid' ? `Semi-rigid, ${n0(heel.rotationalStiffness ?? 0)} in-lb/rad` : 'Pinned (typical plated heel)' },
     { label: 'Supports', value: truss.supports.map((s) => `${s.type === 'pin' ? 'pin' : 'roller'} at point ${truss.nodes.find((n) => n.id === s.node)?.point ?? s.node}`).join(', ') },
     { label: 'Bearing length', value: `${nd(checks.options.bearingWidth, 2)} in` },
@@ -272,6 +280,101 @@ function safeDescribe(f: (i: LoadInput) => string, l: LoadInput): string {
 }
 
 /* ------------------------------------------------------------------ */
+/* Steel: inputs, weights, take-off                                    */
+/* ------------------------------------------------------------------ */
+
+/** One row per distinct (role, section, grade) of steel members. */
+function steelRows(truss: TrussModel): TrussMember[] {
+  const seen = new Map<string, TrussMember>();
+  for (const m of truss.members) if (isSteelSection(m.section)) seen.set(`${m.role}|${m.section}|${m.lumber}`, seen.get(`${m.role}|${m.section}|${m.lumber}`) ?? m);
+  return [...seen.values()];
+}
+
+function steelInputBlocks(truss: TrussModel, input: ReportInput): ReportBlock[] {
+  const rows = steelRows(truss).map((m) => {
+    const g = getSteelGrade(m.lumber);
+    const s = steelProperties(m.section, m.lumber);
+    return [ROLE_NAME[m.role], steelSizeLabelShort(m.section), g.label + (g.typical ? ' (typical)' : ''), n0(g.Fy), n0(g.Fu), nd(s.tNom, 3), nd(s.t, 3), nd(s.A, 3), nd(s.Ix, 3), nd(s.Iy, 3), nd(s.Sx, 3), nd(s.Zx, 3), nd(s.rx, 3), nd(s.ry, 3), nd(s.J, 2), nd(s.weightPlf, 2)];
+  });
+  const blocks: ReportBlock[] = [
+    table(
+      'steel',
+      'Steel tube (HSS) and section properties (AISC 360-22; E = 29,000 ksi, G = 11,200 ksi)',
+      [L('Member role'), L('Size'), L('Grade'), R('Fy (ksi)'), R('Fu (ksi)'), R('t nom (in)'), R('t des (in)'), R('A (in2)'), R('Ix (in4)'), R('Iy (in4)'), R('Sx (in3)'), R('Zx (in3)'), R('rx (in)'), R('ry (in)'), R('J (in4)'), R('Weight (plf)')],
+      rows,
+      undefined,
+      'Size = depth in the plane of the truss x width x nominal wall (gauge or inches). The properties are computed from the tube geometry (outside corner radius 2 t, inside radius t) with the design wall t des = 0.93 t nom for ERW A500 and A513 (AISC 360 B4.2) and t nom for A1085; weight uses the nominal wall at 490 pcf. A513 has no specified minimum strength: the Fy and Fu shown are typical supplier values, check the mill certificate.',
+    ),
+  ];
+  const spec = input.steelJoint ?? DEFAULT_STEEL_JOINT_SPEC;
+  const bracing = truss.steel ? `top chord braced out of plane every ${trimNumber(truss.steel.braceTop, 1)} in, bottom chord every ${trimNumber(truss.steel.braceBottom, 1)} in` : 'default bracing';
+  blocks.push(
+    para(`Steel truss: members are welded all round; the analysis treats the webs as pinned (axial force only) and the chords as continuous, the same as for wood. Out-of-plane bracing: ${bracing}. Doubler: ${spec.doubler.mode === 'off' ? 'none' : `${trimNumber(spec.doubler.thickness, 4)} in ${getPlateGrade(spec.doubler.grade).label} (${spec.doubler.mode === 'all' ? 'every joint with webs' : 'automatic'})`}. The weight of the steel is added to the dead load automatically.`, 'note'),
+  );
+  return blocks;
+}
+
+/** Tube and doubler plate weights of a steel truss, lb (null for wood). */
+function steelSummary(pieces: CutPiece[], joints: SteelJointChecks | null): ReportData['steel'] {
+  if (!pieces.some((p) => p.steel)) return null;
+  const tube = pieces.reduce((s, p) => s + (p.steel?.weightLb ?? 0), 0);
+  const doublers = (joints?.envelope ?? []).flatMap((j) => (j.doubler ? [{ point: j.point ?? j.node, chord: j.chord ?? '', thickness: j.doubler.thickness, width: j.doubler.width, length: j.doubler.length, grade: j.doubler.grade, weightLb: j.doubler.weightLb }] : []));
+  const plates = doublers.reduce((s, d) => s + d.weightLb, 0);
+  return { tubeWeightLb: tube, doublerWeightLb: plates, totalWeightLb: tube + plates, doublers };
+}
+
+function steelTakeoffBlocks(pieces: CutPiece[], steel: ReportData['steel']): ReportBlock[] {
+  if (!steel) return [];
+  const take = new Map<string, { size: string; grade: string; stock: string; stockNum: number; count: number; stockLen: number; cutWeight: number; stockWeight: number }>();
+  for (const p of pieces) {
+    if (!p.steel) continue;
+    const stock = p.stockFt !== null ? `${p.stockFt} ft` : 'over 24 ft (splice or special order)';
+    const key = `${p.section}|${p.lumber}|${stock}`;
+    const len = p.stockFt !== null ? p.stockFt * 12 : p.longPoint;
+    const cur = take.get(key) ?? { size: steelSizeLabelShort(p.section), grade: getSteelGrade(p.lumber).label, stock, stockNum: p.stockFt ?? 1000, count: 0, stockLen: 0, cutWeight: 0, stockWeight: 0 };
+    cur.count += 1;
+    cur.stockLen += len;
+    cur.cutWeight += p.steel.weightLb;
+    cur.stockWeight += (p.steel.weightPlf * len) / 12;
+    take.set(key, cur);
+  }
+  const rows = [...take.values()].sort((a, b) => a.size.localeCompare(b.size) || a.stockNum - b.stockNum);
+  const blocks: ReportBlock[] = [
+    table(
+      'takeoff-steel',
+      'Material take-off for one truss: steel tube to buy',
+      [L('Tube'), L('Grade'), L('Stock length'), R('Pieces'), R('Total stock (ft)'), R('Weight of the cut pieces (lb)'), R('Weight of the stock (lb)')],
+      rows.map((t) => [t.size, t.grade, t.stock, String(t.count), nd(t.stockLen / 12, 2), nd(t.cutWeight, 1), nd(t.stockWeight, 1)]),
+      rows.map((t) => (t.stockNum === 1000 ? 'fail' : undefined)),
+      'One tube per piece from the smallest standard mill length that holds its long point (20 or 24 ft); a piece longer than 24 ft is flagged and needs a splice or special order. No offcuts are reused and no kerf or waste is included. Weights use 490 pcf and the nominal wall.',
+    ),
+  ];
+  if (steel.doublers.length > 0) {
+    blocks.push(
+      table(
+        'doublers',
+        'Reinforcing plates (doublers) on the chord face, one set per truss',
+        [L('Joint'), L('On chord'), R('Thickness (in)'), R('Width across chord (in)'), R('Length along chord (in)'), L('Plate grade'), R('Weight (lb)')],
+        steel.doublers.map((d) => [String(d.point), d.chord, nd(d.thickness, 4), nd(d.width, 2), nd(d.length, 2), getPlateGrade(d.grade).label, nd(d.weightLb, 2)]),
+        undefined,
+        'Plates are cut from plate stock, centred on the web footprints and welded all round to the chord face; the weld throat is at least the web wall. The plate is cut square (no miter).',
+      ),
+    );
+  }
+  blocks.push({
+    kind: 'keyvalue',
+    title: 'Steel weight of one truss',
+    columns: 3,
+    items: [
+      { label: 'Tube (cut pieces)', value: `${nd(steel.tubeWeightLb, 1)} lb` },
+      { label: 'Doubler plates', value: `${nd(steel.doublerWeightLb, 1)} lb` },
+      { label: 'Total steel', value: `${nd(steel.totalWeightLb, 1)} lb` },
+    ],
+  });
+  return blocks;
+}
+
+/* ------------------------------------------------------------------ */
 /* Geometry, cut list                                                  */
 /* ------------------------------------------------------------------ */
 
@@ -305,7 +408,7 @@ function heelEdgeHeight(truss: TrussModel, face: number | undefined): number | n
       const other = nodeOf.get(m.start === heel.id ? m.end : m.start);
       if (!other || other.x <= heel.x + 1e-6) continue;
       const slope = (other.y - heel.y) / (other.x - heel.x);
-      const half = getSection(m.section).d / 2 / Math.cos(Math.atan(slope));
+      const half = (isSteelSection(m.section) ? parseSteelSection(m.section).H : getSection(m.section).d) / 2 / Math.cos(Math.atan(slope));
       return heel.y + slope * (face - heel.x) + sign * half;
     }
     return null;
@@ -392,10 +495,14 @@ function cutText(e: CutEnd): string {
 }
 
 function stockText(p: CutPiece): string {
+  if (p.steel) return p.stockFt !== null ? `${p.stockFt} ft` : 'over 24 ft: splice or special order';
   return p.stockFt !== null ? `${p.stockFt} ft` : 'over 20 ft: splice or special order';
 }
 
-function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]): ReportSection {
+const materialLabel = (section: string, lumber: string): string => (isSteelSection(section) ? getSteelGrade(lumber).label : lumberLabel(lumber));
+const steelSizeLabelShort = (section: string): string => memberSizeLabel(section, 'a500c').replace(/ A500C$/, '');
+
+function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[], steel: ReportData['steel']): ReportSection {
   const k = keyDimensions(truss);
   const blocks: ReportBlock[] = [];
   const kv = (label: string, value: string): { label: string; value: string } => ({ label, value });
@@ -447,8 +554,8 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
     memberRows.push([
       m.name ?? m.id,
       ROLE_SHORT[m.role],
-      m.section,
-      lumberLabel(m.lumber),
+      isSteelSection(m.section) ? steelSizeLabelShort(m.section) : m.section,
+      materialLabel(m.section, m.lumber),
       ftIn(info.length),
       nd(info.length, 3),
       `${nd((slope * 180) / Math.PI, 2)}° (${riseOver12(slope)})`,
@@ -461,7 +568,7 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
     table(
       'memberlist',
       'Member list (one row per member between panel points, centerline)',
-      [L('Member'), L('Role'), L('Size'), L('Lumber'), R('Centerline (ft-in)'), R('Centerline (in)'), R('Slope'), L('Points'), L('Start joint'), L('End joint')],
+      [L('Member'), L('Role'), L('Size'), L('Lumber / steel'), R('Centerline (ft-in)'), R('Centerline (in)'), R('Slope'), L('Points'), L('Start joint'), L('End joint')],
       memberRows,
       undefined,
       'Centerline lengths are working point to working point, to 1/16 in, and are for reference; saw the boards from the cut list below. Joint = the angle between the member axis and the member it butts against at that end, for example "26.6° to C1-2"; "plumb" is a vertical cut, given as the angle from the member axis; "continues" means the chord runs on through that panel point.',
@@ -471,8 +578,8 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
   // Cut list: one row per board, trimmed outline.
   const cutRows: string[][] = pieces.map((p) => [
     p.id,
-    `${ROLE_NAME[p.role]} ${p.section}`,
-    lumberLabel(p.lumber),
+    `${ROLE_NAME[p.role]} ${isSteelSection(p.section) ? steelSizeLabelShort(p.section) : p.section}`,
+    materialLabel(p.section, p.lumber),
     p.memberNames.join(' + '),
     `${p.startPoint} -> ${p.endPoint}`,
     nd(p.centerline, 3),
@@ -487,7 +594,7 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
     table(
       'cutlist',
       'Cut list (one row per board, with the end cuts trimmed to what each end butts against)',
-      [L('Piece'), L('Role, size'), L('Lumber'), L('Made of'), L('Points'), R('Centerline (in)'), R('Long point (ft-in)'), R('Long point (in)'), R('Short point (in)'), L('Left end cut'), L('Right end cut'), L('Stock')],
+      [L('Piece'), L('Role, size'), L('Lumber / steel'), L('Made of'), L('Points'), R('Centerline (in)'), R('Long point (ft-in)'), R('Long point (in)'), R('Short point (in)'), L('Left end cut'), L('Right end cut'), L('Stock')],
       cutRows,
       undefined,
       'Long point = the length of board to cut from: the overall length of the trimmed outline from the longest point of one end to the longest point of the other, rounded up to the next 1/16 in. Short point = the distance between the two short points (the innermost corners of the end cuts), to the nearest 1/16 in; with square ends both equal the centerline length. Centerline = working point to working point, for reference. Miter angles are from square, as set on a miter saw: 0° is a square cut, a plumb cut on a 12/12 rafter is 45°; the saw is set with the board lying flat on its wide face. "long: upper" means the long point is on the upper edge of the board as drawn (lower, left, right likewise; the board is read left to right, a vertical piece bottom to top, so "Left end" is its lower end). Two angles are a double cut: the first is the cut against the chord face, the second the miter against the neighbouring web. Cuts steeper than about 50° are beyond most miter saws; lay them out with a square and cut them with a circular saw. Add the shop kerf and any plate or bolt clearance. Stock = the smallest standard length that holds the long point (8, 10, 12, 14, 16, 18 or 20 ft); over 20 ft needs a splice or special order, none is added here.',
@@ -495,6 +602,7 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
   );
   const take = new Map<string, { size: string; lumber: string; stock: string; stockNum: number; count: number; length: number; bf: number }>();
   for (const p of pieces) {
+    if (p.steel) continue;
     const [t, w] = getSection(p.section).nominal.split('x').map(Number) as [number, number];
     const len = p.stockFt !== null ? p.stockFt * 12 : p.longPoint;
     const stock = p.stockFt !== null ? `${p.stockFt} ft` : 'over 20 ft (special order or splice)';
@@ -506,16 +614,19 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
     take.set(key, cur);
   }
   const takeRows = [...take.values()].sort((a, b) => a.size.localeCompare(b.size) || a.lumber.localeCompare(b.lumber) || a.stockNum - b.stockNum);
-  blocks.push(
-    table(
-      'takeoff',
-      'Material take-off for one truss (stock boards to buy)',
-      [L('Size'), L('Lumber'), L('Stock length'), R('Boards'), R('Total stock (ft)'), R('Board feet (nominal)')],
-      takeRows.map((t) => [t.size, lumberLabel(t.lumber), t.stock, String(t.count), nd(t.length / 12, 2), nd(t.bf, 2)]),
-      undefined,
-      'Quantities are for one truss (the program does not know the number of trusses in the building; multiply by the count at the spacing used). One board per piece, each from the smallest standard stock length that holds its long point; one piece per board, so no offcuts are reused. Board feet = nominal thickness x nominal width x stock length / 144. Plates, bolts and waste are not included.',
-    ),
-  );
+  if (takeRows.length > 0) {
+    blocks.push(
+      table(
+        'takeoff',
+        'Material take-off for one truss (stock boards to buy)',
+        [L('Size'), L('Lumber'), L('Stock length'), R('Boards'), R('Total stock (ft)'), R('Board feet (nominal)')],
+        takeRows.map((t) => [t.size, lumberLabel(t.lumber), t.stock, String(t.count), nd(t.length / 12, 2), nd(t.bf, 2)]),
+        undefined,
+        'Quantities are for one truss (the program does not know the number of trusses in the building; multiply by the count at the spacing used). One board per piece, each from the smallest standard stock length that holds its long point; one piece per board, so no offcuts are reused. Board feet = nominal thickness x nominal width x stock length / 144. Plates, bolts and waste are not included.',
+      ),
+    );
+  }
+  blocks.push(...steelTakeoffBlocks(pieces, steel));
   return { id: 'geometry', title: 'Dimensions and cut list', blocks };
 }
 
@@ -610,6 +721,70 @@ function analysisSection(run: AnalysisRun, truss: TrussModel): ReportSection {
 /* Checks                                                              */
 /* ------------------------------------------------------------------ */
 
+function steelJointBlocks(sj: SteelJointChecks): ReportBlock[] {
+  const blocks: ReportBlock[] = [];
+  const rows = [...sj.envelope].sort((a, b) => (a.point ?? 0) - (b.point ?? 0));
+  blocks.push(heading('Joints: welded HSS (AISC 360-22 Chapter K, Table K3.2A and K3.2B)'));
+  blocks.push(
+    table(
+      'welded',
+      'Joint type and governing limit state of each joint',
+      [L('Point'), L('Type'), L('Chord'), L('Webs'), L('Governing load'), L('Governs'), L('Doubler'), R('Use'), L('Result')],
+      rows.map((j) => [
+        String(j.point ?? j.node),
+        j.kind,
+        j.chord ?? '-',
+        j.branches.join(' + ') || '-',
+        j.combo,
+        j.status === 'outside' ? 'outside the limits of applicability' : j.status === 'na' ? 'not a Chapter K connection' : j.governing,
+        j.doubler ? `${trimNumber(j.doubler.thickness, 4)} x ${nd(j.doubler.width, 2)} x ${nd(j.doubler.length, 2)} in ${getPlateGrade(j.doubler.grade).label}${j.doubler.auto ? ' (auto)' : ''}` : 'none',
+        j.status === 'ok' || j.status === 'fail' ? pct(j.ratio) : '-',
+        j.status === 'fail' ? 'FAILS' : j.status === 'ok' ? 'OK' : j.status === 'outside' ? 'NOT VERIFIED' : 'n/a',
+      ]),
+      rows.map((j) => (j.status === 'fail' ? 'fail' : undefined)),
+      'Gapped K and N connections and T and Y connections of rectangular HSS with a continuous chord, welded all round. A joint outside the limits of applicability of Table K3.2A gets no number (NOT VERIFIED); a heel, peak or chord splice is a mitred chord weld that is not a Chapter K connection (n/a: the member strengths govern, the weld is assumed to develop the members).',
+    ),
+  );
+  const lsRows: string[][] = [];
+  const lsStatus: RowStatus[] = [];
+  for (const j of rows) {
+    for (const ls of j.limitStates) {
+      lsRows.push([String(j.point ?? j.node), ls.member ?? '', ls.name, ls.ref, nd(ls.demand, 2), nd(ls.capacity, 2), pct(ls.ratio)]);
+      lsStatus.push(ls.ratio > 1 + 1e-9 ? 'fail' : undefined);
+    }
+  }
+  if (lsRows.length > 0) {
+    blocks.push(
+      table(
+        'weldedstates',
+        "Limit states of each joint (under the joint's governing load)",
+        [L('Point'), L('Branch'), L('Limit state'), L('Reference'), R('Branch force (kips)'), R('Allowable (kips)'), R('Use')],
+        lsRows,
+        lsStatus,
+        'Allowable strength = Pn / omega with omega = 1.67, along the branch axis. Chord wall plastification and punching shear use the chord (or the doubler plate where there is one); the chord side wall and the chord shear in the gap always use the chord wall.',
+      ),
+    );
+  }
+  const welds = rows.filter((j) => j.status === 'ok' || j.status === 'fail');
+  if (welds.length > 0) {
+    blocks.push(
+      table(
+        'weldsizes',
+        'Weld the branches need',
+        [L('Point'), R('Required throat (in)'), R('Required fillet leg (in)'), L('Doubler weld')],
+        welds.map((j) => [String(j.point ?? j.node), nd(j.weldThroat, 3), nd(j.weldLeg, 3), j.doubler ? `fillet leg ${nd(j.doubler.weldLeg, 3)} in all round the plate` : '-']),
+        undefined,
+        'Assumption: every branch is welded all round with a weld that develops the strength of the branch wall (throat at least the branch wall thickness, fillet leg = throat / 0.707). The weld itself is not otherwise checked; weld the full perimeter and size it for the actual detail.',
+      ),
+    );
+  }
+  const notes = new Set(rows.flatMap((j) => [...j.notes, ...(j.doubler?.notes ?? [])]));
+  if (notes.size > 0) blocks.push({ kind: 'list', items: [...notes] });
+  const outside = rows.filter((j) => j.status === 'outside');
+  if (outside.length > 0) blocks.push({ kind: 'list', items: outside.map((j) => `Joint ${j.point ?? j.node} is outside the limits of applicability: ${j.outside.join('; ')}`) });
+  return blocks;
+}
+
 function checksSection(run: AnalysisRun, truss: TrussModel, checks: Checks, calcs: ReturnType<typeof memberCalcs>): { checks: ReportSection; calcs: ReportSection } {
   const blocks: ReportBlock[] = [];
   const s = checks.summary;
@@ -634,52 +809,82 @@ function checksSection(run: AnalysisRun, truss: TrussModel, checks: Checks, calc
     const wb = s.worstBolted;
     add('Bolted joints', checks.boltedRows.length, checks.boltedRows.filter((j) => !j.ok).length, wb ? pct(wb.ratio) : '-', wb ? `joint ${wb.point ?? '?'}, ${wb.combo}` : '');
   }
+  if (checks.steelJoints) {
+    const sj = checks.steelJoints.envelope;
+    const checked = sj.filter((j) => j.status === 'ok' || j.status === 'fail');
+    const wj = s.worstWelded;
+    add('Welded joints (Chapter K)', checked.length, checked.filter((j) => j.status === 'fail').length, wj ? pct(wj.ratio) : '-', wj ? `joint ${wj.point ?? '?'}, ${wj.combo}` : `${sj.length} joints, none checked`);
+  }
   const wBear = s.worstBearing;
   add('Bearing at supports', checks.bearing.length, checks.bearing.filter((b) => !b.ok).length, wBear ? pct(wBear.ratio) : '-', wBear ? `joint ${wBear.point ?? wBear.node}` : '');
   const defl = checks.deflection;
   add('Deflection', defl.items.length, defl.items.filter((i) => !i.ok).length, defl.total ? pct(Math.max(defl.total.utilization, defl.live?.utilization ?? 0)) : '-', `live L/${defl.liveLimit}, total L/${defl.totalLimit}`);
   blocks.push(table('summary', 'Pass / fail summary', [L('Check'), R('Items'), R('Failing'), R('Highest use'), L('Governing')], summaryRows, summaryStatus));
 
-  // Member checks (as the Checks tab).
-  blocks.push(heading('Member checks (NDS 2024 ASD, ANSI/TPI 1 Chapter 7)'));
-  blocks.push(
-    table(
-      'members',
-      'Governing check of each member (the combination with the highest use)',
-      [L('Member'), L('Role'), L('Size / lumber'), L('Governing load'), R('Axial stress (psi)'), R('fb (psi)'), R('fv (psi)'), R('CSI'), L('Governs'), L('Result')],
-      m.map((c) => [c.name, ROLE_SHORT[c.role], `${c.section} ${lumberLabel(c.lumber)}`, c.comboLabel, c.fc > c.ft ? `${n0(c.fc)} C` : c.ft > 0 ? `${n0(c.ft)} T` : '0', n0(c.fb), n0(c.fv), ratio(c.csi), c.mode, okText(c.ok)]),
-      failStatus(m.map((c) => c.ok)),
-      'CSI (combined stress index) is the largest value of the combined axial + bending equation along the member; 1.00 is the limit. The result also includes the shear ratio and, for compression members, the slenderness limit L\'/d <= 50.',
-    ),
-  );
-  blocks.push(
-    table(
-      'factors',
-      'Adjustment factors used (governing combination)',
-      [L('Member'), L('Governing load'), R('CD'), R('CM'), R('Ct'), R('CF (b/t/c)'), R('Cr (b / c,t)'), R('K'), R("L' (in)"), R("L'/d"), R('CT'), R('CP'), R('Km')],
-      m.map((c) => {
-        const info = run.ctx.members[c.member]!;
-        const v = adjustedValues(info, truss.spacing, c.CD);
-        return [c.name, c.comboLabel, nd(c.CD, 2), '1.00', '1.00', `${nd(v.CFb, 2)}/${nd(v.CFt, 2)}/${nd(v.CFc, 2)}`, `${nd(v.CrFb, 2)} / ${nd(v.CrOther, 2)}`, nd(c.K, 2), nd(c.effectiveLength, 1), nd(c.slenderness, 1), nd(c.CT, 3), nd(c.CP, 3), nd(c.Km, 2)];
-      }),
-      undefined,
-      'CD load duration (NDS 2.3.2); CM wet service and Ct temperature (both 1.0: dry, normal temperature); CF size, Cr repetitive member; K buckling length factor (TPI 1 E7.2-1); L\' = K L effective length; CT buckling stiffness (TPI 1 6.4.5); CP column stability (TPI 1 E7.3-3, c = 0.8); Km bending capacity modification of compression chords (TPI 1 Table 6.4-2). CL = 1: chords are braced by sheathing and ceiling.',
-    ),
-  );
-  blocks.push(
-    table(
-      'allowables',
-      'Allowable and actual stresses (psi, governing combination)',
-      [L('Member'), R("Fb*"), R('fb'), R("Ft'"), R('ft'), R('Fc*'), R("Fc'"), R('fc'), R('FcE'), R("Fv'"), R('fv'), L('Equation'), R('CSI'), R('Shear'), R('Use')],
-      m.map((c) => {
-        const info = run.ctx.members[c.member]!;
-        const v = adjustedValues(info, truss.spacing, c.CD);
-        return [c.name, n0(c.Fb), n0(c.fb), n0(c.Ft), n0(c.ft), n0(v.FcStar), n0(c.Fc), n0(c.fc), n0(c.FcE), n0(c.Fv), n0(c.fv), calcs[c.member]?.equation ?? '', ratio(c.csi), ratio(c.shearRatio), ratio(c.ratio)];
-      }),
-      failStatus(m.map((c) => c.ok)),
-      "Fb* includes Km; Fc' = Fc* CP; Ft' = Ft CD CF Cr; Fv' = Fv CD. Equations: tension + bending E7.3-5 and E7.3-6, compression E7.3-2 with E7.3-7 (in plane), shear E7.3-8, at every station along the member and at the panel points (a panel point uses Fc* with no amplification).",
-    ),
-  );
+  const isSteelTruss = m.some((c) => c.steel);
+  if (isSteelTruss) {
+    blocks.push(heading('Member checks (AISC 360-22 ASD)'));
+    blocks.push(
+      table(
+        'members',
+        'Governing check of each member (the combination with the highest ratio)',
+        [L('Member'), L('Role'), L('Size / steel'), L('Governing load'), R('Axial stress (psi)'), R('fb (psi)'), R('Shear'), R('Ratio'), L('Governs (AISC section)'), L('Result')],
+        m.map((c) => [c.name, ROLE_SHORT[c.role], memberSizeLabel(c.section, c.lumber), c.comboLabel, c.fc > c.ft ? `${n0(c.fc)} C` : c.ft > 0 ? `${n0(c.ft)} T` : '0', n0(c.fb), ratio(c.shearRatio), ratio(c.ratio), c.steel ? `${c.steel.governing} (${c.steel.section})` : c.mode, okText(c.ok)]),
+        failStatus(m.map((c) => c.ok)),
+        'Ratio = required strength / allowable strength (ASD): compression E3 and E7 (slender walls by effective width), tension D2 (yield 1.67, rupture 2.00), flexure F7, shear G4, and the combined axial and flexure interaction H1-1a and H1-1b, with the B1 amplifier (Cm = 1, alpha = 1.6) in compression, evaluated at every station along the member. The load duration factor CD does not apply to steel. 1.00 is the limit; the slenderness limits KL/r 200 and L/r 300 are advisories, not strength limits.',
+      ),
+    );
+    blocks.push(
+      table(
+        'steelslender',
+        'Effective lengths and slenderness',
+        [L('Member'), R('K (in plane)'), R('L (in)'), R('K L (in)'), R('Governing KL/r'), L('Advisories')],
+        m.map((c) => [c.name, nd(c.K, 2), nd(run.ctx.members[c.member]!.length, 1), nd(c.effectiveLength, 1), nd(c.steel?.KLr ?? 0, 1), (c.steel?.advisories ?? []).join('; ')]),
+        undefined,
+        'K = 1.0 for chords (continuous, braced at the panel points), 0.9 for webs welded all round (in plane), 2.1 for an overhang tip (cantilever, AISC Commentary Table C-A-7.1 with 2.0 rounded up). Out of plane: the chord brace spacing set on the Template tab (K = 1) and the member length for webs.',
+      ),
+    );
+  } else {
+    blocks.push(heading('Member checks (NDS 2024 ASD, ANSI/TPI 1 Chapter 7)'));
+    blocks.push(
+      table(
+        'members',
+        'Governing check of each member (the combination with the highest use)',
+        [L('Member'), L('Role'), L('Size / lumber'), L('Governing load'), R('Axial stress (psi)'), R('fb (psi)'), R('fv (psi)'), R('CSI'), L('Governs'), L('Result')],
+        m.map((c) => [c.name, ROLE_SHORT[c.role], `${c.section} ${lumberLabel(c.lumber)}`, c.comboLabel, c.fc > c.ft ? `${n0(c.fc)} C` : c.ft > 0 ? `${n0(c.ft)} T` : '0', n0(c.fb), n0(c.fv), ratio(c.csi), c.mode, okText(c.ok)]),
+        failStatus(m.map((c) => c.ok)),
+        'CSI (combined stress index) is the largest value of the combined axial + bending equation along the member; 1.00 is the limit. The result also includes the shear ratio and, for compression members, the slenderness limit L\'/d <= 50.',
+      ),
+    );
+    blocks.push(
+      table(
+        'factors',
+        'Adjustment factors used (governing combination)',
+        [L('Member'), L('Governing load'), R('CD'), R('CM'), R('Ct'), R('CF (b/t/c)'), R('Cr (b / c,t)'), R('K'), R("L' (in)"), R("L'/d"), R('CT'), R('CP'), R('Km')],
+        m.map((c) => {
+          const info = run.ctx.members[c.member]!;
+          const v = adjustedValues(info, truss.spacing, c.CD);
+          return [c.name, c.comboLabel, nd(c.CD, 2), '1.00', '1.00', `${nd(v.CFb, 2)}/${nd(v.CFt, 2)}/${nd(v.CFc, 2)}`, `${nd(v.CrFb, 2)} / ${nd(v.CrOther, 2)}`, nd(c.K, 2), nd(c.effectiveLength, 1), nd(c.slenderness, 1), nd(c.CT, 3), nd(c.CP, 3), nd(c.Km, 2)];
+        }),
+        undefined,
+        'CD load duration (NDS 2.3.2); CM wet service and Ct temperature (both 1.0: dry, normal temperature); CF size, Cr repetitive member; K buckling length factor (TPI 1 E7.2-1); L\' = K L effective length; CT buckling stiffness (TPI 1 6.4.5); CP column stability (TPI 1 E7.3-3, c = 0.8); Km bending capacity modification of compression chords (TPI 1 Table 6.4-2). CL = 1: chords are braced by sheathing and ceiling.',
+      ),
+    );
+    blocks.push(
+      table(
+        'allowables',
+        'Allowable and actual stresses (psi, governing combination)',
+        [L('Member'), R("Fb*"), R('fb'), R("Ft'"), R('ft'), R('Fc*'), R("Fc'"), R('fc'), R('FcE'), R("Fv'"), R('fv'), L('Equation'), R('CSI'), R('Shear'), R('Use')],
+        m.map((c) => {
+          const info = run.ctx.members[c.member]!;
+          const v = adjustedValues(info, truss.spacing, c.CD);
+          return [c.name, n0(c.Fb), n0(c.fb), n0(c.Ft), n0(c.ft), n0(v.FcStar), n0(c.Fc), n0(c.fc), n0(c.FcE), n0(c.Fv), n0(c.fv), calcs[c.member]?.equation ?? '', ratio(c.csi), ratio(c.shearRatio), ratio(c.ratio)];
+        }),
+        failStatus(m.map((c) => c.ok)),
+        "Fb* includes Km; Fc' = Fc* CP; Ft' = Ft CD CF Cr; Fv' = Fv CD. Equations: tension + bending E7.3-5 and E7.3-6, compression E7.3-2 with E7.3-7 (in plane), shear E7.3-8, at every station along the member and at the panel points (a panel point uses Fc* with no amplification).",
+      ),
+    );
+  }
 
   // CSI per combination.
   const combos = run.combos.filter((c) => c.outcome.ok);
@@ -755,8 +960,10 @@ function checksSection(run: AnalysisRun, truss: TrussModel, checks: Checks, calc
     );
   }
 
+  if (checks.steelJoints) blocks.push(...steelJointBlocks(checks.steelJoints));
+
   // Bearing.
-  blocks.push(heading('Bearing at the supports (NDS 3.10)'));
+  blocks.push(heading(isSteelTruss ? 'Bearing at the supports (steel chord on a wood plate, NDS 3.10)' : 'Bearing at the supports (NDS 3.10)'));
   blocks.push(
     table(
       'bearing',
@@ -789,7 +996,7 @@ function checksSection(run: AnalysisRun, truss: TrussModel, checks: Checks, calc
     id: 'calcs',
     title: 'Member calculations',
     blocks: [
-      para('The governing check of every member with the numbers worked out: adjusted design values, buckling, stresses at the governing station and the interaction equations (ANSI/TPI 1-2014 Chapter 7 with the NDS 2024 values). Equation numbers are those of TPI 1.', 'note'),
+      para(isSteelTruss ? 'The governing check of every member with the numbers worked out: section properties, effective lengths, the allowable strengths (AISC 360-22 chapters D, E, F, G) and the interaction equations of chapter H at the governing station.' : 'The governing check of every member with the numbers worked out: adjusted design values, buckling, stresses at the governing station and the interaction equations (ANSI/TPI 1-2014 Chapter 7 with the NDS 2024 values). Equation numbers are those of TPI 1.', 'note'),
       { kind: 'calcs', cards },
     ],
   };
@@ -821,6 +1028,16 @@ function wallsSection(d: WallDesign): ReportSection {
       { label: 'Beam plies lumber', value: lumberLabel(pb.lumber) },
       { label: 'Bolts', value: `${wallInches(pb.boltDiameter)} in A307` },
       { label: 'Deflection limits', value: `live L/${pb.liveLimit}, total L/${pb.totalLimit}` },
+    );
+  }
+  const sb = d.steelPostBeam?.input;
+  if (sb) {
+    items.push(
+      { label: 'Post and beam construction', value: 'Steel (AISC 360-22 ASD)' },
+      { label: 'Beam shapes tried', value: sb.steel.beamShape === 'any' ? 'rectangular HSS and W-shapes' : sb.steel.beamShape === 'hss' ? 'rectangular HSS' : 'W-shapes' },
+      { label: 'HSS grade', value: getSteelGrade(sb.steel.grade).label },
+      { label: 'Post spacing, post height', value: `${ftIn(sb.postSpacing)}, ${ftIn(sb.postHeight)}` },
+      { label: 'Deflection limits', value: `live L/${sb.liveLimit}, total L/${sb.totalLimit}` },
     );
   }
   blocks.push({ kind: 'keyvalue', title: 'Wall inputs', items, columns: 3 });
@@ -859,6 +1076,46 @@ function wallsSection(d: WallDesign): ReportSection {
         [L('Size'), R('Spacing (in)'), R('Stud load (lb)'), L('Governs'), R('Use'), L('Result')],
         st.options.map((o) => [o.size, trimNumber(o.spacing, 1), n0(o.studLoad), o.governing.label, pct(o.ratio), okText(o.ok)]),
         failStatus(st.options.map((o) => o.ok)),
+      ),
+    );
+  } else if (d.steelPostBeam) {
+    const p = d.steelPostBeam;
+    const rec = p.recommended;
+    const focus = rec?.assembly ?? p.posts.reduce<(typeof p.posts)[number] | undefined>((a, x) => (!a || x.ratio < a.ratio ? x : a), undefined);
+    blocks.push(heading(rec ? 'Lightest steel beam and post that pass' : 'Closest to passing'));
+    if (focus) {
+      blocks.push({ kind: 'list', items: wallsLib.steelAssemblyFactLines(focus, d) });
+      const t = itemRows(focus.items);
+      blocks.push(table('steelpbchecks', 'Steel post and beam checks (AISC 360-22 ASD)', cols, t.rows, t.status));
+    }
+    const kinds: string[] = [];
+    for (const k of ['hss', 'w'] as const) {
+      if (p.input.steel.beamShape !== 'any' && p.input.steel.beamShape !== k) continue;
+      const b = p.bestByKind[k];
+      kinds.push(`${k === 'hss' ? 'Rectangular HSS' : 'W-shape'}: ${b ? `${b.beam.label}, ${nd(b.beam.weightPlf, 1)} plf, on ${b.assembly.post.label} posts (${pct(b.assembly.ratio)})` : 'nothing in the list passes'}`);
+    }
+    blocks.push(heading('Lightest by shape'));
+    blocks.push({ kind: 'list', items: kinds });
+    const find = (a: (typeof p.posts)[number], id: string): number => a.items.find((i) => i.id === id)?.ratio ?? 0;
+    const conn = (a: (typeof p.posts)[number]): number => Math.max(0, ...a.items.filter((i) => !['bending', 'shear', 'deflection-live', 'deflection-total'].includes(i.id)).map((i) => i.ratio));
+    const shown = p.rows.filter((r, i) => r.ok || r === rec || i < 40);
+    blocks.push(
+      table(
+        'steelbeamalts',
+        'Steel beams tried (lightest first; every passing beam and the 40 lightest)',
+        [L('Beam'), R('Weight (plf)'), L('Post'), R('Bending'), R('Shear'), R('Deflection live / total'), R('Bearing and post'), L('Governs'), R('Use'), L('Result')],
+        shown.map((r) => [r.beam.label, nd(r.beam.weightPlf, 1), r.assembly.post.label, pct(find(r.assembly, 'bending')), pct(find(r.assembly, 'shear')), `${pct(find(r.assembly, 'deflection-live'))} / ${pct(find(r.assembly, 'deflection-total'))}`, pct(conn(r.assembly)), r.assembly.governing.label, pct(r.assembly.ratio), okText(r.ok)]),
+        failStatus(shown.map((r) => r.ok)),
+        `${p.rows.length} beams were tried.`,
+      ),
+    );
+    blocks.push(
+      table(
+        'steelpostalts',
+        'Posts under that beam',
+        [L('Post'), R('Weight (plf)'), R('Load (lb)'), R('Column'), L('Governs'), R('Use'), L('Result')],
+        p.posts.map((a) => [a.post.label, nd(a.post.weightPlf, 1), n0(a.postLoad), pct(find(a, 'post-column')), a.governing.label, pct(a.ratio), okText(a.ok)]),
+        failStatus(p.posts.map((a) => a.ok)),
       ),
     );
   } else if (d.postBeam) {
@@ -903,7 +1160,7 @@ function wallsSection(d: WallDesign): ReportSection {
       ),
     );
   }
-  const notesList = [...(d.stud?.notes ?? d.postBeam?.notes ?? [])];
+  const notesList = [...(d.stud?.notes ?? d.steelPostBeam?.notes ?? d.postBeam?.notes ?? [])];
   notesList.push(
     'Load durations: each combination uses its own CD on the allowable stresses; the combination that gives the highest use is the one reported. CD does not apply to bearing (Fc,perp).',
     'Dry service, normal temperature, no incising. Design values are from the 2024 NDS Supplement and manufacturer data; some inputs are illustrative and are marked in the data files.',
@@ -921,7 +1178,7 @@ function failureSection(report: { run: AnalysisRun; truss: TrussModel; progressi
   const { truss, progressive } = report;
   const seq = progressive.envelope;
   const blocks: ReportBlock[] = [];
-  blocks.push(para('Progressive failure analysis: as the load grows to its full value, what lets go first, and what the load does next. A single check says "overstressed"; this follows the chain of failures until the truss stands (damaged) or collapses. Joints can fail only for bolted connections; with truss plates only members can fail.', 'note'));
+  blocks.push(para('Progressive failure analysis: as the load grows to its full value, what lets go first, and what the load does next. A single check says "overstressed"; this follows the chain of failures until the truss stands (damaged) or collapses. Joints can fail only for bolted connections and welded steel connections (a branch weld or chord face check); with truss plates only members can fail.', 'note'));
   if (seq.events.length === 0) {
     blocks.push(para('No failure occurs up to the full load of any combination: nothing in the truss reaches its limit.', 'ok'));
   } else {
@@ -954,20 +1211,30 @@ export const CODE_REFERENCES: { code: string; used: string }[] = [
   { code: 'IRC R602.3.3 and Table R602.3(5) (International Residential Code)', used: 'Top plate placement and prescriptive stud sizes shown next to the stud wall calculation.' },
 ];
 
-function referencesSection(): ReportSection {
+const STEEL_REFERENCES: { code: string; used: string }[] = [
+  { code: 'ANSI/AISC 360-22: Specification for Structural Steel Buildings', used: 'ASD (Omega) member design of HSS: tension D2, compression E3 and E7 (slender walls), flexure F7, shear G4, combined forces H1-1; hollow section connections Chapter K (K3, Table K3.2A for gapped K and N, T and Y connections); design wall thickness B4.2.' },
+  { code: 'AISC Design Guide 24: Hollow Structural Section Connections, and CIDECT Design Guide 3 (rectangular hollow sections under predominantly static loading)', used: 'Chord face reinforcing plate (doubler): equivalent chord wall for the chord face limit states, plate length rules, plate weld. See Method and limits for how the plate is credited (conservatively).' },
+  { code: 'ASTM A500, A1085, A513 and A36, A572 (material specifications)', used: 'Fy and Fu of the tube and plate grades. A513 mechanical tubing has no specified minimum: its values are typical supplier values.' },
+];
+
+function referencesSection(steel = false, steelWalls = false): ReportSection {
   return {
     id: 'references',
     title: 'Method, limits and code references',
     blocks: [
-      table('codes', 'Codes and standards used', [L('Reference'), L('Used for')], CODE_REFERENCES.map((c) => [c.code, c.used])),
+      table('codes', 'Codes and standards used', [L('Reference'), L('Used for')], [...(steel ? CODE_REFERENCES.filter((c) => !/NDS|ESR/.test(c.code)) : CODE_REFERENCES), ...(steel || steelWalls ? STEEL_REFERENCES : [])].map((c) => [c.code, c.used])),
       heading('Method'),
       {
         kind: 'list',
         items: [
           'Geometry and members come from the chosen template; panel points are numbered from 1 at the left end, clockwise around the outside, and members are named after their end points (C chords, W webs).',
-          'Analysis: linear-elastic plane frame, 2D direct stiffness. Chords are continuous and subdivided; webs are pinned (axial only). Self-weight is part of the dead load input, not computed.',
+          steel
+            ? 'Analysis: linear-elastic plane frame, 2D direct stiffness. Chords are continuous and subdivided; webs are pinned (axial only), although welded tube joints are rigid in reality (secondary bending is not computed). The weight of the steel is added to the dead load automatically.'
+            : 'Analysis: linear-elastic plane frame, 2D direct stiffness. Chords are continuous and subdivided; webs are pinned (axial only). Self-weight is part of the dead load input, not computed.',
           'Member design: ASD, one combination at a time, at every station along each member. Out-of-plane buckling of chords is taken as braced by sheathing (top) and ceiling (bottom).',
-          'Plates and bolts: per joint, per piece, the worst combination governs. Plate sizes are chosen automatically.',
+          steel
+            ? 'Welded steel joints: per joint, the worst combination governs; every Chapter K limit state is computed with the doubler plate where there is one. Joints outside the limits of applicability of Table K3.2A are reported as not verified, never given a number. Steel strengths are checked for the member alone; the chord bearing at the supports assumes a wood plate (Fc-perp 425 psi) under the tube.'
+            : 'Plates and bolts: per joint, per piece, the worst combination governs. Plate sizes are chosen automatically.',
         ],
       },
       heading('Not modelled or not applied'),
@@ -1027,6 +1294,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     totalLimit: input.checks?.totalLimit ?? DEFAULT_TOTAL_LIMIT,
     ...(input.checks?.bearingWidth !== undefined ? { bearingWidth: input.checks.bearingWidth } : {}),
     ...(joints ? { bolted: joints } : {}),
+    ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}),
   });
   const walls = designWall(run, truss, input.walls ?? defaultWallInput());
   const calcs = memberCalcs(run, truss, checks.members);
@@ -1045,10 +1313,14 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   };
 
   // Drawings.
-  const frame = buildVizFrame(run, truss, SKETCH_SETTINGS, joints ?? undefined, progressive);
+  const frame = buildVizFrame(run, truss, SKETCH_SETTINGS, joints ?? undefined, progressive, out.steelJoints ?? undefined);
   const sketchCommands = renderFrame(frame, DEFAULT_SKETCH_STYLE);
   const depthOf = (id: string): number => run.ctx.members[id]?.d ?? 3.5;
-  const cutList = buildCutPieces({ truss, depthOf, groups: groupMembers(truss) });
+  const cutList = buildCutPieces({ truss, depthOf, groups: groupMembers(truss) }).map((p): CutPiece => {
+    const sec = run.ctx.members[p.memberIds[0]!]?.steel?.sec;
+    return sec ? { ...p, stockFt: steelStockLengthFt(p.longPoint), steel: { weightPlf: sec.weightPlf, weightLb: (sec.weightPlf * p.longPoint) / 12 } } : p;
+  });
+  const steel = steelSummary(cutList, out.steelJoints ?? null);
   const eng = engineeringDrawing(truss, depthOf, cutList);
   const drawings = {
     sketch: { commands: sketchCommands, bounds: boundsOf(sketchCommands), ...(frame.legend ? { legend: frame.legend } : {}) },
@@ -1057,7 +1329,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
 
   const k = keyDimensions(truss);
   const inputs = inputsSection(input, params, run, truss, checks);
-  const geometry = geometrySection(truss, run, cutList);
+  const geometry = geometrySection(truss, run, cutList, steel);
   const analysis = analysisSection(run, truss);
   const { checks: checksSec, calcs: calcsSec } = checksSection(run, truss, checks, calcs);
 
@@ -1075,6 +1347,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
         { label: 'Spacing on center', value: ftIn(truss.spacing) },
         { label: 'Members / panel points', value: `${truss.members.length} / ${truss.nodes.length}` },
         { label: 'Load combinations', value: String(run.combos.length) },
+        ...(steel ? [{ label: 'Steel weight (tube + doublers)', value: `${nd(steel.totalWeightLb, 0)} lb` }] : []),
         { label: 'Highest member stress index', value: checks.summary.worstMember ? `${checks.summary.worstMember.name}: ${ratio(checks.summary.worstMember.ratio)}` : 'n/a' },
         { label: 'Walls & Beams', value: `${walls.ok ? 'OK' : 'FAILS'}: ${walls.summary}` },
       ] },
@@ -1110,7 +1383,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     wallsSection(walls),
   ];
   sections.push(failureSection({ run, truss, progressive }));
-  sections.push(referencesSection());
+  sections.push(referencesSection(steel !== null, walls.steelPostBeam !== null));
 
   const report: Report = {
     meta,
@@ -1118,7 +1391,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     summary: { ok: checks.summary.ok, headline: checks.summary.headline },
     sections,
     drawings,
-    data: { truss, run, checks, joints, progressive, walls, cutList },
+    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, progressive, walls, cutList },
   };
   return { ok: true, report };
 }

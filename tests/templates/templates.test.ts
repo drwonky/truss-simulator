@@ -16,6 +16,7 @@ import {
   type TemplateParams,
 } from '@/templates';
 import { riseToAngle } from '@/units';
+import { nearestWall } from '@/steel';
 import { memberKeys, mirrorMap, pinJointedRigidity } from './helpers';
 
 const IDS = ['king-post', 'queen-post', 'fink', 'howe', 'pratt', 'fan', 'scissor', 'mono', 'dual-pitch', 'gambrel', 'attic', 'a-frame'];
@@ -506,6 +507,12 @@ function paramsArb(t: Template): fc.Arbitrary<TemplateParams> {
   }
   return fc.record(arbs).map((p) => {
     const out: TemplateParams = { ...p };
+    // a steel wall must exist for its tube size (the form snaps it; a random pick may not)
+    for (const role of ['topChord', 'bottomChord', 'web']) {
+      const size = out[`${role}SteelSize`];
+      const wall = out[`${role}SteelWall`];
+      if (typeof size === 'string' && typeof wall === 'string') out[`${role}SteelWall`] = nearestWall(size, wall);
+    }
     if (t.id === 'scissor') {
       // keep the bottom chord comfortably below the top chord
       const top = Math.tan(out.pitch as number);

@@ -69,6 +69,10 @@ The nominal lateral force is 5% of the post's gravity load (illustrative, editab
 
 Check against a published example: NDS 12.3 double shear (3/4 in bolt, DF-L 2x8 sides, 12 in pole main member at 53.13 degrees) from the Caltrans Falsework Manual Appendix D-11 gives Im 5,558, Is 2,745, IIIs 1,826, IV 2,394 lb; the unit tests reproduce these.
 
+## Steel post and beam
+
+The steel option (HSS and W-shape beams on square HSS posts, AISC 360-22 ASD, cap plate) is documented in [steel checks](/reference/steel-checks#steel-post-and-beam-walls-beams).
+
 ## Not done
 
 Wind, seismic, uplift and overturning; continuous beams; creep; lateral-torsional stability beyond CL = 1; end splits and the NDS 3.4.4 shear check at connections; moisture and temperature factors; footing and post base design; the beam splice; fasteners between plies.

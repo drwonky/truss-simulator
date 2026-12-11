@@ -6,12 +6,15 @@
 import type { Report } from './types';
 import type { UnbalancedPlan } from '@/loads';
 import { unbalancedPlans, type ReportInput } from './data';
+import { steelProperties } from '@/steel/catalog';
+import { getSteelGrade } from '@/steel/grades';
+import type { TrussModel } from '@/model/types';
 
 export const JSON_SCHEMA_ID = 'truss-simulator-design/1';
 
 /** The data of a report as a plain object, ready for JSON.stringify. */
 export function reportToObject(report: Report, input: ReportInput): Record<string, unknown> {
-  const { run, truss, checks, joints, progressive, walls, cutList } = report.data;
+  const { run, truss, checks, joints, steelJoints, steel, progressive, walls, cutList } = report.data;
   return {
     schema: JSON_SCHEMA_ID,
     meta: report.meta,
@@ -24,10 +27,18 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
       heelStiffness: input.heelStiffness ?? null,
       connection: input.connection ?? 'plate',
       bolt: input.bolt ?? null,
+      steelJoint: input.steelJoint ?? null,
       checks: input.checks ?? {},
       walls: input.walls ?? null,
     },
     model: truss,
+    // Steel trusses: section properties of every tube size (A, Ix, Iy, Sx, Zx, r, J, weight per foot), grades, weights and doublers.
+    steel: steel
+      ? {
+          weights: steel,
+          sections: steelSectionTable(truss),
+        }
+      : null,
     // Boards to saw: lengths in inches, miter angles in degrees from square, outline in model coordinates.
     cutList,
     analysis: {
@@ -59,6 +70,7 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
       members: checks.members,
       plates: checks.plates,
       bolted: joints,
+      welded: steelJoints,
       boltedRows: checks.boltedRows,
       bearing: checks.bearing,
       deflection: checks.deflection,
@@ -77,4 +89,16 @@ function planJson(p: UnbalancedPlan | undefined): unknown {
   if (!p || p.kind === 'legacy') return { rule: 'simplified (pg unknown): leeward 1.5x, windward 0.3x' };
   const { steps, ...r } = p.result;
   return { ...r, required: p.kind === 'asce', pgSource: p.ground.source, steps };
+}
+
+/** Section properties and grade of every distinct steel tube (section, grade) of the truss. */
+function steelSectionTable(truss: TrussModel): unknown[] {
+  const seen = new Map<string, unknown>();
+  for (const m of truss.members) {
+    const key = `${m.section}|${m.lumber}`;
+    if (seen.has(key)) continue;
+    const grade = getSteelGrade(m.lumber);
+    seen.set(key, { section: m.section, grade: grade.id, gradeLabel: grade.label, Fy: grade.Fy, Fu: grade.Fu, typicalValues: grade.typical === true, properties: steelProperties(m.section, m.lumber) });
+  }
+  return [...seen.values()];
 }

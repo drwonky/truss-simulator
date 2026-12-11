@@ -20,6 +20,8 @@ import {
   type MemberChecks,
   type Station,
 } from '@/design/member';
+import { memberSizeLabel } from '@/data/lumberLabel';
+import { steelAdvisories, steelGoverning, steelStress } from '@/design/steel/check';
 import { ftIn, n0, n2, n3, nd, ratio } from './format';
 
 export interface MemberCalc {
@@ -60,6 +62,10 @@ export function memberCalcs(run: AnalysisRun, truss: TrussModel, checks: MemberC
     }
     const st: Station = best ?? { s: 0, N: 0, M: 0, V: 0 };
     const panel = isPanelPoint(info, st.s);
+    if (ctx.steel && info.steel) {
+      out[mc.member] = steelCalc(mc, info, ctx.steel, st, panel, combo.combo.label);
+      continue;
+    }
     const r = checkStress(info, ctx, st.N, st.M, st.V, panel);
     const v = ctx.vals;
     const base = getLumberValues(info.lumber, nominalWidth(info));
@@ -107,4 +113,42 @@ export function memberCalcs(run: AnalysisRun, truss: TrussModel, checks: MemberC
     out[mc.member] = { station: st, equation, lines: L };
   }
   return out;
+}
+
+/** The worked AISC 360-22 ASD calculation of a steel member's governing station. */
+function steelCalc(
+  mc: MemberChecks['envelope'][number],
+  info: { section: string; lumber: string; length: number; role: string; steel?: NonNullable<AnalysisRun['ctx']['members'][string]['steel']> },
+  sc: NonNullable<ReturnType<typeof memberContext>['steel']>,
+  st: Station,
+  panel: boolean,
+  comboLabel: string,
+): MemberCalc {
+  const { sec, grade } = info.steel!;
+  const r = steelStress(sc, st.N, st.M, st.V, panel);
+  const g = steelGoverning(sc, r, st.N);
+  const L: string[] = [];
+  const kips = (lb: number): string => nd(lb / 1000, 2);
+  L.push(`${mc.name}  ${info.role === 'topChord' ? 'top chord' : info.role === 'bottomChord' ? 'bottom chord' : 'web'}, ${memberSizeLabel(info.section, info.lumber)}`);
+  L.push(`${grade.label}: Fy = ${grade.Fy} ksi, Fu = ${grade.Fu} ksi${grade.typical ? ' (typical values, not a specification minimum)' : ''}; E = 29,000 ksi; t = ${nd(sec.t, 4)} in (design wall), nominal ${nd(sec.tNom, 4)} in`);
+  L.push(`A = ${nd(sec.A, 3)} in2, Ix = ${nd(sec.Ix, 3)} in4, Iy = ${nd(sec.Iy, 3)} in4, Sx = ${nd(sec.Sx, 3)} in3, Zx = ${nd(sec.Zx, 3)} in3, rx = ${nd(sec.rx, 3)} in, ry = ${nd(sec.ry, 3)} in, J = ${nd(sec.J, 2)} in4`);
+  L.push(`Governing load: ${comboLabel}. ASD: omega = 1.67 (yield, buckling, flexure, shear), 2.00 (tension rupture)`);
+  L.push(`L = ${ftIn(info.length)}; in-plane K L = ${nd(sc.KLx, 1)} in; out-of-plane unbraced length Lb = ${nd(sc.KLy, 1)} in`);
+  const c = sc.compression;
+  L.push(`Compression (E3, E7): KL/r = ${nd(c.KLr, 1)} (${c.axis === 'x' ? 'in plane' : 'out of plane'}), Fe = pi2 E / (KL/r)2 = ${nd(c.Fe, 1)} ksi, Fcr = ${nd(c.Fcr, 2)} ksi, Ae = ${nd(c.Ae, 3)} in2 (${c.slender ? 'slender wall, E7 effective width' : 'walls not slender'}; b/t = ${nd(c.flangeLambda, 1)}, h/t = ${nd(c.webLambda, 1)}, lambda_r = ${nd(c.lambdaR, 1)}); Pn = Fcr Ae = ${kips(c.Pn * 1000)} kips, Pn/omega = ${kips(sc.Pc)} kips`);
+  L.push(`Tension (D2): Pn = Fy Ag = ${nd(sc.tension.Pny, 1)} kips (yield, /1.67), Fu Ae = ${nd(sc.tension.Pnr, 1)} kips (rupture, /2.00); Pn/omega = ${kips(sc.Pt)} kips`);
+  const f = sc.flexure;
+  L.push(`Flexure (F7): Mp = Fy Zx = ${nd(f.Mp, 1)} kip-in; flange ${f.flangeClass}, web ${f.webClass}; limit state ${f.limit}; Mn = ${nd(f.Mn, 1)} kip-in; Mn/omega = ${nd(f.Mc, 1)} kip-in (Lp = ${nd(f.Lp, 0)} in, Lb = ${nd(f.Lb, 0)} in, Cb = 1)`);
+  L.push(`Shear (G4): Aw = 2 h t = ${nd(sc.shear.Aw, 3)} in2, Cv2 = ${nd(sc.shear.Cv2, 3)}, Vn = 0.6 Fy Aw Cv2 = ${nd(sc.shear.Vn, 1)} kips; Vn/omega = ${kips(sc.Vc)} kips`);
+  L.push(`Governing station x = ${nd(st.s, 1)} in${panel ? ' (panel point, no P-delta amplification)' : ''}: N = ${n0(st.N)} lb (${st.N >= 0 ? 'tension' : 'compression'}), M = ${n0(st.M)} in-lb, V = ${n0(st.V)} lb`);
+  if (st.N < 0 && !panel) L.push(`B1 = Cm / (1 - alpha Pr / Pe1) with Cm = 1, alpha = 1.6, Pe1 = ${kips(sc.Pe1)} kips (in-plane Euler load)`);
+  const Pc = st.N >= 0 ? sc.Pt : sc.Pc;
+  L.push(`Pr/Pc = ${n0(Math.abs(st.N))}/${n0(Pc)} = ${ratio(Math.abs(st.N) / Pc)};  Mr/Mc = ${r.bending > 0 ? ratio(r.bending) : '0.00'} (Mc = ${n0(sc.Mc)} in-lb);  Vr/Vc = ${n0(Math.abs(st.V))}/${n0(sc.Vc)} = ${ratio(r.shear)}`);
+  if (r.equation !== '') {
+    const pr = Math.abs(st.N) / Pc;
+    L.push(r.equation === 'H1-1a' ? `H1-1a: Pr/Pc + 8/9 (Mr/Mc) = ${ratio(pr + (8 / 9) * r.bending)}` : `H1-1b: Pr/(2 Pc) + Mr/Mc = ${ratio(pr / 2 + r.bending)}`);
+  }
+  for (const a of steelAdvisories(sc, st.N < 0, st.N > 0)) L.push(`Advisory: ${a}`);
+  L.push(`Ratio = ${ratio(mc.ratio)}, governing check: ${g.label} (AISC 360-22 ${g.section}) -> ${mc.ok ? 'OK' : 'FAILS'}`);
+  return { station: st, equation: r.equation === '' ? 'AISC 360' : `AISC 360 ${r.equation}`, lines: L };
 }

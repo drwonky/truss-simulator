@@ -4,6 +4,7 @@
  * holds.
  */
 import type { JointChecks } from '@/design/types';
+import type { SteelJointChecks } from '@/design/steel/joints';
 import type { TrussModel } from '@/model/types';
 import { memberName } from '@/model/numbering';
 import { trimNumber, withThousands } from '@/units';
@@ -72,6 +73,69 @@ export function createJointTable(container: HTMLElement): JointTable {
     },
     destroy() {
       root.remove();
+    },
+  };
+}
+
+const pctText = (v: number): string => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '∞');
+
+/**
+ * Welded steel joints (AISC 360-22 Chapter K): one row per joint with its type, the webs, the limit state that governs,
+ * the reinforcing plate (doubler) if any, the use and the result; joints outside the limits of applicability or not
+ * Chapter K connections get no number. Returns the table and the notes under it.
+ */
+export function steelJointTable(checks: SteelJointChecks): HTMLElement[] {
+  const wrap = el('div', { class: 'ui-table-wrap' });
+  const table = el('table', { class: 'ui-table', 'aria-label': 'Welded joints' });
+  const head = el('tr');
+  for (const h of ['Point', 'Type', 'Webs', 'Governs', 'Doubler', 'Use', 'Result']) head.append(el('th', { scope: 'col', class: h === 'Use' ? 'num' : '' }, h));
+  const thead = el('thead');
+  thead.append(head);
+  const body = el('tbody');
+  const rows = [...checks.envelope].sort((a, b) => (a.point ?? 0) - (b.point ?? 0));
+  for (const j of rows) {
+    const tr = el('tr', { 'data-node': j.node, class: j.status === 'fail' ? 'fails' : '' });
+    const governs = j.status === 'outside' ? 'outside the limits of applicability (Table K3.2A)' : j.status === 'na' ? 'not a Chapter K connection' : `${j.governing} (${j.combo})`;
+    const doubler = j.doubler ? `${trimNumber(j.doubler.thickness, 4)} x ${trimNumber(j.doubler.width, 2)} x ${trimNumber(j.doubler.length, 1)} in${j.doubler.auto ? ' (auto)' : ''}` : 'none';
+    const use = j.status === 'ok' || j.status === 'fail' ? pctText(j.ratio) : '-';
+    const result = j.status === 'fail' ? 'FAILS' : j.status === 'ok' ? 'OK' : j.status === 'outside' ? 'NOT VERIFIED' : 'n/a';
+    [String(j.point ?? j.node), j.kind, j.branches.join(' + ') || '-', governs, doubler, use, result].forEach((t, i) => tr.append(el('td', { class: i === 5 ? 'num' : '' }, t)));
+    if (j.status === 'outside' && j.outside.length > 0) tr.title = j.outside.join('; ');
+    body.append(tr);
+  }
+  table.append(thead, body);
+  wrap.append(table);
+  const out: HTMLElement[] = [wrap];
+  const reasons = rows.filter((j) => j.status === 'outside').map((j) => `Joint ${j.point ?? j.node}: ${j.outside.join('; ')}`);
+  if (reasons.length > 0) {
+    const list = el('ul', { class: 'ui-hint ui-checks-notices' });
+    for (const r of reasons) list.append(el('li', {}, r));
+    out.push(list);
+  }
+  out.push(
+    el(
+      'p',
+      { class: 'ui-hint' },
+      'Branches are assumed welded all round with a weld that develops the branch wall (required fillet leg in the report); the chord is continuous through the joint. Joints at heels and peaks are mitred chord welds, not Chapter K connections: the member strengths govern there.',
+    ),
+  );
+  return out;
+}
+
+export interface SteelJointPanel {
+  update(checks: SteelJointChecks | null): void;
+}
+
+/** The welded joint table of the Material & Connections tab. */
+export function createSteelJointTable(container: HTMLElement): SteelJointPanel {
+  const root = el('div', { class: 'ui-steel-joints' });
+  container.append(root);
+  return {
+    update(checks) {
+      root.replaceChildren();
+      root.hidden = !checks;
+      if (!checks) return;
+      root.append(el('h3', {}, 'Welded joints'), ...steelJointTable(checks));
     },
   };
 }

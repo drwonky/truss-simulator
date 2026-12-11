@@ -73,9 +73,9 @@
 .ui-legend-swatch { width: 18px; height: 12px; border: 1px solid var(--ink, #2b2a26); flex: none; }
 .ui-legend-units, .ui-legend-note, .ui-legend-defl { color: var(--ink-soft, #6b665a); margin-top: 4px; }
 .ui-legend-message { margin-top: 4px; color: #7a1812; font-weight: 600; }
-.ui-joints { margin-top: 12px; }
-.ui-joints h3 { font-size: 1rem; margin: 0 0 6px; }
-.ui-joints tr.fails td { color: #a3261b; font-weight: 600; }
+.ui-joints, .ui-steel-joints { margin-top: 12px; }
+.ui-joints h3, .ui-steel-joints h3 { font-size: 1rem; margin: 0 0 6px; }
+.ui-joints tr.fails td, .ui-steel-joints tr.fails td { color: #a3261b; font-weight: 600; }
 .ui-joints-note { font-size: 13px; color: var(--ink-soft, #6b665a); }
 .ui-joints-note.fails { color: #a3261b; font-weight: 600; }
 .ui-failures { margin-top: 12px; }

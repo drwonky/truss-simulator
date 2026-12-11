@@ -32,11 +32,16 @@
  *   bending:      Fb' = Fb* (CL = 1): chords fully supported by sheathing or ceiling (7.3.3.4, 7.3.3.5)
  *   shear:        fv = 1.5 V / A <= Fv' (E7.3-8)
  * Not applied: the 30% heel panel point increase (7.3.3.6), out-of-plane bending, tapered heel shear.
+ *
+ * Steel (HSS) members take the same path with the AISC 360-22 ASD checks of ./steel (see steel/check.ts): the
+ * context carries the steel strengths, `checkStress` evaluates E3/E7, F7, G4 and H1 instead of the NDS formulas, and
+ * the load duration factor does not apply.
  */
 import { getLumber, getLumberAdjustments, getLumberSizeFactor, getLumberValues, getSection } from '@/data';
 import type { AnalysisRun, ComboResult, MemberInfo } from '@/analysis/types';
 import type { ElementResult, MemberId, TrussModel } from '@/model/types';
 import { COLLINEAR_DOT } from './bolted';
+import { K_CHORD, K_OVERHANG, K_WEB_IN_PLANE, steelAdvisories, steelContext, steelGoverning, steelStress, type SteelContext } from './steel/check';
 
 /** Column stability constant c for sawn lumber (TPI 1 E7.3-3). */
 export const COLUMN_C = 0.8;
@@ -120,8 +125,10 @@ export function adjustedValues(info: MemberInfo, spacing: number, CD: number): A
 
 /** How a member sits in the truss (what the buckling length and Km depend on). */
 export interface MemberGeom {
-  /** In-plane effective length factor K of a chord panel (TPI 1 E7.2-1); unused for webs (0.8). */
+  /** In-plane effective length factor K of a chord panel (TPI 1 E7.2-1); unused for webs (0.8). Steel: K of AISC (1.0 chords, 0.9 webs, 2.1 overhang tips). */
   K: number;
+  /** Steel: unbraced length for out-of-plane buckling, inches (chord: the bracing spacing; web: its length). */
+  Lb?: number;
   /** The chord runs on through a panel point (a collinear neighbour): Table 6.4-2 rows 1 and 2 apply. */
   continuous: boolean;
 }
@@ -177,7 +184,20 @@ export function memberGeometry(run: AnalysisRun, truss: TrussModel): Record<Memb
     return seen.size;
   };
   const out: Record<MemberId, MemberGeom> = {};
+  const steelBrace = { braceTop: truss.steel?.braceTop ?? 24, braceBottom: truss.steel?.braceBottom ?? 120 };
   for (const m of truss.members) {
+    const mi = run.ctx.members[m.id]!;
+    if (mi.steel) {
+      const free = [m.start, m.end].some((n) => touching(n).length === 1 && !supports.has(n));
+      const sides = [m.start, m.end].map((n) => adjacent(m, n));
+      const brace = m.role === 'topChord' ? steelBrace.braceTop : steelBrace.braceBottom;
+      out[m.id] = {
+        K: m.role === 'web' ? K_WEB_IN_PLANE : free ? K_OVERHANG : K_CHORD,
+        Lb: m.role === 'web' ? mi.length : brace,
+        continuous: sides.some((s) => s !== null && s.dot < COLLINEAR_DOT),
+      };
+      continue;
+    }
     if (m.role === 'web') {
       out[m.id] = { K: f.webFactor, continuous: false };
       continue;
@@ -234,6 +254,8 @@ export function bendingModification(Lp: number, d: number, M1: number, M2: numbe
 
 /** Everything a stress check needs about one member under one combination. */
 export interface MemberContext {
+  /** Steel member: the AISC strengths (the wood fields below then hold the allowable stresses for display). */
+  steel?: SteelContext;
   vals: AdjustedValues;
   /** L' (in) and L'/d (the larger axis for webs). */
   effectiveLength: number;
@@ -260,6 +282,7 @@ export interface Station {
 
 /** What the stations of a member say about the check conditions: compression + bending (CT) and Km. */
 export function demand(info: MemberInfo, geom: MemberGeom, stations: Station[]): { ct: boolean; Km: number } {
+  if (info.steel) return { ct: false, Km: 1 };
   const compressed = stations.some((p) => p.N < -1e-9);
   const bent = stations.some((p) => Math.abs(p.M) > 1e-9);
   let Km = 1;
@@ -312,6 +335,7 @@ export function memberContext(
   geom: MemberGeom,
   cond: { ct: boolean; Km: number },
 ): MemberContext {
+  if (info.steel) return steelMemberContext(info, geom);
   const vals = adjustedValues(info, spacing, CD);
   const web = info.role === 'web';
   const effectiveLength = geom.K * info.length;
@@ -332,6 +356,38 @@ export function memberContext(
     CP: columnStabilityFactor(FcE, vals.FcStar),
     Fb: vals.Fb * cond.Km,
     Km: cond.Km,
+  };
+}
+
+/** The context of a steel member: the AISC strengths, and the allowable stresses (psi) in the wood-shaped fields for display. */
+function steelMemberContext(info: MemberInfo, geom: MemberGeom): MemberContext {
+  const sc = steelContext(info.steel!, info.length, geom.K, geom.Lb ?? info.length);
+  const sec = info.steel!.sec;
+  return {
+    steel: sc,
+    vals: {
+      Fb: sc.Mc / sec.Sx,
+      Ft: sc.Pt / sec.A,
+      FcStar: sc.Pc / sec.A,
+      Fv: sc.Vc / sc.shear.Aw,
+      FcPerp: Infinity,
+      Emin: info.E,
+      CD: 1,
+      CFb: 1,
+      CFt: 1,
+      CFc: 1,
+      CrFb: 1,
+      CrOther: 1,
+    },
+    effectiveLength: Math.max(sc.KLx, sc.KLy),
+    slenderness: sc.compression.KLr,
+    CT: 1,
+    Emin: info.E,
+    FcE: sc.compression.Fe * 1000,
+    FcE1: ((Math.PI ** 2 * info.E) / (sc.KLx / sec.rx) ** 2),
+    CP: sc.compression.Fcr / info.steel!.grade.Fy,
+    Fb: sc.Mc / sec.Sx,
+    Km: 1,
   };
 }
 
@@ -371,6 +427,11 @@ export function checkStress(
   V: number,
   panelPoint = false,
 ): StressRatios & { mode: MemberMode } {
+  if (ctx.steel) {
+    const r = steelStress(ctx.steel, N, M, V, panelPoint);
+    const mode: MemberMode = r.shear > r.combined ? 'shear' : N > 0 ? (r.bending > 0.25 * r.combined ? 'tension + bending' : 'tension') : N < 0 ? (r.bending > 0.25 * r.combined ? 'compression + bending' : 'compression') : 'bending';
+    return { tension: r.tension, compression: r.compression, bending: r.bending, combined: r.combined, shear: r.shear, mode };
+  }
   const { vals } = ctx;
   const fa = N / info.A;
   const fb = Math.abs(M) / info.S;
@@ -472,6 +533,8 @@ export interface MemberComboCheck {
   ok: boolean;
   /** The member is in compression somewhere (the slenderness limit applies). */
   compressed: boolean;
+  /** Steel members: the AISC check that governs, its section, and slenderness advisories. */
+  steel?: { governing: string; section: string; advisories: string[]; KLr: number };
 }
 
 /** The governing check of a member over all combinations. */
@@ -517,21 +580,26 @@ export function checkMemberCombo(
   let fv = 0;
   let shearRatio = 0;
   let compressed = false;
+  let tensioned = false;
+  let bestN = 0;
   for (const p of all) {
     const r = checkStress(info, ctx, p.N, p.M, p.V, isPanelPoint(info, p.s));
     fc = Math.max(fc, p.N < 0 ? -p.N / info.A : 0);
     ft = Math.max(ft, p.N > 0 ? p.N / info.A : 0);
     fb = Math.max(fb, Math.abs(p.M) / info.S);
-    fv = Math.max(fv, (1.5 * Math.abs(p.V)) / info.A);
+    fv = Math.max(fv, ctx.steel ? Math.abs(p.V) / ctx.steel.shear.Aw : (1.5 * Math.abs(p.V)) / info.A);
     shearRatio = Math.max(shearRatio, r.shear);
     if (p.N < -1e-9) compressed = true;
+    if (p.N > 1e-9) tensioned = true;
     if (!best || r.combined > best.combined + 1e-12) {
       best = r;
       at = p.s;
+      bestN = p.N;
     }
   }
   const b: StressRatios & { mode: MemberMode } = best ?? { tension: 0, compression: 0, bending: 0, combined: 0, shear: 0, mode: 'bending' };
-  const slendernessRatio = compressed && ctx.slenderness > MAX_SLENDERNESS ? ctx.slenderness / MAX_SLENDERNESS : 0;
+  // Steel: the slenderness limits are advisory (AISC 360 E2, D1 user notes), not a strength check.
+  const slendernessRatio = !ctx.steel && compressed && ctx.slenderness > MAX_SLENDERNESS ? ctx.slenderness / MAX_SLENDERNESS : 0;
   let ratio = b.combined;
   let mode: MemberMode = b.mode;
   if (shearRatio > ratio) {
@@ -569,7 +637,20 @@ export function checkMemberCombo(
     mode,
     ok: ratio <= 1 + 1e-9,
     compressed,
+    ...(ctx.steel ? { steel: steelDetail(ctx.steel, b, bestN, shearRatio > b.combined, compressed, tensioned) } : {}),
   };
+}
+
+function steelDetail(sc: SteelContext, b: StressRatios, N: number, shearGoverns: boolean, compressed: boolean, tensioned: boolean): NonNullable<MemberComboCheck['steel']> {
+  const r = { tension: b.tension, compression: b.compression, bending: b.bending, combined: shearGoverns ? 0 : b.combined, shear: b.shear, equation: (b.combined > 0 ? interactionName(sc, N) : '') as '' | 'H1-1a' | 'H1-1b' };
+  const g = steelGoverning(sc, r, N);
+  return { governing: g.label, section: g.section, advisories: steelAdvisories(sc, compressed, tensioned), KLr: sc.compression.KLr };
+}
+
+/** H1-1a or H1-1b: which interaction equation applies to the demand-to-capacity ratio of the governing station. */
+function interactionName(sc: SteelContext, N: number): 'H1-1a' | 'H1-1b' {
+  const ratio = N < 0 ? -N / sc.Pc : N / sc.Pt;
+  return ratio >= 0.2 ? 'H1-1a' : 'H1-1b';
 }
 
 export interface MemberChecks {

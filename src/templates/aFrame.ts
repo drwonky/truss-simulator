@@ -30,6 +30,11 @@ export const aFrame = defineTemplate({
     // There is no bottom chord: keep the fields (every template has the six lumber fields) but hide them.
     bottomChordSection: { ...base.bottomChordSection, title: 'Size (not used)', visibleWhen: NEVER } as ParamSpec,
     bottomChordLumber: { ...base.bottomChordLumber, title: 'Species / grade (not used)', visibleWhen: NEVER } as ParamSpec,
+    bottomChordSteelSize: { ...base.bottomChordSteelSize, visibleWhen: NEVER } as ParamSpec,
+    bottomChordSteelWall: { ...base.bottomChordSteelWall, visibleWhen: NEVER } as ParamSpec,
+    bottomChordSteelFlat: { ...base.bottomChordSteelFlat, visibleWhen: NEVER } as ParamSpec,
+    bottomChordSteelGrade: { ...base.bottomChordSteelGrade, visibleWhen: NEVER } as ParamSpec,
+    steelBraceBottom: { ...base.steelBraceBottom, visibleWhen: NEVER } as ParamSpec,
     topChordSection: { ...base.topChordSection, title: 'Rafter size', default: '2x8' } as ParamSpec,
     topChordLumber: { ...base.topChordLumber, title: 'Rafter species / grade' } as ParamSpec,
     webSection: { ...base.webSection, title: 'Collar tie size' } as ParamSpec,

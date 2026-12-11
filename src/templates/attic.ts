@@ -1,5 +1,5 @@
 import { riseToAngle } from '@/units';
-import { L, atBottom, baseEnvelope, baseNodes, chordHeights, commonParams, defineTemplate, envelopeOf, num, sectionDepth, topChordLines, overhangs } from './common';
+import { L, atBottom, memberDepth, roleSpec, isSteel, baseEnvelope, baseNodes, chordHeights, commonParams, defineTemplate, envelopeOf, num, topChordLines, overhangs } from './common';
 import { TemplateParamError, type ParamSpec } from './types';
 import { SECTION_IDS } from '@/model/validate';
 
@@ -40,6 +40,7 @@ export const attic = defineTemplate({
       title: 'Floor (bottom chord) lumber',
       enum: SECTION_IDS as readonly string[],
       default: '2x8',
+      visibleWhen: { param: 'material', equals: 'wood' },
     } satisfies ParamSpec,
   },
   validate: (p) => {
@@ -68,7 +69,7 @@ export const attic = defineTemplate({
     const envelope = {
       ...baseEnvelope({ span, pitch: num(p, 'pitch'), overhang: o.overhang, overhangRight: o.overhangRight, heelHeight: h }),
       // The floor joist (bottom chord) can be a different size from the other bottom chords.
-      bottomChordDepth: sectionDepth(p.floorSection as string),
+      bottomChordDepth: memberDepth(isSteel(p) ? roleSpec(p, 'bottomChord').section : (p.floorSection as string)),
     };
     // The room height is measured up from the centre line of the floor (the bottom chord).
     const env = envelopeOf(envelope, p);
@@ -94,7 +95,7 @@ export const attic = defineTemplate({
         `cL = at(x=${L(xL)}, y=${L(ceilingY)})`,
         `cR = at(x=${L(span - xL)}, y=${L(ceilingY)})`,
         ...topChordLines(o, ['tcL'], ['tcR']),
-        `chord BC: heelL - bcL - bcR - heelR section=${p.floorSection as string}`,
+        isSteel(p) ? 'chord BC: heelL - bcL - bcR - heelR' : `chord BC: heelL - bcL - bcR - heelR section=${p.floorSection as string}`,
         'web PL1: bcL - cL',
         'web PL2: cL - tcL',
         'web PR1: bcR - cR',

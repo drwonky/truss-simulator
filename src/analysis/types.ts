@@ -4,6 +4,8 @@
  * and in LoadInput (converted with the truss spacing).
  */
 import type { SnowCalcInput } from '@/loads/snow';
+import type { SteelGrade } from '@/steel/grades';
+import type { HssSection } from '@/steel/section';
 import type {
   AnalysisLoad,
   AnalysisModel,
@@ -33,6 +35,12 @@ export interface ElementInfo {
   sEnd: number;
 }
 
+/** The steel of a steel member: its grade and HSS section (see src/steel). */
+export interface SteelMemberInfo {
+  grade: SteelGrade;
+  sec: HssSection;
+}
+
 export interface MemberInfo {
   member: MemberId;
   role: MemberRole;
@@ -41,6 +49,8 @@ export interface MemberInfo {
   length: number;
   section: string;
   lumber: string;
+  /** Steel members: grade and section properties (A, I = Ix, S = Sx, b = B, d = H below are the steel values, E = 29,000,000 psi). */
+  steel?: SteelMemberInfo;
   /** Section properties used (actual dressed size). */
   b: number;
   d: number;

@@ -299,6 +299,25 @@ function loadsFromInput(g: Geometry, input: LoadInput, variant: Variant): Contri
 }
 
 /**
+ * Self-weight of steel members: lb per foot of the nominal tube (AISC weight) along every element, a dead load.
+ * Wood trusses carry no self-weight load: the top and bottom chord dead loads (TCDL, BCDL) are inputs that already
+ * include the weight of the truss (a typical 10 psf TCDL has about 3 psf of truss in it). A steel truss is heavier, so
+ * its weight is computed from the tube sizes and added to the dead load; reduce the TCDL input if it was meant to
+ * include a truss weight.
+ */
+export function steelSelfWeight(ctx: AnalysisContext): AnalysisLoad[] {
+  const out: AnalysisLoad[] = [];
+  for (const info of Object.values(ctx.members)) {
+    if (!info.steel) continue;
+    const w = info.steel.sec.weightPlf / 12;
+    for (const element of info.elements) {
+      out.push({ kind: 'distributed', element, direction: 'global', wStart: w, wEnd: w });
+    }
+  }
+  return out;
+}
+
+/**
  * Build the load cases for a set of inputs. All inputs of the same case type merge into one
  * LoadCase with id = type ('D', 'L', 'Lr', 'S', ...). If any snow input is `unbalanced`, the cases
  * 'S-unbalL' and 'S-unbalR' are added (the balanced 'S' case is always kept); they carry every
@@ -314,6 +333,8 @@ export const buildLoadCases: BuildLoadCases = (inputs, ctx) => {
     const c = loadsFromInput(g, input, 'balanced');
     byType.set(c.type, [...(byType.get(c.type) ?? []), ...c.loads]);
   }
+  const weight = steelSelfWeight(ctx);
+  if (weight.length > 0) byType.set('D', [...(byType.get('D') ?? []), ...weight]);
 
   const cases: LoadCase[] = [];
   for (const type of CASE_ORDER) {

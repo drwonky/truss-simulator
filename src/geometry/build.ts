@@ -2,7 +2,7 @@ import type { Diagnostic } from '@/model/diagnostics';
 import { DiagnosticError, hasErrors, warningsOf } from '@/model/diagnostics';
 import type {
   Point,
-  SectionId,
+  MemberSection,
   TrussJoint,
   TrussMember,
   TrussModel,
@@ -57,8 +57,8 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
   const fail = (): TryBuildResult => ({ ok: false, diagnostics });
 
   const d = { ...BUILD_DEFAULTS, ...def.defaults };
-  const chordSection: SectionId = def.defaults?.chordSection ?? d.section;
-  const roleSection: Record<TrussMember['role'], SectionId> = {
+  const chordSection: MemberSection = def.defaults?.chordSection ?? d.section;
+  const roleSection: Record<TrussMember['role'], MemberSection> = {
     topChord: def.defaults?.topChordSection ?? chordSection,
     bottomChord: def.defaults?.bottomChordSection ?? chordSection,
     web: def.defaults?.webSection ?? d.section,
@@ -328,6 +328,7 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
     supports,
     joints,
     spacing: d.spacing,
+    ...(def.defaults?.steel ? { steel: def.defaults.steel } : {}),
   };
 
   /* 8. validation and geometric warnings */

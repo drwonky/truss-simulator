@@ -1,4 +1,4 @@
-import type { ConnectionType, SectionId, SupportType } from '@/model/types';
+import type { ConnectionType, MemberSection, SectionId, SteelSettings, SupportType } from '@/model/types';
 import type { EnvelopeParams } from './envelope';
 import type { MemberDef, NodeDef } from './dsl/ast';
 import { parseDslOrThrow } from './dsl/parser';
@@ -13,12 +13,12 @@ export interface TrussDefaults {
   /** Lumber record id. Default 'spf-no2'. */
   lumber?: string;
   /** Section for every member unless overridden below or per member. Default '2x4'. */
-  section?: SectionId;
+  section?: MemberSection;
   /** Both chords (legacy shorthand); topChordSection / bottomChordSection take precedence. */
-  chordSection?: SectionId;
-  topChordSection?: SectionId;
-  bottomChordSection?: SectionId;
-  webSection?: SectionId;
+  chordSection?: MemberSection;
+  topChordSection?: MemberSection;
+  bottomChordSection?: MemberSection;
+  webSection?: MemberSection;
   /** Lumber record per role; each falls back to `lumber`. Overhang tails count as top chord. */
   topChordLumber?: string;
   bottomChordLumber?: string;
@@ -31,6 +31,8 @@ export interface TrussDefaults {
   plate?: string;
   /** Bearing length (wall plate width) at supports, inches. The reaction acts at its centre. Default 3.5. */
   bearingWidth?: number;
+  /** Steel trusses: out-of-plane bracing of the chords, saved on the model. */
+  steel?: SteelSettings;
 }
 
 export const BUILD_DEFAULTS = {

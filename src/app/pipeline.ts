@@ -1,7 +1,7 @@
 import { buildAnalysisContext, runAnalysis } from '@/analysis';
 import type { AnalysisRun, LoadInput } from '@/analysis/types';
-import { checkBoltedJoints, DEFAULT_BOLT_SPEC, runProgressiveAll } from '@/design';
-import type { BoltSpec, ConnectionChoice, JointChecks, ProgressiveResults } from '@/design';
+import { checkBoltedJoints, checkSteelJoints, DEFAULT_BOLT_SPEC, DEFAULT_STEEL_JOINT_SPEC, hasWeldedJoints, runProgressiveAll } from '@/design';
+import type { BoltSpec, ConnectionChoice, JointChecks, ProgressiveResults, SteelJointChecks, SteelJointSpec } from '@/design';
 import { asce7AsdComboSet, buildLoadCases, combineLoads } from '@/loads';
 import type { HeelFixity, TrussModel } from '@/model/types';
 import { getTemplate } from '@/templates';
@@ -19,6 +19,8 @@ export interface PipelineInput {
   connection?: ConnectionChoice;
   /** Bolt specification when `connection` is 'bolted' (default: DEFAULT_BOLT_SPEC). */
   bolt?: BoltSpec;
+  /** Welded steel joints (steel trusses): the chord face reinforcing plate (doubler) option. Default: no doubler. */
+  steelJoint?: SteelJointSpec;
 }
 
 export type PipelineOutput =
@@ -28,6 +30,8 @@ export type PipelineOutput =
       run: AnalysisRun;
       /** Bolted joint checks (only when connection is 'bolted'). */
       joints?: JointChecks;
+      /** Welded joint checks (AISC 360 Chapter K) of a steel truss, with the doubler option applied. */
+      steelJoints?: SteelJointChecks;
       /** Progressive failure analysis of every combination (src/design/progressive.ts): what fails, in order, as the load grows. */
       progressive: ProgressiveResults;
     }
@@ -53,7 +57,7 @@ export function runPipeline(input: PipelineInput): PipelineOutput {
       ),
     };
   }
-  const bolted = input.connection === 'bolted';
+  const bolted = input.connection === 'bolted' && !truss.joints.some((j) => j.connection === 'welded');
   if (bolted) {
     truss = {
       ...truss,
@@ -69,9 +73,10 @@ export function runPipeline(input: PipelineInput): PipelineOutput {
     const combos = asce7AsdComboSet.expand(cases);
     const run = runAnalysis(ctx, cases, combos, combineLoads);
     const spec = input.bolt ?? DEFAULT_BOLT_SPEC;
-    const progressive = runProgressiveAll(run, truss, bolted ? spec : undefined);
+    const steelJoints = hasWeldedJoints(truss) ? checkSteelJoints(run, truss, input.steelJoint ?? DEFAULT_STEEL_JOINT_SPEC) : undefined;
+    const progressive = runProgressiveAll(run, truss, bolted ? spec : undefined, steelJoints);
     if (bolted) return { ok: true, truss, run, joints: checkBoltedJoints(run, truss, spec), progressive };
-    return { ok: true, truss, run, progressive };
+    return { ok: true, truss, run, progressive, ...(steelJoints ? { steelJoints } : {}) };
   } catch (e) {
     return { ok: false, truss, error: (e as Error).message };
   }

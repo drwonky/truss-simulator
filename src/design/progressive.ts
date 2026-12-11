@@ -33,7 +33,9 @@
  * the amplification makes it nonlinear). The member's buckling length, CT and Km are those of the
  * member as built (a break does not change them).
   * Bolted joints are checked by the existing bolt checks; with truss plates no joint failure is
- * modelled (members can still fail).
+ * modelled (members can still fail). Welded steel joints fail by the AISC Chapter K limit states (see
+ * weldedCandidates). Welded steel joints fail by the AISC Chapter K limit states
+ * (src/design/steel/joints.ts): a branch whose limit state use r exceeds 1 lets go of the chord at load factor 1/r.
  *
  * Pure and deterministic.
  */
@@ -57,6 +59,7 @@ import type {
 import { checkPiece, groupPieces, type End } from './bolted';
 import { checkStress, demand, failureLoadFactor, memberContext, memberGeometry, type MemberGeom, type Station } from './member';
 import type { BoltSpec } from './types';
+import type { JointLimitState, SteelJointCheck, SteelJointChecks } from './steel/joints';
 
 /** At most this many failures are followed; more is called a collapse. */
 export const MAX_EVENTS = 25;
@@ -81,8 +84,8 @@ export interface ProgressiveEvent {
   atLoadFactor: number;
   /** Cause with the numbers at full load, e.g. "bolts shear: 2,642 lb vs 1,014 lb", "bending: CSI 6.5". */
   reason: string;
-  /** Short cause: 'bolts' (steel shear), 'crush' (wood bearing under the bolts), 'bending', 'tension', 'compression'. */
-  cause: 'bolts' | 'crush' | 'bending' | 'tension' | 'compression';
+  /** Short cause: 'bolts' (steel shear), 'crush' (wood bearing under the bolts), 'weld' (a welded steel joint: AISC Chapter K limit state), 'bending', 'tension', 'compression'. */
+  cause: 'bolts' | 'crush' | 'weld' | 'bending' | 'tension' | 'compression';
   /** Members that lose their last connection to a support with this event (they fall). */
   fallen?: MemberId[];
 }
@@ -108,6 +111,8 @@ export interface ProgressiveInput {
   combo: Combination;
   /** Bolt specification (bolted connections): joints can fail. Omit for plates (members only). */
   bolt?: BoltSpec;
+  /** Welded steel joint checks of this combination (AISC Chapter K): a branch whose connection fails lets go of the chord. */
+  steelJoints?: SteelJointCheck[];
   maxEvents?: number;
 }
 
@@ -479,6 +484,62 @@ function jointCandidates(input: ProgressiveInput, w: Work, result: SolveResult, 
   return out;
 }
 
+/**
+ * Welded steel joints: each branch of a joint whose Chapter K check (intact truss, this combination) has a limit
+ * state with use r fails at load factor 1/r, and the web lets go of the chord there (it moves to a free node). The
+ * checks are those of the intact structure (not recomputed after other failures), and a failed branch stays failed.
+ */
+function weldedCandidates(input: ProgressiveInput, applied: Set<string>): Candidate[] {
+  const checks = input.steelJoints ?? [];
+  const out: Candidate[] = [];
+  const byName = new Map(input.truss.members.map((m) => [m.name ?? m.id, m]));
+  for (const c of checks) {
+    const perMember = new Map<string, JointLimitState>();
+    for (const ls of c.limitStates) {
+      if (!ls.member || !(ls.ratio > 0)) continue;
+      const cur = perMember.get(ls.member);
+      if (!cur || ls.ratio > cur.ratio) perMember.set(ls.member, ls);
+    }
+    for (const [name, ls] of perMember) {
+      const member = byName.get(name);
+      if (!member || applied.has(`${c.node}|${member.id}`)) continue;
+      out.push({
+        lambda: 1 / ls.ratio,
+        apply: (work) => {
+          applied.add(`${c.node}|${member.id}`);
+          if (!work.nodes.has(c.node)) return null;
+          const length = input.run.ctx.members[member.id]!.length;
+          const moved = copyNode(work, c.node);
+          let count = 0;
+          for (const el of work.elements) {
+            if (el.member !== member.id) continue;
+            if (el.s0 <= POS_TOL && el.i.replace(/~bc$/, '') === c.node) {
+              el.i = moved;
+              count++;
+            }
+            if (el.s1 >= length - POS_TOL && el.j.replace(/~bc$/, '') === c.node) {
+              el.j = moved;
+              count++;
+            }
+          }
+          if (count === 0) {
+            work.nodes.delete(moved);
+            return null;
+          }
+          return {
+            kind: 'joint',
+            node: c.node,
+            members: [member.id],
+            cause: 'weld',
+            reason: `${ls.name}: ${fmt(ls.demand * 1000)} lb vs ${fmt(ls.capacity * 1000)} lb`,
+          };
+        },
+      });
+    }
+  }
+  return out;
+}
+
 function model(w: Work): { nodes: AnalysisNode[]; elements: AnalysisElement[]; supports: AnalysisSupport[]; springs?: AnalysisSpring[] } {
   return {
     nodes: [...w.nodes.values()],
@@ -511,6 +572,7 @@ export function runProgressive(input: ProgressiveInput): ProgressiveAnalysis {
   const span = Math.max(1, Math.max(...xs) - Math.min(...xs));
 
   const events: ProgressiveEvent[] = [];
+  const appliedWelds = new Set<string>();
   let lambda = 0;
   /** Failures of the previous state that were not applied (all of them overstressed at the same time). */
   let others: Candidate[] = [];
@@ -534,6 +596,7 @@ export function runProgressive(input: ProgressiveInput): ProgressiveAnalysis {
     }
     const candidates: Candidate[] = [];
     if (input.bolt) candidates.push(...jointCandidates(input, w, outcome, input.bolt, combo.CD));
+    candidates.push(...weldedCandidates(input, appliedWelds));
     candidates.push(...memberCandidates(input, w, outcome, geom));
     candidates.sort((a, b) => a.lambda - b.lambda);
     const next = candidates[0];
@@ -551,7 +614,7 @@ export function runProgressive(input: ProgressiveInput): ProgressiveAnalysis {
 }
 
 /** Progressive analysis of every solved combination, plus the envelope (the earliest first failure). */
-export function runProgressiveAll(run: AnalysisRun, truss: TrussModel, bolt?: BoltSpec): ProgressiveResults {
+export function runProgressiveAll(run: AnalysisRun, truss: TrussModel, bolt?: BoltSpec, steelJoints?: SteelJointChecks): ProgressiveResults {
   const byCombo: Record<string, ProgressiveAnalysis> = {};
   let worst: { combo: string; analysis: ProgressiveAnalysis } | null = null;
   const rank = (a: ProgressiveAnalysis): [number, number, number] => [
@@ -561,7 +624,7 @@ export function runProgressiveAll(run: AnalysisRun, truss: TrussModel, bolt?: Bo
   ];
   for (const c of run.combos) {
     if (!c.outcome.ok) continue;
-    const analysis = runProgressive({ run, truss, combo: c.combo, ...(bolt ? { bolt } : {}) });
+    const analysis = runProgressive({ run, truss, combo: c.combo, ...(bolt ? { bolt } : {}), ...(steelJoints?.byCombo[c.combo.id] ? { steelJoints: steelJoints.byCombo[c.combo.id]! } : {}) });
     byCombo[c.combo.id] = analysis;
     if (analysis.events.length === 0) continue;
     if (!worst) {

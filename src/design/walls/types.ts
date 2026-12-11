@@ -111,5 +111,8 @@ const SHORT: Record<string, string> = {
   'truss-bearing': 'truss bearing on the top plate',
   'plate-bending': 'top plate bending',
   'plate-shear': 'top plate shear',
+  'truss-bearing-web': 'the beam web under a truss',
+  'post-web': 'the beam web at the post',
+  'cap-bearing': 'beam bearing on the cap plate',
 };
 export const itemShort = (i: Pick<CheckItem, 'id' | 'label'>): string => SHORT[i.id] ?? i.label.toLowerCase();

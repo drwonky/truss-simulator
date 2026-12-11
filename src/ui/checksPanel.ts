@@ -1,6 +1,7 @@
 /**
  * The Checks tab: a summary banner (OK / FAILS with the governing item in plain language), the
- * member table (NDS 2024 ASD), the joint table (truss plates or bolts), supports (bearing),
+ * member table (NDS 2024 ASD, or AISC 360-22 ASD for steel), the joint table (truss plates, bolts, or welded
+ * steel joints per AISC 360 Chapter K), supports (bearing),
  * deflection, and the settings that change the verdict (deflection limits, bearing length).
  *
  * Rows of the member table carry `data-member` like the results table, so selecting one works the
@@ -9,9 +10,10 @@
 import type { Checks, MemberCheck } from '@/design';
 import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design';
 import { trimNumber, withThousands } from '@/units';
-import { lumberShortLabel } from '@/data/lumberLabel';
+import { memberSizeLabel } from '@/data/lumberLabel';
 import { ROLE_LABEL } from './csv';
 import { el, nextId } from './dom';
+import { steelJointTable } from './jointTable';
 
 export interface ChecksSettings {
   /** Live load deflection limit, L/n. */
@@ -41,7 +43,7 @@ export interface ChecksPanel {
   destroy(): void;
 }
 
-const sizeLabel = (m: { section: string; lumber: string }): string => `${m.section} ${lumberShortLabel(m.lumber)}`;
+const sizeLabel = (m: { section: string; lumber: string }): string => memberSizeLabel(m.section, m.lumber);
 
 type SortKey = 'member' | 'type' | 'section' | 'combo' | 'axial' | 'fb' | 'fv' | 'csi' | 'governs' | 'result';
 
@@ -120,6 +122,7 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     'CSI (combined stress index) is the share of the wood\'s allowable stress that is used, with push/pull and bending added together. Up to 1.00 is OK; above it the member is overstressed.',
     'CD (load duration factor) lets wood carry short loads at higher stress: dead 0.9, snow 1.15, roof live 1.25. Each load combination uses the shortest load in it, so the governing load is the one that uses the most.',
     'Compression members also lose strength to buckling (the column factor CP), and bending makes that worse. Long thin webs and long top chord panels are the usual culprits.',
+    'Steel (HSS): the member ratio is the AISC 360-22 ASD interaction (compression E3 and E7, tension D2, bending F7, shear G4, combined H1-1); the load duration factor does not apply. Welded joints are checked against AISC Chapter K (chord wall plastification, punching shear, local yielding of the branch, chord shear in the gap); a joint outside the limits of applicability gets no number.',
     'For plates and bolts, Use = force ÷ capacity. Plates are sized automatically: the smallest standard plate that holds. Bearing is the pressure on the wall under the truss.',
   ]) {
     helpList.append(el('li', {}, t));
@@ -163,6 +166,7 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     const banner = el('div', { class: `ui-checks-banner ${s.ok ? 'ok' : 'fails'}`, role: 'status' });
     banner.append(el('span', { class: 'ui-checks-verdict' }, s.ok ? 'OK' : 'FAILS'), el('span', { class: 'ui-checks-headline' }, s.headline));
     const facts: string[] = [];
+    if (s.worstWelded) facts.push(`Busiest welded joint: ${s.worstWelded.point ?? '?'} at ${pctText(s.worstWelded.ratio)}`);
     if (s.worstMember) facts.push(`Highest member stress index: ${s.worstMember.name} ${ratioText(s.worstMember.ratio)}`);
     if (s.worstPlate) facts.push(`Busiest plate: joint ${s.worstPlate.point ?? s.worstPlate.node} at ${pctText(s.worstPlate.ratio)}`);
     if (s.worstBolted) facts.push(`Busiest bolted joint: ${s.worstBolted.point ?? '?'} at ${pctText(s.worstBolted.ratio)}`);
@@ -172,6 +176,11 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     if (s.worstBearing) facts.push(`Bearing ${pctText(s.worstBearing.ratio)} used`);
     const box = el('div', { class: 'ui-checks-wrap' });
     box.append(banner, el('p', { class: 'ui-checks-facts' }, facts.join(' · ')));
+    if (s.notices.length > 0) {
+      const list = el('ul', { class: 'ui-checks-notices' });
+      for (const n of s.notices) list.append(el('li', {}, n));
+      box.append(list);
+    }
     if (s.issues.length > 1) {
       const list = el('ul', { class: 'ui-checks-issues' });
       for (const i of s.issues.slice(1)) list.append(el('li', {}, i.text));
@@ -194,10 +203,12 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     const wrap = el('div', { class: 'ui-table-wrap' });
     const t = el('table', { class: 'ui-table ui-checks-members', 'aria-label': 'Member checks' });
     const head = el('tr');
+    const steelTruss = rows.some((m) => m.steel);
     for (const col of COLS) {
       const th = el('th', { scope: 'col', class: col.numeric ? 'num' : '' });
       th.setAttribute('aria-sort', sort?.key === col.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
-      const b = el('button', { type: 'button', class: 'ui-sort', 'data-key': col.key }, col.label);
+      const label = steelTruss && col.key === 'csi' ? 'Ratio' : col.label;
+      const b = el('button', { type: 'button', class: 'ui-sort', 'data-key': col.key }, label);
       b.addEventListener('click', () => {
         sort = sort?.key === col.key && sort.dir === 'asc' ? { key: col.key, dir: 'desc' } : { key: col.key, dir: 'asc' };
         render();
@@ -211,7 +222,8 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     for (const m of rows) {
       const tr = el('tr', { 'data-member': m.member, tabindex: '0', 'aria-selected': 'false', class: m.ok ? '' : 'fails' });
       const axial = m.fc > m.ft ? `${n0(m.fc)} C` : m.ft > 0 ? `${n0(m.ft)} T` : '0';
-      const cells = [m.name, ROLE_LABEL[m.role], sizeLabel(m), m.comboLabel, axial, n0(m.fb), n0(m.fv), ratioText(m.csi), m.mode, resultText(m.ok)];
+      const governs = m.steel ? `${m.mode === 'shear' ? 'shear' : m.steel.governing} (AISC ${m.steel.section})` : m.mode;
+      const cells = [m.name, ROLE_LABEL[m.role], sizeLabel(m), m.comboLabel, axial, n0(m.fb), n0(m.fv), ratioText(m.steel ? m.ratio : m.csi), governs, resultText(m.ok)];
       cells.forEach((text, i) => tr.append(el('td', { class: COLS[i]?.numeric ? 'num' : '' }, text)));
       tr.addEventListener('click', () => choose(m.member));
       tr.addEventListener('keydown', (e) => {
@@ -250,6 +262,9 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
       out.push(el('h4', { class: 'ui-heading' }, 'Joints: truss plates'), wrap);
       const notes = new Set(c.plates.joints.flatMap((p) => p.notes));
       if (notes.size > 0) out.push(el('p', { class: 'ui-hint' }, [...notes].join(' ')));
+    }
+    if (c.steelJoints && c.steelJoints.envelope.length > 0) {
+      out.push(el('h4', { class: 'ui-heading' }, 'Joints: welded HSS (AISC 360-22 Chapter K)'), ...steelJointTable(c.steelJoints));
     }
     if (c.bolted && c.boltedRows.length > 0) {
       const { wrap, body } = table('Bolted joints', [

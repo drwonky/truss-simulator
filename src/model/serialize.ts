@@ -42,6 +42,7 @@ export function modelToJSON(model: TrussModel): TrussModel {
     members,
     supports,
     joints,
+    ...(model.steel ? { steel: { braceTop: model.steel.braceTop, braceBottom: model.steel.braceBottom } } : {}),
   };
 }
 

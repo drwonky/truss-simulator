@@ -12,7 +12,17 @@ import {
 import { lumberChoices } from '@/data/lumberLabel';
 import { getSection } from '@/data';
 import { SECTION_IDS } from '@/model/validate';
-import type { SectionId } from '@/model/types';
+import type { MemberSection } from '@/model/types';
+import {
+  STEEL_GRADES,
+  STEEL_SIZES,
+  STEEL_WALLS,
+  isSteelSection,
+  nearestWall,
+  parseSteelSection,
+  steelSectionFromForm,
+  wallsForSize,
+} from '@/steel';
 import { formatLength, formatPitch, riseToAngle, trimNumber } from '@/units';
 import { resolveParams } from './schema';
 import {
@@ -30,6 +40,73 @@ import {
 
 const sectionEnum = SECTION_IDS as readonly string[];
 const LUMBER = lumberChoices();
+
+/** The three roles that carry a section, with their parameter prefixes. */
+export const ROLE_KEYS = ['topChord', 'bottomChord', 'web'] as const;
+export type RoleKey = (typeof ROLE_KEYS)[number];
+
+const STEEL_ON = { param: 'material', equals: 'steel' } as const;
+const WOOD_ON = { param: 'material', equals: 'wood' } as const;
+
+/** Steel parameters of one role: size, wall thickness (only the walls that exist for the size) and grade. */
+function steelRoleParams(role: RoleKey, group: string, size: string, wall: string): Record<string, ParamSpec> {
+  return {
+    [`${role}SteelSize`]: {
+      type: 'string',
+      title: 'Tube dimensions',
+      description: 'Nominal outside dimensions of the rectangular tube, short x long side. The long side goes in the plane of the truss.',
+      group,
+      enum: STEEL_SIZES.map((s) => s.id),
+      enumLabels: STEEL_SIZES.map((s) => s.label),
+      default: size,
+      visibleWhen: STEEL_ON,
+    },
+    [`${role}SteelWall`]: {
+      type: 'string',
+      title: 'Wall thickness',
+      description: 'Gauge or fractional wall; only the thicknesses made for the chosen size are listed.',
+      group,
+      enum: STEEL_WALLS.map((w) => w.id),
+      enumLabels: STEEL_WALLS.map((w) => w.label),
+      default: wall,
+      visibleWhen: STEEL_ON,
+      optionsFor: { param: `${role}SteelSize`, allowed: (v) => wallsForSize(v).map((w) => w.id) },
+    },
+    [`${role}SteelFlat`]: {
+      type: 'boolean',
+      title: 'Turn the tube flat',
+      description: 'Unticked: the long side is in the plane of the truss (stiffest in the plane, the usual way). Ticked: the long side is across the truss, which makes the joints compact and lets two diagonals sit side by side.',
+      group,
+      default: false,
+      visibleWhen: STEEL_ON,
+    },
+    [`${role}SteelGrade`]: {
+      type: 'string',
+      title: 'Steel grade',
+      group,
+      enum: STEEL_GRADES.map((g) => g.id),
+      enumLabels: STEEL_GRADES.map((g) => `${g.label} (Fy ${g.Fy} / Fu ${g.Fu} ksi${g.typical ? ', typical' : ''})`),
+      default: 'a500c',
+      visibleWhen: STEEL_ON,
+    },
+  };
+}
+
+/** True when the parameters describe a steel truss. */
+export const isSteel = (p: TemplateParams): boolean => p.material === 'steel';
+
+/** Section id and lumber / steel grade id of a role, for wood or steel. */
+export function roleSpec(p: TemplateParams, role: RoleKey): { section: MemberSection; lumber: string } {
+  if (isSteel(p)) {
+    return { section: steelSectionFromForm(p[`${role}SteelSize`] as string, p[`${role}SteelWall`] as string, p[`${role}SteelFlat`] === true), lumber: p[`${role}SteelGrade`] as string };
+  }
+  return { section: p[`${role}Section`] as MemberSection, lumber: p[`${role}Lumber`] as string };
+}
+
+/** Depth in the plane of the truss of any section id (lumber or steel), inches. */
+export function memberDepth(section: string): number {
+  return isSteelSection(section) ? parseSteelSection(section).H : getSection(section).d;
+}
 
 /** Parameters every template shares: the envelope basics and member sections. */
 export function commonParams(overrides: {
@@ -123,12 +200,22 @@ export function commonParams(overrides: {
       maximum: 48,
       step: 1,
     },
+    material: {
+      type: 'string',
+      title: 'Material',
+      description:
+        'Wood: lumber chords and webs joined with truss plates or bolts. Steel: rectangular hollow structural section (HSS) tube, members welded together.',
+      enum: ['wood', 'steel'],
+      enumLabels: ['Wood (lumber)', 'Steel (HSS tube, welded)'],
+      default: 'wood',
+    },
     topChordSection: {
       type: 'string',
       title: 'Size',
       group: 'Top chord',
       enum: sectionEnum,
       default: '2x4',
+      visibleWhen: WOOD_ON,
     },
     topChordLumber: {
       type: 'string',
@@ -137,13 +224,16 @@ export function commonParams(overrides: {
       enum: LUMBER.ids,
       enumLabels: LUMBER.labels,
       default: 'spf-no2',
+      visibleWhen: WOOD_ON,
     },
+    ...steelRoleParams('topChord', 'Top chord', '2x3', '0.12'),
     bottomChordSection: {
       type: 'string',
       title: 'Size',
       group: 'Bottom chord',
       enum: sectionEnum,
       default: '2x4',
+      visibleWhen: WOOD_ON,
     },
     bottomChordLumber: {
       type: 'string',
@@ -152,13 +242,16 @@ export function commonParams(overrides: {
       enum: LUMBER.ids,
       enumLabels: LUMBER.labels,
       default: 'spf-no2',
+      visibleWhen: WOOD_ON,
     },
+    ...steelRoleParams('bottomChord', 'Bottom chord', '2x3', '0.12'),
     webSection: {
       type: 'string',
       title: 'Size',
       group: 'Webs',
       enum: sectionEnum,
       default: '2x4',
+      visibleWhen: WOOD_ON,
     },
     webLumber: {
       type: 'string',
@@ -167,6 +260,32 @@ export function commonParams(overrides: {
       enum: LUMBER.ids,
       enumLabels: LUMBER.labels,
       default: 'spf-no2',
+      visibleWhen: WOOD_ON,
+    },
+    ...steelRoleParams('web', 'Webs', '1x2', '0.083'),
+    steelBraceTop: {
+      type: 'number',
+      title: 'Top chord bracing spacing',
+      description: 'Steel: spacing of the purlins or sheathing clips that brace the top chord out of the plane of the truss (the unbraced length for out-of-plane buckling)',
+      group: 'Steel bracing',
+      unit: 'length',
+      default: 24,
+      minimum: 6,
+      maximum: 240,
+      step: 6,
+      visibleWhen: STEEL_ON,
+    },
+    steelBraceBottom: {
+      type: 'number',
+      title: 'Bottom chord bracing spacing',
+      description: 'Steel: spacing of the ceiling battens, bridging or ties that brace the bottom chord out of the plane of the truss',
+      group: 'Steel bracing',
+      unit: 'length',
+      default: 120,
+      minimum: 6,
+      maximum: 480,
+      step: 6,
+      visibleWhen: STEEL_ON,
     },
   };
   for (const k of overrides.omit ?? []) delete all[k];
@@ -230,7 +349,7 @@ export function baseEnvelope(p: { span: number; pitch: number; overhang: number;
 }
 
 /** Actual (dressed) depth of a section in the plane of the truss, inches: 3.5 for a 2x4. */
-export const sectionDepth = (section: string): number => getSection(section).d;
+export const sectionDepth = (section: string): number => memberDepth(section);
 
 let centreLine = false;
 
@@ -257,8 +376,8 @@ export function withCentreLineConvention<T>(fn: () => T): T {
 export function completeEnvelope(env: EnvelopeParams, p: TemplateParams): EnvelopeParams {
   if (centreLine) return env;
   return {
-    topChordDepth: sectionDepth(p.topChordSection as string),
-    bottomChordDepth: sectionDepth(p.bottomChordSection as string),
+    topChordDepth: memberDepth(roleSpec(p, 'topChord').section),
+    bottomChordDepth: memberDepth(roleSpec(p, 'bottomChord').section),
     bearingWidth: typeof p.bearingWidth === 'number' ? p.bearingWidth : 3.5,
     ...env,
   };
@@ -328,12 +447,35 @@ export interface TemplateSpec {
 
 export const num = (p: TemplateParams, key: string): number => p[key] as number;
 
+/** A steel truss must use wall thicknesses that exist for the chosen tube sizes. */
+function validateSteel(p: TemplateParams): void {
+  if (!isSteel(p)) return;
+  for (const role of ROLE_KEYS) {
+    const size = p[`${role}SteelSize`] as string;
+    const wall = p[`${role}SteelWall`] as string;
+    if (!wallsForSize(size).some((w) => w.id === wall)) {
+      throw new TemplateParamError(`A ${size} tube is not made with a ${wall} in wall; choose another thickness or size`, `${role}SteelWall`);
+    }
+  }
+}
+
+/** When a tube size changes, move a wall thickness the new size does not come in to the nearest one that it does. */
+function normalizeSteel(p: TemplateParams): TemplateParams {
+  for (const role of ROLE_KEYS) {
+    const size = p[`${role}SteelSize`];
+    const wall = p[`${role}SteelWall`];
+    if (typeof size === 'string' && typeof wall === 'string') p[`${role}SteelWall`] = nearestWall(size, wall);
+  }
+  return p;
+}
+
 /** Build a Template from a spec. Every template is defined through the node language. */
 export function defineTemplate(spec: TemplateSpec): Template {
   const paramSchema: ParamSchema = { type: 'object', properties: spec.properties };
 
   const definition = (input: Partial<TemplateParams> = {}): TrussDefinition => {
     const p = resolveParams(paramSchema, input);
+    validateSteel(p);
     spec.validate?.(p);
     let defined: ReturnType<TemplateSpec['define']>;
     try {
@@ -359,13 +501,16 @@ export function defineTemplate(spec: TemplateSpec): Template {
       ...(supports ? { supports } : {}),
       defaults: {
         spacing: num(p, 'spacing'),
-        topChordSection: p.topChordSection as SectionId,
-        bottomChordSection: p.bottomChordSection as SectionId,
-        webSection: p.webSection as SectionId,
-        topChordLumber: p.topChordLumber as string,
-        bottomChordLumber: p.bottomChordLumber as string,
-        webLumber: p.webLumber as string,
+        topChordSection: roleSpec(p, 'topChord').section,
+        bottomChordSection: roleSpec(p, 'bottomChord').section,
+        webSection: roleSpec(p, 'web').section,
+        topChordLumber: roleSpec(p, 'topChord').lumber,
+        bottomChordLumber: roleSpec(p, 'bottomChord').lumber,
+        webLumber: roleSpec(p, 'web').lumber,
         bearingWidth: typeof p.bearingWidth === 'number' ? p.bearingWidth : 3.5,
+        ...(isSteel(p)
+          ? { connection: 'welded' as const, steel: { braceTop: num(p, 'steelBraceTop'), braceBottom: num(p, 'steelBraceBottom') } }
+          : {}),
       },
     };
   };
@@ -376,7 +521,7 @@ export function defineTemplate(spec: TemplateSpec): Template {
     description: spec.description,
     paramSchema,
     definition,
-    normalize: (next, prev) => (spec.normalize ? spec.normalize({ ...next }, prev) : { ...next }),
+    normalize: (next, prev) => normalizeSteel(spec.normalize ? spec.normalize({ ...next }, prev) : { ...next }),
     build(input = {}) {
       const def = definition(input);
       try {

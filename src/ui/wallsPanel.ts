@@ -8,7 +8,8 @@
  */
 import type { AnalysisRun } from '@/analysis/types';
 import { getPostsFile, getWallDesignData, listLumber } from '@/data';
-import { assemblyFactLines, beamName, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
+import { STEEL_GRADES } from '@/steel/grades';
+import { assemblyFactLines, beamName, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
 import type { TrussModel } from '@/model/types';
 import type { ParamSchema, TemplateParams } from '@/templates/types';
 import { trimNumber, withThousands } from '@/units';
@@ -56,7 +57,7 @@ function row(body: HTMLTableSectionElement, cells: string[], numeric: number[] =
   return tr;
 }
 
-function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema } {
+function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema; postSystem: ParamSchema; postSteel: ParamSchema; postShared: ParamSchema } {
   const d = getWallDesignData();
   const lumber = listLumber().filter((l) => l.values?.Fv != null || l.valuesByWidth);
   const common: ParamSchema = {
@@ -108,17 +109,56 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema 
         enumLabels: ['Any (show the smallest of each)', 'Dimensional lumber', 'LVL', 'Glulam (beam on top only)'],
         default: 'any',
       },
-      postSpacing: { type: 'number', title: 'Post spacing, center to center', unit: 'length', default: 96, minimum: 36, maximum: 360, step: 12 },
-      postHeight: { type: 'number', title: 'Post height', unit: 'length', default: d.postBeam.defaultPostHeightIn, minimum: 36, maximum: 240, step: 6 },
       postSpecies: { type: 'string', title: 'Post lumber', description: '4x4 and 4x6 use dimension lumber values, 6x and larger Posts and Timbers (NDS Supplement 4D).', enum: getPostsFile().species.map((s) => s.id), enumLabels: getPostsFile().species.map((s) => s.label), default: getPostsFile().species[0]!.id },
       boltDiameter: { type: 'string', title: 'Bolt diameter', description: 'ASTM A307 bolts.', enum: d.postBeam.boltDiametersIn.map(String), enumLabels: d.postBeam.boltDiametersIn.map((b) => `${inchesText(b)} in`), default: '0.625' },
       notchDepth: { type: 'number', title: 'Saddle notch depth (each side)', description: 'Depth of the notch cut in each face of the post.', unit: 'length', default: d.postBeam.defaultNotchDepthIn, minimum: 0.25, maximum: 4, step: 0.25, visibleWhen: { param: 'connection', equals: 'saddle' } },
       lateralPercent: { type: 'number', title: 'Nominal lateral force (% of the post load)', description: d.postBeam.lateralNote, unit: 'percent', default: d.postBeam.defaultLateralPercent, minimum: 0, maximum: 50, step: 1, visibleWhen: { param: 'connection', notEquals: 'sandwich' } },
+    },
+  };
+  const postSystem: ParamSchema = {
+    type: 'object',
+    properties: {
+      system: {
+        type: 'string',
+        title: 'Post and beam construction',
+        description: 'Wood: lumber, LVL or glulam beam on wood posts. Steel: an HSS or light W-shape beam on square HSS posts with a cap plate, checked to AISC 360 (the lightest section that passes is chosen).',
+        enum: ['wood', 'steel'],
+        enumLabels: ['Wood', 'Steel (HSS and W-shapes)'],
+        default: 'wood',
+      },
+    },
+  };
+  const postSteel: ParamSchema = {
+    type: 'object',
+    properties: {
+      beamShape: {
+        type: 'string',
+        title: 'Steel beam shape',
+        description: 'Rectangular HSS (long side vertical) or a light wide-flange shape (W6x9 to W12x26, A992). "Any" shows the lightest of each.',
+        enum: ['any', 'hss', 'w'],
+        enumLabels: ['Any (show the lightest of each)', 'Rectangular HSS tube', 'W-shape (wide flange)'],
+        default: 'any',
+      },
+      grade: {
+        type: 'string',
+        title: 'HSS steel grade',
+        description: 'For the HSS beams and the square HSS posts. W-shapes are A992 (Fy 50 ksi).',
+        enum: STEEL_GRADES.map((g) => g.id),
+        enumLabels: STEEL_GRADES.map((g) => `${g.label} (Fy ${g.Fy} ksi${g.typical ? ', typical' : ''})`),
+        default: 'a500c',
+      },
+    },
+  };
+  const postShared: ParamSchema = {
+    type: 'object',
+    properties: {
+      postSpacing: { type: 'number', title: 'Post spacing, center to center', unit: 'length', default: 96, minimum: 36, maximum: 360, step: 12 },
+      postHeight: { type: 'number', title: 'Post height', unit: 'length', default: d.postBeam.defaultPostHeightIn, minimum: 36, maximum: 240, step: 6 },
       liveLimit: { type: 'integer', title: 'Live load deflection limit, L / n', unit: 'count', default: 240, minimum: 1, maximum: 1000, step: 10 },
       totalLimit: { type: 'integer', title: 'Total load deflection limit, L / n', unit: 'count', default: 180, minimum: 1, maximum: 1000, step: 10 },
     },
   };
-  return { common, stud, post };
+  return { common, stud, post, postSystem, postSteel, postShared };
 }
 
 export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions = {}): WallsPanel {
@@ -128,7 +168,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   let run: AnalysisRun | null = null;
   let truss: TrussModel | null = null;
   let design: WallDesign | null = null;
-  const { common, stud, post } = schemas();
+  const { common, stud, post, postSystem, postSteel, postShared } = schemas();
 
   const formHost = el('div', { class: 'ui-walls-forms' });
   const wallPick = el('div', { class: 'ui-field' });
@@ -138,6 +178,11 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   const commonHost = el('div');
   const studHost = el('div');
   const postHost = el('div');
+  const systemHost = el('div');
+  const woodHost = el('div');
+  const steelHost = el('div');
+  const sharedHost = el('div');
+  postHost.append(systemHost, woodHost, steelHost, sharedHost);
   formHost.append(commonHost, wallPick, studHost, postHost);
   const results = el('div', { class: 'ui-walls-results' });
   root.append(formHost, results);
@@ -145,6 +190,8 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   const sync = (): void => {
     studHost.hidden = input.option !== 'stud';
     postHost.hidden = input.option !== 'postBeam';
+    woodHost.hidden = input.postBeam.system === 'steel';
+    steelHost.hidden = input.postBeam.system !== 'steel';
   };
   const changed = (): void => {
     sync();
@@ -177,31 +224,44 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         changed();
       },
     ),
+    createSchemaForm(systemHost, postSystem, { system: input.postBeam.system }, (v) => {
+      input.postBeam.system = v.system as 'wood' | 'steel';
+      changed();
+    }),
     createSchemaForm(
-      postHost,
+      woodHost,
       post,
       {
         connection: input.postBeam.connection,
         material: input.postBeam.material,
-        postSpacing: input.postBeam.postSpacing,
-        postHeight: input.postBeam.postHeight,
         postSpecies: input.postBeam.postSpecies,
         boltDiameter: String(input.postBeam.boltDiameter),
         notchDepth: input.postBeam.notchDepth,
         lateralPercent: input.postBeam.lateralPercent,
-        liveLimit: input.postBeam.liveLimit,
-        totalLimit: input.postBeam.totalLimit,
       },
       (v) => {
         const p = input.postBeam;
         p.connection = v.connection as typeof p.connection;
         p.material = v.material as typeof p.material;
-        p.postSpacing = v.postSpacing as number;
-        p.postHeight = v.postHeight as number;
         p.postSpecies = v.postSpecies as string;
         p.boltDiameter = Number(v.boltDiameter);
         p.notchDepth = v.notchDepth as number;
         p.lateralPercent = v.lateralPercent as number;
+        changed();
+      },
+    ),
+    createSchemaForm(steelHost, postSteel, { beamShape: input.postBeam.steel.beamShape, grade: input.postBeam.steel.grade }, (v) => {
+      input.postBeam.steel = { beamShape: v.beamShape as SteelWallInput['beamShape'], grade: v.grade as string };
+      changed();
+    }),
+    createSchemaForm(
+      sharedHost,
+      postShared,
+      { postSpacing: input.postBeam.postSpacing, postHeight: input.postBeam.postHeight, liveLimit: input.postBeam.liveLimit, totalLimit: input.postBeam.totalLimit },
+      (v) => {
+        const p = input.postBeam;
+        p.postSpacing = v.postSpacing as number;
+        p.postHeight = v.postHeight as number;
         p.liveLimit = v.liveLimit as number;
         p.totalLimit = v.totalLimit as number;
         changed();
@@ -341,6 +401,61 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     return out;
   }
 
+  function steelSection(d: WallDesign): HTMLElement[] {
+    const pb = d.steelPostBeam!;
+    const out: HTMLElement[] = [];
+    const rec = pb.recommended;
+    out.push(el('h4', { class: 'ui-heading' }, rec ? 'Lightest steel beam and post that pass' : 'Closest to passing'));
+    const focus: SteelAssembly | undefined = rec?.assembly ?? pb.posts.reduce<SteelAssembly | undefined>((a, p) => (!a || p.ratio < a.ratio ? p : a), undefined);
+    if (focus) {
+      const ul = el('ul', { class: 'ui-walls-facts' });
+      for (const t of steelAssemblyFactLines(focus, d)) ul.append(el('li', {}, t));
+      out.push(ul, itemsTable(focus.items, 'Steel post and beam checks'));
+    }
+    const kinds = el('ul', { class: 'ui-walls-facts' });
+    for (const k of ['hss', 'w'] as const) {
+      if (pb.input.steel.beamShape !== 'any' && pb.input.steel.beamShape !== k) continue;
+      const b = pb.bestByKind[k];
+      kinds.append(el('li', {}, `${k === 'hss' ? 'Rectangular HSS' : 'W-shape'}: ${b ? `${b.beam.label}, ${trimNumber(b.beam.weightPlf, 1)} plf, on ${b.assembly.post.label} posts (${pct(b.assembly.ratio)})` : 'nothing in the list passes'}`));
+    }
+    out.push(el('h4', { class: 'ui-heading' }, 'Lightest by shape'), kinds);
+
+    out.push(el('h4', { class: 'ui-heading' }, 'Steel beams tried (lightest first)'));
+    const { wrap, body } = table('Steel beam alternatives', [
+      { text: 'Beam' },
+      { text: 'Weight (plf)', numeric: true },
+      { text: 'Post' },
+      { text: 'Bending', numeric: true },
+      { text: 'Shear', numeric: true },
+      { text: 'Deflection live / total', numeric: true },
+      { text: 'Bearing and post', numeric: true },
+      { text: 'Governs' },
+      { text: 'Use', numeric: true },
+      { text: 'Result' },
+    ]);
+    const find = (a: SteelAssembly, id: string): number => a.items.find((i) => i.id === id)?.ratio ?? 0;
+    const conn = (a: SteelAssembly): number => Math.max(0, ...a.items.filter((i) => !['bending', 'shear', 'deflection-live', 'deflection-total'].includes(i.id)).map((i) => i.ratio));
+    const shown = pb.rows.filter((r) => r.ok || r === rec || pb.rows.indexOf(r) < 40);
+    for (const r of shown as SteelBeamRow[]) {
+      const a = r.assembly;
+      row(
+        body,
+        [r.beam.label, trimNumber(r.beam.weightPlf, 1), a.post.label, pct(find(a, 'bending')), pct(find(a, 'shear')), `${pct(find(a, 'deflection-live'))} / ${pct(find(a, 'deflection-total'))}`, pct(conn(a)), a.governing.label, pct(a.ratio), result(r.ok)],
+        [1, 3, 4, 5, 6, 8],
+        `${r.ok ? '' : 'fails'} ${r === rec ? 'selected' : ''}`.trim(),
+      );
+    }
+    out.push(wrap, el('p', { class: 'ui-hint' }, `Each beam is shown on the lightest post that passes with it; a beam that fails is shown on the heaviest post tried. The ${shown.length} lightest beams and every beam that passes are listed (${pb.rows.length} tried).`));
+
+    out.push(el('h4', { class: 'ui-heading' }, 'Posts under that beam'));
+    const pt = table('Steel post alternatives', [{ text: 'Post' }, { text: 'Weight (plf)', numeric: true }, { text: 'Load (lb)', numeric: true }, { text: 'Column', numeric: true }, { text: 'Governs' }, { text: 'Use', numeric: true }, { text: 'Result' }]);
+    for (const a of pb.posts) {
+      row(pt.body, [a.post.label, trimNumber(a.post.weightPlf, 1), n0(a.postLoad), pct(find(a, 'post-column')), a.governing.label, pct(a.ratio), result(a.ok)], [1, 2, 3, 5], `${a.ok ? '' : 'fails'} ${focus && a.post.id === focus.post.id ? 'selected' : ''}`.trim());
+    }
+    out.push(pt.wrap);
+    return out;
+  }
+
   function render(): void {
     results.replaceChildren();
     if (!run || !truss) {
@@ -361,6 +476,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     banner.append(el('span', { class: 'ui-checks-verdict' }, design.ok ? 'OK' : 'FAILS'), el('span', { class: 'ui-checks-headline' }, design.summary));
     results.append(banner, loadsSection(design));
     if (design.stud) results.append(...studSection(design));
+    else if (design.steelPostBeam) results.append(...steelSection(design));
     else if (design.postBeam) results.append(...postBeamSection(design));
     const sketch = createWallSketch(design);
     if (sketch) results.append(el('h4', { class: 'ui-heading' }, 'Sketch'), sketch);
@@ -368,12 +484,19 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     const notes = el('details', { class: 'ui-checks-help' });
     notes.append(el('summary', {}, 'Assumptions and simplifications'));
     const ul = el('ul', {});
-    for (const t of design.stud?.notes ?? design.postBeam?.notes ?? []) ul.append(el('li', {}, t));
-    ul.append(
-      el('li', {}, 'Load durations: each combination uses its own CD (dead 0.9, snow 1.15, roof live 1.25) on the allowable stresses; the combination that gives the highest use is the one reported. CD does not apply to bearing (Fc,perp).'),
-      el('li', {}, 'Dry service, normal temperature, no incising. Design values are from the 2024 NDS Supplement and manufacturer data (see the data sources in the reference); some inputs are illustrative and are marked in the data files.'),
-      el('li', {}, 'Educational tool only: not a substitute for a sealed design.'),
-    );
+    for (const t of design.stud?.notes ?? design.steelPostBeam?.notes ?? design.postBeam?.notes ?? []) ul.append(el('li', {}, t));
+    if (design.steelPostBeam) {
+      ul.append(
+        el('li', {}, 'Steel: ASD (Omega) strengths of AISC 360-22; there is no load duration factor for steel, so the combination with the largest load governs.'),
+        el('li', {}, 'Educational tool only: not a substitute for a sealed design.'),
+      );
+    } else {
+      ul.append(
+        el('li', {}, 'Load durations: each combination uses its own CD (dead 0.9, snow 1.15, roof live 1.25) on the allowable stresses; the combination that gives the highest use is the one reported. CD does not apply to bearing (Fc,perp).'),
+        el('li', {}, 'Dry service, normal temperature, no incising. Design values are from the 2024 NDS Supplement and manufacturer data (see the data sources in the reference); some inputs are illustrative and are marked in the data files.'),
+        el('li', {}, 'Educational tool only: not a substitute for a sealed design.'),
+      );
+    }
     notes.append(ul);
     results.append(notes);
   }
@@ -394,21 +517,21 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       input.wallLength = n.wallLength;
       Object.assign(input.stud, n.stud);
       Object.assign(input.postBeam, n.postBeam);
+      input.postBeam.steel = { ...n.postBeam.steel };
       forms[0]?.setValues({ option: n.option, wallLength: n.wallLength, lumber: n.stud.lumber });
       forms[1]?.setValues({ studSize: n.stud.size, studSpacing: String(n.stud.spacing), wallHeight: n.stud.height, wallWeight: n.stud.wallWeightPsf });
       const p = n.postBeam;
-      forms[2]?.setValues({
+      forms[2]?.setValues({ system: p.system });
+      forms[3]?.setValues({
         connection: p.connection,
         material: p.material,
-        postSpacing: p.postSpacing,
-        postHeight: p.postHeight,
         postSpecies: p.postSpecies,
         boltDiameter: String(p.boltDiameter),
         notchDepth: p.notchDepth,
         lateralPercent: p.lateralPercent,
-        liveLimit: p.liveLimit,
-        totalLimit: p.totalLimit,
       });
+      forms[4]?.setValues({ beamShape: p.steel.beamShape, grade: p.steel.grade });
+      forms[5]?.setValues({ postSpacing: p.postSpacing, postHeight: p.postHeight, liveLimit: p.liveLimit, totalLimit: p.totalLimit });
       sync();
       render();
     },

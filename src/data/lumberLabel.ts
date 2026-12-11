@@ -1,4 +1,5 @@
 import { getLumber, listLumber } from './index';
+import { isSteelSection, steelLabel } from '@/steel/catalog';
 
 const SPECIES_SHORT: Array<[RegExp, string]> = [
   [/southern pine/i, 'SYP'],
@@ -35,4 +36,9 @@ export function lumberLabel(id: string): string {
 export function lumberChoices(): { ids: string[]; labels: string[] } {
   const all = listLumber();
   return { ids: all.map((r) => r.id), labels: all.map((r) => lumberLabel(r.id)) };
+}
+
+/** Size and material of a member for tables: "2x4 SPF No.2" for lumber, "HSS 2x3x11ga A500C" for steel (`lumber` holds the grade id). */
+export function memberSizeLabel(section: string, lumber: string): string {
+  return isSteelSection(section) ? steelLabel(section, lumber) : `${section} ${lumberShortLabel(lumber)}`;
 }

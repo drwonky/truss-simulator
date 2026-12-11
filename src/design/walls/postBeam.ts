@@ -20,11 +20,16 @@ import { beamCandidates, beamName, type BeamMaterial, type BeamSection, type Bea
 import { checkConnection, type ConnectionDetail, type PostCombo } from './connections';
 import { postSections, type PostSection } from './posts';
 import { spanDeflection, spanEnvelope, supportLoad } from './span';
+import type { SteelWallInput } from './steelPostBeam';
 import { inchesText, itemOk, worstItem, type CheckItem, type WallLoad } from './types';
 
 export type ConnectionStyle = 'sandwich' | 'saddle' | 'top';
 
 export interface PostBeamInput {
+  /** Wood (default) or steel (steelPostBeam.ts: HSS or W-shape beam on HSS posts, AISC 360). */
+  system: 'wood' | 'steel';
+  /** Settings of the steel option. */
+  steel: SteelWallInput;
   /** Lumber record for dimension lumber beam plies. */
   lumber: string;
   /** Post species (posts.json). */

@@ -39,6 +39,12 @@ Materials: dimensional lumber (2x8 to 2x12; 2, 3 or 4 plies on top; one or two p
 
 The summary reads like: "Use 3-ply 2x12 on 4x6 posts at 8 ft, on top of the post with steel T-caps (2 x 5/8 in bolts into the beam, 2 into the post)."
 
+## Steel post and beam
+
+Set **Post and beam construction** to *Steel (HSS and W-shapes)*. The wood connection and lumber fields give way to **Steel beam shape** (rectangular HSS, W-shape, or any: the lightest of each is shown) and **HSS steel grade**. The app tries rectangular HSS beams (every wall offered for each size) and the light W-shapes W6x9, W6x12, W8x10, W8x13, W8x18, W10x12, W10x19, W12x14, W12x19 and W12x26 on square HSS posts, and recommends the **lightest beam that passes** with the lightest post that passes; the weight per foot of every candidate is shown.
+
+The beam sits on top of the post on a cap plate (3/8 in A36, welded to the post). Checks (AISC 360-22): bending (with the unbraced length taken as the truss spacing, because the trusses bear on the top flange), shear, live and total deflection, web yielding and crippling under a truss and at the post, the post as a column, and the beam bearing on the cap plate. The plate bending, welds, bolts, base plate and anchors are not designed. See [steel checks](/reference/steel-checks).
+
 ## The sketch
 
 A simple elevation of the wall (studs or posts and beam, with the trusses above) and, for post and beam, a section at a post showing the plies and bolts, the saddle notch, or the T-cap.

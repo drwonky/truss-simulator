@@ -51,6 +51,10 @@ export interface RenderTuning {
   reactionColor: string;
   loadSpacing: number;
   plateColor: string;
+  /** Steel tube: board colour (blended with the force colour), weld bead and doubler plate colours. */
+  steelColor: string;
+  weldColor: string;
+  doublerColor: string;
   supportWidth: number;
   supportHeight: number;
   defaultBoardColor: string;
@@ -87,6 +91,9 @@ export const DEFAULT_TUNING: RenderTuning = {
   reactionColor: '#2e7d4f',
   loadSpacing: 15,
   plateColor: '#b3b9bd',
+  steelColor: '#8f98a3',
+  weldColor: '#2d3136',
+  doublerColor: '#6f7882',
   supportWidth: 13,
   supportHeight: 10,
   defaultBoardColor: '#c9b48a',
@@ -263,8 +270,9 @@ function drawBoard(ctx: Ctx, m: VizMember, centerline: Pt[], index: number, coun
   if (!board) return;
   const layer = LAYER.boards + (index / Math.max(1, count)) * 9.5;
   const rng = ctx.root.fork('board', m.member);
-  const colors = m.segmentColors.map((c) => c.color);
-  if (colors.length === 0) colors.push(t.defaultBoardColor);
+  const steel = m.material === 'steel';
+  const colors = m.segmentColors.map((c) => (steel ? mix(t.steelColor, c.color, 0.42) : c.color));
+  if (colors.length === 0) colors.push(steel ? t.steelColor : t.defaultBoardColor);
   for (let i = 0; i + 1 < board.left.length && i + 1 < board.right.length; i++) {
     ctx.placer.addObstacle([board.left[i]!, board.left[i + 1]!, board.right[i + 1]!, board.right[i]!]);
   }
@@ -286,6 +294,16 @@ function drawBoard(ctx: Ctx, m: VizMember, centerline: Pt[], index: number, coun
       }),
     );
   });
+  if (steel) {
+    // Hollow tube: the inside face of the wall (the wall drawn at least 0.3 in thick so it reads), and a bright stripe along the lit side.
+    const wall = Math.max(0.3, m.wall ?? 0.12);
+    const inner = boardOutline(centerline, Math.max(0.4, m.depth - 2 * wall));
+    if (inner) {
+      for (const e of [inner.left, inner.right]) {
+        pushStrokes(ctx, sketchyPolyline(e, { ...style, passes: 1, wobble: style.wobble * 0.5 }, rng.fork('wall', e.length), { width: 0.28, color: style.ink, alpha: 0.5, layer: layer + 0.003 }));
+      }
+    }
+  }
   if (m.overstressed) {
     // red pencil retrace outside the outline
     const big = padBoard(centerline, m.depth, 0.9);
@@ -431,6 +449,11 @@ function drawJoint(ctx: Ctx, frame: VizFrame, j: VizJoint, index: number): void 
   const near = connectedMembers(frame, j.at);
   const maxDepth = Math.max(t.defaultDepth, ...near.map((m) => m.depth));
 
+  if (j.connection === 'welded') {
+    drawWeldedJoint(ctx, j, layer, rng);
+    return;
+  }
+
   if (j.connection === 'bolted' && j.bolts && j.bolts.length > 0) {
     drawBoltedJoint(ctx, frame, j, near, layer, rng);
     return;
@@ -510,6 +533,22 @@ function drawJoint(ctx: Ctx, frame: VizFrame, j: VizJoint, index: number): void 
     }
   }
   pushStrokes(ctx, sketchyPolygon(poly, style, rng.fork('outline'), { width: 0.55, alpha: 0.9, layer: layer + 0.003, overshootStart: 0.9, overshootEnd: 0.9 }));
+}
+
+/** Welded steel joint: the doubler plate on the chord face (if any) and a fillet weld bead at each web edge. */
+function drawWeldedJoint(ctx: Ctx, j: VizJoint, layer: number, rng: ReturnType<typeof createRng>): void {
+  const { style, t } = ctx;
+  if (j.doubler) {
+    const poly = j.doubler.polygon.map(toWorld);
+    ctx.out.push({ kind: 'fill', polygon: poly, color: t.doublerColor, alpha: 1, layer });
+    pushStrokes(ctx, sketchyPolygon(poly, { ...style, passes: 1, wobble: style.wobble * 0.4 }, rng.fork('doubler'), { width: 0.55, alpha: 0.95, layer: layer + 0.002, overshootStart: 0.4, overshootEnd: 0.4 }));
+    ctx.placer.addObstacle(poly);
+  }
+  (j.welds ?? []).forEach((w, i) => {
+    const poly = w.map(toWorld);
+    ctx.out.push({ kind: 'fill', polygon: poly, color: j.failed ? t.overstressColor : t.weldColor, alpha: 1, layer: layer + 0.003 });
+    pushStrokes(ctx, sketchyPolygon(poly, { ...style, passes: 1, wobble: style.wobble * 0.3 }, rng.fork('weld', i), { width: 0.3, alpha: 0.9, layer: layer + 0.004, overshootStart: 0, overshootEnd: 0 }));
+  });
 }
 
 type BoltState = 'ok' | 'warn' | 'fail';

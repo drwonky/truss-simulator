@@ -26,6 +26,20 @@ export function createSchemaForm(
   const numeric = new Map<string, QuantityField>();
   const setters = new Map<string, (v: ParamValue) => void>();
   const fields = new Map<string, HTMLElement>();
+  /** Selects whose options depend on another parameter (EnumParamSpec.optionsFor): rebuilt when it changes. */
+  const dependent = new Map<string, { select: HTMLSelectElement; labelOf(opt: string): string }>();
+  const syncOptions = (): void => {
+    for (const [key, d] of dependent) {
+      const spec = schema.properties[key];
+      if (!spec || spec.type !== 'string' || !spec.optionsFor) continue;
+      const allowed = spec.optionsFor.allowed(String(current[spec.optionsFor.param]));
+      const have = [...d.select.options].map((o) => o.value);
+      if (have.length !== allowed.length || have.some((v, i) => v !== allowed[i])) {
+        d.select.replaceChildren(...allowed.map((opt) => el('option', { value: opt }, d.labelOf(opt))));
+      }
+      d.select.value = String(current[key]);
+    }
+  };
   const holds = (c: ParamCondition): boolean => {
     const v = current[c.param];
     if (c.equals !== undefined && v !== c.equals) return false;
@@ -35,6 +49,7 @@ export function createSchemaForm(
     return true;
   };
   const updateVisibility = (): void => {
+    syncOptions();
     for (const [key, spec] of Object.entries(schema.properties)) {
       const host = fields.get(key);
       if (!host) continue;
@@ -85,11 +100,10 @@ export function createSchemaForm(
       const id = nextId('ui-sel');
       const wrap = el('div', { class: 'ui-field' });
       const select = el('select', { id, class: 'ui-input' });
-      spec.enum.forEach((opt, i) => {
-        const o = el('option', { value: opt }, spec.enumLabels?.[i] ?? opt);
-        select.append(o);
-      });
+      const labelOf = (opt: string): string => spec.enumLabels?.[spec.enum.indexOf(opt)] ?? opt;
+      spec.enum.forEach((opt) => select.append(el('option', { value: opt }, labelOf(opt))));
       select.value = String(init);
+      if (spec.optionsFor) dependent.set(key, { select, labelOf });
       select.addEventListener('change', () => fire(select.value));
       wrap.append(el('label', { for: id, class: 'ui-label' }, spec.title), select);
       if (spec.description) wrap.append(el('div', { class: 'ui-hint' }, spec.description));

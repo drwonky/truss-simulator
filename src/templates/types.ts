@@ -45,6 +45,11 @@ export interface EnumParamSpec extends ParamBase {
   /** Optional display labels, parallel to `enum`. */
   enumLabels?: readonly string[];
   default: string;
+  /**
+   * Forms only: the options offered depend on another parameter (e.g. the wall thicknesses that exist for a
+   * tube size). Returns the subset of `enum` to list for the other parameter's current value.
+   */
+  optionsFor?: { param: string; allowed(value: string): readonly string[] };
 }
 
 export interface BooleanParamSpec extends ParamBase {

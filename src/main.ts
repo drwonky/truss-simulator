@@ -11,8 +11,9 @@ import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
-import { runChecks } from '@/design';
-import { createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { runChecks, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
+import { PLATE_GRADES } from '@/steel';
+import { createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -84,6 +85,7 @@ interface AppState {
   heelStiffness: number;
   connection: ConnectionChoice;
   bolt: BoltSpec;
+  steelJoint: SteelJointSpec;
 }
 
 /** Partial update of what the canvas shows; `selected` goes into the viz settings. */
@@ -114,6 +116,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     heelStiffness: DEFAULT_HEEL_ROTATIONAL_STIFFNESS,
     connection: 'plate',
     bolt: { ...DEFAULT_BOLT_SPEC },
+    steelJoint: structuredClone(DEFAULT_STEEL_JOINT_SPEC),
   };
   const status = document.createElement('p');
   status.className = 'app-status';
@@ -139,6 +142,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     heelStiffness: state.heelStiffness,
     connection: state.connection,
     bolt: state.bolt,
+    steelJoint: state.steelJoint,
     checks: checksPanel.getSettings(),
     walls: wallsPanel.getInput(),
   });
@@ -149,6 +153,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
   const jointTable = createJointTable(jointPanel);
+  const steelJointPanel = document.createElement('div');
+  const steelJointTable = createSteelJointTable(steelJointPanel);
   const failures = createFailureSequence(jointPanel);
   // Selecting a member in either table highlights it on the canvas and in the other table.
   table.onSelect((id) => {
@@ -162,12 +168,14 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
 
   const recompute = (): void => {
     const out = runPipeline(state);
-    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, progressive: out.ok ? out.progressive : null });
+    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, steelJoints: out.ok ? (out.steelJoints ?? null) : null, progressive: out.ok ? out.progressive : null });
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
+    steelJointTable.update(out.ok ? (out.steelJoints ?? null) : null);
+    syncMaterial();
     failures.update(out.ok ? out.progressive : null, out.truss ?? null);
     table.update(out.ok ? out.run : null);
     checksPanel.update(
-      out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}) }) : null,
+      out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}), ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}) }) : null,
     );
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
@@ -267,8 +275,12 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       },
     },
   };
+  const woodConn = document.createElement('div');
+  const steelConn = document.createElement('div');
+  steelConn.hidden = true;
+  panels['Material & Connections'].append(woodConn, steelConn);
   const connPanel = document.createElement('div');
-  panels['Material & Connections'].append(connPanel);
+  woodConn.append(connPanel);
   const connForm = createSchemaForm(connPanel, connSchema, {}, (values) => {
     state.connection = values.connection as ConnectionChoice;
     state.bolt = {
@@ -278,7 +290,60 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     };
     recompute();
   });
-  panels['Material & Connections'].append(jointPanel);
+  woodConn.append(jointPanel);
+
+  // Steel truss: welded joints and the chord face reinforcing plate (doubler).
+  const steelSchema: ParamSchema = {
+    type: 'object',
+    properties: {
+      doublerMode: {
+        type: 'string',
+        title: 'Reinforcing plate (doubler) on the chord face',
+        description:
+          'A flat plate welded all round to the chord face under the web welds. It stiffens the chord wall, so the chord wall plastification, punching shear and branch local yielding limit states are computed with the plate (the plate alone is credited, never less than the bare chord, per CIDECT Design Guide 3 section 9.1.1). The chord side wall and shear checks keep the chord wall.',
+        enum: ['off', 'all', 'auto'],
+        enumLabels: ['None', 'On every joint with webs', 'Automatic: only where the bare chord face fails'],
+        default: 'off',
+      },
+      doublerThickness: {
+        type: 'string',
+        title: 'Plate thickness',
+        description: 'Recommended at least twice the web wall thickness (CIDECT Dutta and Wurker). Width = chord width; length by the CIDECT rule: 1.5 x (web footprints + gap) for K joints, at least 2 x chord width for single webs; the plate weld throat is at least the web wall.',
+        enum: ['0.125', '0.1875', '0.25', '0.3125', '0.375', '0.5'],
+        enumLabels: ['1/8 in', '3/16 in', '1/4 in', '5/16 in', '3/8 in', '1/2 in'],
+        default: String(DEFAULT_STEEL_JOINT_SPEC.doubler.thickness),
+        visibleWhen: { param: 'doublerMode', notEquals: 'off' },
+      },
+      doublerGrade: {
+        type: 'string',
+        title: 'Plate grade',
+        enum: PLATE_GRADES.map((g) => g.id),
+        enumLabels: PLATE_GRADES.map((g) => `${g.label} (Fy ${g.Fy} ksi)`),
+        default: DEFAULT_STEEL_JOINT_SPEC.doubler.grade,
+        visibleWhen: { param: 'doublerMode', notEquals: 'off' },
+      },
+    },
+  };
+  steelConn.append(
+    Object.assign(document.createElement('p'), {
+      className: 'ui-hint',
+      textContent:
+        'Steel trusses are welded: the webs are welded all round to the chord (AISC 360-22 Chapter K), the chords are mitred and welded at the heels and the peak.',
+    }),
+  );
+  const steelForm = createSchemaForm(steelConn, steelSchema, {}, (values) => {
+    state.steelJoint = {
+      doubler: { mode: values.doublerMode as DoublerMode, thickness: Number(values.doublerThickness), grade: values.doublerGrade as string },
+    };
+    recompute();
+  });
+  steelConn.append(steelJointPanel);
+  /** Wood: truss plates / bolts. Steel: welded joints and the doubler. */
+  function syncMaterial(): void {
+    const steel = state.params.material === 'steel';
+    woodConn.hidden = steel;
+    steelConn.hidden = !steel;
+  }
 
   // Heel joint fixity.
   const heelSchema: ParamSchema = {
@@ -326,6 +391,12 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     state.heelStiffness = input.heelStiffness;
     state.connection = input.connection;
     state.bolt = { ...input.bolt };
+    state.steelJoint = structuredClone(input.steelJoint ?? DEFAULT_STEEL_JOINT_SPEC);
+    steelForm.setValues({
+      doublerMode: state.steelJoint.doubler.mode,
+      doublerThickness: String(state.steelJoint.doubler.thickness),
+      doublerGrade: state.steelJoint.doubler.grade,
+    });
     connForm.setValues({
       connection: input.connection,
       boltDiameter: String(input.bolt.diameter),

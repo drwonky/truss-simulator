@@ -10,6 +10,7 @@ import { beamName, type BeamStyle } from './beams';
 import { trimNumber, withThousands } from '@/units';
 import { mostLoadedWall, wallLoads } from './loads';
 import { describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
+import { CAP_PLATE_THICKNESS, DEFAULT_STEEL_WALL_INPUT, describeSteelAssembly, designSteelPostBeam, type SteelAssembly, type SteelPostBeamDesign } from './steelPostBeam';
 import { designStudWall, studSummary, type StudWallDesign, type StudWallInput } from './studWall';
 import { inchesText, itemShort, type WallLoad } from './types';
 
@@ -22,6 +23,7 @@ export * from './posts';
 export * from './connections';
 export * from './studWall';
 export * from './postBeam';
+export * from './steelPostBeam';
 
 export type WallOption = 'stud' | 'postBeam';
 
@@ -42,6 +44,8 @@ export interface WallDesign {
   option: WallOption;
   stud: StudWallDesign | null;
   postBeam: PostBeamDesign | null;
+  /** The steel post-and-beam design (when the post-and-beam material is steel); `postBeam` is null then. */
+  steelPostBeam: SteelPostBeamDesign | null;
   /** Number of posts along the wall (post and beam). */
   postCount: number;
   /** Plain-language verdict. */
@@ -57,6 +61,8 @@ export function defaultWallInput(): WallInput {
     wallLength: 480,
     stud: { lumber: 'spf-no2', size: '2x6', spacing: 16, height: d.studWall.defaultHeightIn, wallWeightPsf: d.studWall.defaultWallWeightPsf },
     postBeam: {
+      system: 'wood',
+      steel: { ...DEFAULT_STEEL_WALL_INPUT },
       lumber: 'spf-no2',
       postSpecies: 'dfl-no2',
       postSpacing: 96,
@@ -70,6 +76,17 @@ export function defaultWallInput(): WallInput {
       totalLimit: DEFAULT_TOTAL_LIMIT,
     },
   };
+}
+
+function steelSummary(d: SteelPostBeamDesign): string {
+  const feet = (d.input.postSpacing / 12).toFixed(d.input.postSpacing % 12 === 0 ? 0 : 1);
+  if (!d.recommended) {
+    const near = d.rows.reduce<SteelPostBeamDesign['rows'][number] | null>((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), null);
+    const why = near ? ` The closest is ${near.beam.label} on ${near.assembly.post.label} posts at ${Math.round(near.assembly.ratio * 100)}%, limited by ${itemShort(near.assembly.governing)}.` : '';
+    return `No steel beam in the list works at ${feet} ft post spacing.${why} Try closer posts or a different shape.`;
+  }
+  const a = d.recommended.assembly;
+  return `${describeSteelAssembly(a, d.input)} (${Math.round(a.ratio * 100)}% used, governed by ${itemShort(a.governing)}).`;
 }
 
 function postBeamSummary(d: PostBeamDesign): string {
@@ -91,13 +108,18 @@ export function designWall(run: AnalysisRun, truss: TrussModel, input: WallInput
   const walls = wallLoads(run, truss);
   const selected = (input.wall !== 'auto' ? walls.find((w) => w.node === input.wall) : undefined) ?? mostLoadedWall(walls);
   const base = { walls, selected, wallLength: input.wallLength, option: input.option, postCount: Math.floor(input.wallLength / input.postBeam.postSpacing + 1e-9) + 1 };
-  if (!selected) return { ...base, stud: null, postBeam: null, summary: 'No wall load: the truss has no support that pushes down.', ok: false };
+  if (!selected) return { ...base, stud: null, postBeam: null, steelPostBeam: null, summary: 'No wall load: the truss has no support that pushes down.', ok: false };
   if (input.option === 'stud') {
     const stud = designStudWall(selected, input.stud);
-    return { ...base, stud, postBeam: null, summary: studSummary(stud), ok: stud.chosen.ok };
+    return { ...base, stud, postBeam: null, steelPostBeam: null, summary: studSummary(stud), ok: stud.chosen.ok };
+  }
+  if (input.postBeam.system === 'steel') {
+    const pb = input.postBeam;
+    const steel = designSteelPostBeam(selected, { steel: pb.steel, postSpacing: pb.postSpacing, postHeight: pb.postHeight, liveLimit: pb.liveLimit, totalLimit: pb.totalLimit });
+    return { ...base, stud: null, postBeam: null, steelPostBeam: steel, summary: steelSummary(steel), ok: steel.recommended !== null };
   }
   const pb = designPostBeam(selected, input.postBeam);
-  return { ...base, stud: null, postBeam: pb, summary: postBeamSummary(pb), ok: pb.recommended !== null };
+  return { ...base, stud: null, postBeam: pb, steelPostBeam: null, summary: postBeamSummary(pb), ok: pb.recommended !== null };
 }
 
 const n0 = (v: number): string => withThousands(trimNumber(v, 0));
@@ -122,6 +144,18 @@ export function assemblyFactLines(a: Assembly, d: WallDesign): string[] {
     out.push(`T-caps: ${inchesText(c.plate)} in steel plates with ${c.beamBolts.n} x ${inchesText(c.beamBolts.D)} in bolts into the beam and ${c.postBolts.n} into the post, for a nominal lateral force of ${n0(c.beamBolts.force)} lb. No uplift calculation (no wind load yet).`);
   }
   return out;
+}
+
+/** The facts about a sized steel beam and post, one sentence each. */
+export function steelAssemblyFactLines(a: SteelAssembly, d: WallDesign): string[] {
+  const pb = d.steelPostBeam!;
+  const b = a.beam;
+  return [
+    `Beam: ${b.label}, ${trimNumber(b.d, 2)} in deep x ${trimNumber(b.bw, 2)} in wide, ${trimNumber(b.weightPlf, 2)} plf (${trimNumber(b.weightPlf * (pb.input.postSpacing / 12), 1)} lb per span), spanning ${trimNumber(pb.input.postSpacing / 12, 2)} ft between posts.`,
+    `Posts: ${a.post.label}, ${trimNumber(a.post.weightPlf, 2)} plf, ${trimNumber(pb.input.postHeight / 12, 2)} ft high (${trimNumber((a.post.weightPlf * pb.input.postHeight) / 12, 1)} lb each), ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`,
+    `Connection: beam on top of the post with a ${CAP_PLATE_THICKNESS} in A36 cap plate the size of the post top, welded all round to the post and welded or bolted to the beam.`,
+    `Steel in one span: ${trimNumber(a.weightPlf * (pb.input.postSpacing / 12), 1)} lb (beam plus one post).`,
+  ];
 }
 
 /** The explanatory sentences under the "Load on the wall" table: the line load arithmetic, and the rafter thrust warning (when there is one). */

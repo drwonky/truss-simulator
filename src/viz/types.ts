@@ -74,12 +74,15 @@ export interface VizMember {
   force?: 'compression' | 'tension';
   /** True when this member's result is over its limit (drawn with emphasis). */
   overstressed?: boolean;
+  /** Steel tube: drawn as a grey hollow section; `wall` is the nominal wall thickness, inches. */
+  material?: 'steel';
+  wall?: number;
 }
 
 export interface VizJoint {
   node: NodeId;
   at: Pt;
-  connection: 'plate' | 'bolted';
+  connection: 'plate' | 'bolted' | 'welded';
   /** Bolted joints: bolt positions (model coords) and diameter, inches. */
   bolts?: Pt[];
   boltDiameter?: number;
@@ -91,6 +94,9 @@ export interface VizJoint {
   failed?: boolean;
   /** Plate outline in model coords when known (Phase 7); otherwise the renderer draws a default. */
   plate?: Pt[];
+  /** Welded steel joints: weld beads (small triangles, model coords) and the reinforcing plate (doubler) on the chord face. */
+  welds?: Pt[][];
+  doubler?: { polygon: Pt[]; thickness: number };
   color?: string;
 }
 

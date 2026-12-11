@@ -4,6 +4,7 @@ import type { AnalysisRun } from '@/analysis/types';
 import type { TrussModel } from '@/model/types';
 import type { JointChecks } from '@/design/types';
 import type { ProgressiveResults } from '@/design/progressive';
+import type { SteelJointChecks } from '@/design/steel/joints';
 import { buildVizFrame } from '@/viz';
 import type { VizFrame, VizSettings } from '@/viz';
 import { DEFAULT_SKETCH_STYLE, LAYER, renderFrame } from '@/render/sketch';
@@ -20,6 +21,8 @@ export interface SceneView {
   settings: VizSettings;
   /** Bolted joint checks (only when the truss is bolted). */
   joints?: JointChecks | null;
+  /** Welded steel joint checks (only when the truss is steel). */
+  steelJoints?: SteelJointChecks | null;
   /** Progressive failure analysis of every combination (what fails, in order, as the load grows). */
   progressive?: ProgressiveResults | null;
 }
@@ -237,7 +240,7 @@ export class MainScene extends Phaser.Scene {
     const g = this.gfx;
     const v = this.view;
     if (!g || !this.texts || !v) return null;
-    const frame = buildVizFrame(v.run, v.truss, v.settings, v.joints ?? undefined, v.progressive ?? undefined);
+    const frame = buildVizFrame(v.run, v.truss, v.settings, v.joints ?? undefined, v.progressive ?? undefined, v.steelJoints ?? undefined);
     this.lastFrame = frame;
     this.registry.set('frameInfo', { frame } satisfies FrameInfo);
     if (this.collapse?.active) return { frame, extent: null }; // the pieces are showing

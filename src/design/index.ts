@@ -88,3 +88,5 @@ export {
 } from './plates';
 export { runChecks, describeMember, type BoltedJointRow, type Checks, type ChecksOptions, type ChecksSummary, type CheckIssue } from './checks';
 export * as walls from './walls';
+export * as steel from './steel';
+export { checkSteelJoints, hasWeldedJoints, DEFAULT_STEEL_JOINT_SPEC, type SteelJointCheck, type SteelJointChecks, type SteelJointSpec, type DoublerSpec, type DoublerMode } from './steel/joints';

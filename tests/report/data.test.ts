@@ -199,7 +199,7 @@ describe('buildReport', () => {
     expect(tables(stud).some((t) => t.id === 'studchecks')).toBe(true);
     expect(stud.data.walls?.stud).not.toBeNull();
     const w = stud.data.walls!;
-    const pb = make({ walls: { option: 'postBeam', wall: 'auto', wallLength: 480, stud: { ...w.stud!.input }, postBeam: { lumber: 'spf-no2', postSpecies: 'dfl-no2', postSpacing: 96, postHeight: 97.125, connection: 'top', material: 'any', boltDiameter: 0.625, notchDepth: 1.5, lateralPercent: 5, liveLimit: 240, totalLimit: 180 } } });
+    const pb = make({ walls: { option: 'postBeam', wall: 'auto', wallLength: 480, stud: { ...w.stud!.input }, postBeam: { system: 'wood', steel: { beamShape: 'any', grade: 'a500c' }, lumber: 'spf-no2', postSpecies: 'dfl-no2', postSpacing: 96, postHeight: 97.125, connection: 'top', material: 'any', boltDiameter: 0.625, notchDepth: 1.5, lateralPercent: 5, liveLimit: 240, totalLimit: 180 } } });
     expect(tables(pb).some((t) => t.id === 'beamalts')).toBe(true);
     expect(tables(pb).some((t) => t.id === 'studchecks')).toBe(false);
     const a = make({ templateId: 'a-frame' });

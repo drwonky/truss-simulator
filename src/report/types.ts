@@ -7,6 +7,7 @@ import type { AnalysisRun } from '@/analysis/types';
 import type { Checks } from '@/design';
 import type { ProgressiveResults } from '@/design/progressive';
 import type { JointChecks } from '@/design/types';
+import type { SteelJointChecks } from '@/design/steel/joints';
 import type { WallDesign } from '@/design/walls';
 import type { TrussModel } from '@/model/types';
 import type { TemplateParams } from '@/templates/types';
@@ -74,6 +75,10 @@ export interface ReportData {
   run: AnalysisRun;
   checks: Checks;
   joints: JointChecks | null;
+  /** Welded steel joint checks (AISC 360 Chapter K), steel trusses only. */
+  steelJoints: SteelJointChecks | null;
+  /** Steel trusses: tube and doubler plate weights, lb (self-weight is already in the dead load). */
+  steel: { tubeWeightLb: number; doublerWeightLb: number; totalWeightLb: number; doublers: { point: number | string; chord: string; thickness: number; width: number; length: number; grade: string; weightLb: number }[] } | null;
   progressive: ProgressiveResults;
   walls: WallDesign | null;
   /** The lumber pieces with their trimmed outlines, long and short point lengths and saw settings. */

@@ -6,6 +6,7 @@
 import type { ProgressiveAnalysis, ProgressiveEvent, ProgressiveResults } from '@/design/progressive';
 import type { TrussModel } from '@/model/types';
 import { memberName } from '@/model/numbering';
+import { isSteelSection } from '@/steel/catalog';
 import { el } from './dom';
 
 const pct = (v: number): string => `${Math.max(1, Math.round(v * 100))}%`;
@@ -16,7 +17,12 @@ export function describeEvent(e: ProgressiveEvent, truss: TrussModel | null): st
   const load = `${pct(e.atLoadFactor)} load`;
   if (e.kind === 'joint') {
     const point = truss?.nodes.find((n) => n.id === e.node)?.point ?? e.node ?? '?';
-    return `Joint ${point} lets go of ${names} at ${load} (${e.reason})`;
+    return e.cause === 'weld' ? `Joint ${point}: the weld of ${names} fails at ${load} (${e.reason})` : `Joint ${point} lets go of ${names} at ${load} (${e.reason})`;
+  }
+  const steel = e.members.some((m) => isSteelSection(truss?.members.find((x) => x.id === m)?.section ?? ''));
+  if (steel) {
+    const how = e.cause === 'bending' ? 'yields in bending (plastic hinge)' : e.cause === 'tension' ? 'yields in tension' : 'buckles';
+    return `${names} ${how} at ${load} (${e.reason.replace(/^[a-z]+: /, '')})`;
   }
   const how = e.cause === 'bending' ? 'breaks in bending' : e.cause === 'tension' ? 'snaps in tension' : 'crushes in compression';
   return `${names} ${how} at ${load} (${e.reason.replace(/^[a-z]+: /, '')})`;
