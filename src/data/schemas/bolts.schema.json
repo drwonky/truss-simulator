@@ -2,42 +2,234 @@
   "$id": "truss-bolts.schema.json",
   "title": "Bolted connection data",
   "type": "object",
-  "required": ["source", "bolts", "sidePlates", "groupAction"],
+  "required": [
+    "source",
+    "bolts",
+    "sidePlates",
+    "groupAction",
+    "woodGroupAction",
+    "spacing"
+  ],
   "additionalProperties": false,
   "properties": {
-    "source": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
     "bolts": {
       "type": "object",
-      "required": ["grade", "diameters", "Fyb", "FybSource", "allowableShear", "allowableShearSource"],
+      "required": [
+        "grade",
+        "diameters",
+        "Fyb",
+        "FybSource",
+        "allowableShear",
+        "allowableShearSource"
+      ],
       "additionalProperties": false,
       "properties": {
-        "grade": { "type": "string", "minLength": 1 },
-        "diameters": { "type": "array", "minItems": 1, "items": { "type": "number", "exclusiveMinimum": 0 } },
-        "Fyb": { "type": "number", "exclusiveMinimum": 0 },
-        "FybSource": { "type": "string", "minLength": 1 },
-        "allowableShear": { "type": "number", "exclusiveMinimum": 0 },
-        "allowableShearSource": { "type": "string", "minLength": 1 }
+        "grade": {
+          "type": "string",
+          "minLength": 1
+        },
+        "diameters": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "Fyb": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "FybSource": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowableShear": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "allowableShearSource": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "sidePlates": {
       "type": "object",
-      "required": ["grade", "Fes", "FesSource", "Es", "EsSource"],
+      "required": [
+        "grade",
+        "Fes",
+        "FesSource",
+        "Es",
+        "EsSource"
+      ],
       "additionalProperties": false,
       "properties": {
-        "grade": { "type": "string", "minLength": 1 },
-        "Fes": { "type": "number", "exclusiveMinimum": 0 },
-        "FesSource": { "type": "string", "minLength": 1 },
-        "Es": { "type": "number", "exclusiveMinimum": 0 },
-        "EsSource": { "type": "string", "minLength": 1 }
+        "grade": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Fes": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "FesSource": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Es": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "EsSource": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "groupAction": {
       "type": "object",
-      "required": ["gammaCoefficient", "gammaSource"],
+      "required": [
+        "gammaCoefficient",
+        "gammaSource"
+      ],
       "additionalProperties": false,
       "properties": {
-        "gammaCoefficient": { "type": "number", "exclusiveMinimum": 0 },
-        "gammaSource": { "type": "string", "minLength": 1 }
+        "gammaCoefficient": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gammaSource": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "woodGroupAction": {
+      "type": "object",
+      "required": [
+        "gammaCoefficient",
+        "gammaSource"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "gammaCoefficient": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gammaSource": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "spacing": {
+      "type": "object",
+      "required": [
+        "source",
+        "parallel",
+        "perpendicular"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parallel": {
+          "type": "object",
+          "required": [
+            "inRowD",
+            "betweenRowsD",
+            "edgeD",
+            "endCompressionD",
+            "endTensionD"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "inRowD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "betweenRowsD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "edgeD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "endCompressionD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "endTensionD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "perpendicular": {
+          "type": "object",
+          "required": [
+            "inRowD",
+            "loadedEdgeD",
+            "unloadedEdgeD",
+            "endD",
+            "betweenRows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "inRowD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "loadedEdgeD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "unloadedEdgeD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "endD": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "betweenRows": {
+              "type": "object",
+              "required": [
+                "lowRatio",
+                "lowD",
+                "highRatio",
+                "highD"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "lowRatio": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "lowD": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "highRatio": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "highD": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

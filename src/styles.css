@@ -55,9 +55,31 @@ body {
 #tab-content { flex: 1 1 auto; overflow: auto; padding: 16px; background: #fffdf6; }
 #tab-content h2 { margin: 0 0 8px; font-size: 1.1rem; }
 #tab-content p { margin: 0; color: var(--ink-soft); }
+.report-bar { padding: 0 0 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.report-buttons { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.report-buttons .ui-button { min-height: 34px; padding: 0 12px; }
+.report-buttons .ui-button:disabled { opacity: .6; cursor: progress; }
+.report-status { font-size: .75rem; color: var(--ink-soft); }
+@media (pointer: coarse) { .report-buttons .ui-button { min-height: 44px; } }
 .disclaimer { flex: 0 0 auto; margin: 0; padding: 4px 12px; font-size: .75rem; color: var(--ink-soft); border-top: 1px solid var(--line); background: var(--paper-dark); }
 @media (max-width: 900px) {
   #tab-strip { flex-wrap: nowrap; }
 }
 .tab-panel[hidden] { display: none; }
 .app-status { color: #b3261e; }
+
+/* Designs tab */
+.ui-designs { font-family: var(--font, system-ui, sans-serif); font-size: 14px; max-width: 760px; }
+.ui-designs-current { margin: 0 0 8px; font-weight: 600; }
+.designs-status { margin: 6px 0; min-height: 1.2em; color: var(--ink-soft); }
+.designs-status.designs-error { color: #b3261e; font-weight: 600; }
+.designs-notices { margin: 0 0 8px; padding-left: 18px; font-size: 12px; color: var(--ink-soft); }
+.designs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.designs-item { border: 1px solid var(--line, #cfc6ad); border-radius: 4px; padding: 8px 10px; background: #fffdf6; }
+.designs-item-current { border-color: var(--accent, #b5541c); box-shadow: inset 3px 0 0 var(--accent, #b5541c); }
+.designs-name { font-weight: 600; overflow-wrap: anywhere; }
+.designs-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.designs-actions .ui-button { min-height: 36px; padding: 0 10px; }
+.designs-ask { font-weight: 600; }
+.designs-confirm-delete { background: #fdeceb; border-color: #b3261e; color: #7a1812; }
+@media (pointer: coarse) { .designs-actions .ui-button { min-height: 44px; } }

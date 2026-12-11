@@ -2,7 +2,7 @@ import type { Diagnostic } from '@/model/diagnostics';
 import { DiagnosticError, hasErrors, warningsOf } from '@/model/diagnostics';
 import type {
   Point,
-  SectionId,
+  MemberSection,
   TrussJoint,
   TrussMember,
   TrussModel,
@@ -41,8 +41,11 @@ const clean = (v: number): number => {
  *
  *  - chords are split at every node that lies on them (members "TC.1", "TC.2", ... when split)
  *  - web members get both ends released; chords are continuous
- *  - joints are created at every node; heel joints (top + bottom chord meeting at a heel) get isHeel
- *  - default supports: pin at the left heel, roller at the right heel
+ *  - joints are created at every node where two or more members meet (not at free ends such as
+ *    overhang tail tips); heel joints (top + bottom chord meeting at a heel) get isHeel
+ *  - default supports: pin at the left bearing, roller at the right bearing (the bearing centre on the
+ *    bottom chord; see envelope.ts. The bottom chord is split there, the short piece between the heel
+ *    working point and the bearing carrying the shear. In the legacy convention bearing = heel)
  *  - node names that are not defined but are envelope key points (heelL, tailL, ...) are created on demand
  */
 export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
@@ -54,8 +57,17 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
   const fail = (): TryBuildResult => ({ ok: false, diagnostics });
 
   const d = { ...BUILD_DEFAULTS, ...def.defaults };
-  const chordSection: SectionId = def.defaults?.chordSection ?? d.section;
-  const webSection: SectionId = def.defaults?.webSection ?? d.section;
+  const chordSection: MemberSection = def.defaults?.chordSection ?? d.section;
+  const roleSection: Record<TrussMember['role'], MemberSection> = {
+    topChord: def.defaults?.topChordSection ?? chordSection,
+    bottomChord: def.defaults?.bottomChordSection ?? chordSection,
+    web: def.defaults?.webSection ?? d.section,
+  };
+  const roleLumber: Record<TrussMember['role'], string> = {
+    topChord: def.defaults?.topChordLumber ?? d.lumber,
+    bottomChord: def.defaults?.bottomChordLumber ?? d.lumber,
+    web: def.defaults?.webLumber ?? d.lumber,
+  };
 
   /* 1. envelope */
   let envelope: Envelope;
@@ -161,10 +173,17 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
   /* 5. supports (may add implicit heel nodes) */
   const bearing = (s: SupportDef) => s.bearingWidth ?? d.bearingWidth;
   if (def.supports === undefined) {
-    const heelL = ensureNodeAt(envelope.points.heelL as Point, 'heelL');
-    const heelR = ensureNodeAt(envelope.points.heelR as Point, 'heelR');
-    supports.push({ node: heelL, type: 'pin', bearingWidth: d.bearingWidth });
-    supports.push({ node: heelR, type: 'roller', bearingWidth: d.bearingWidth });
+    // The reaction acts at the bearing centre: on the bottom chord, usually a little inside the heel
+    // working point (the same node in the legacy convention).
+    const support = (side: 'L' | 'R'): string => {
+      const heel = envelope.points[`heel${side}`] as Point;
+      const at = envelope.points[`bearing${side}`] ?? heel;
+      return ensureNodeAt(at, samePoint(at, heel, 1e-4) ? `heel${side}` : `bearing${side}`);
+    };
+    const bearingL = support('L');
+    const bearingR = support('R');
+    supports.push({ node: bearingL, type: 'pin', bearingWidth: d.bearingWidth });
+    supports.push({ node: bearingR, type: 'roller', bearingWidth: d.bearingWidth });
   } else {
     const synthOf = new Map([...synthesized].map(([id, idx]) => [idx, id]));
     supportDefs.forEach((s, i) => {
@@ -243,8 +262,8 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
         role,
         start: s.start,
         end: s.end,
-        section: m.section ?? (m.kind === 'chord' ? chordSection : webSection),
-        lumber: m.lumber ?? d.lumber,
+        section: m.section ?? roleSection[role],
+        lumber: m.lumber ?? roleLumber[role],
         releaseStart: m.kind === 'web',
         releaseEnd: m.kind === 'web',
       });
@@ -255,10 +274,20 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
 
   /* 7. joints */
   const touching = new Map<string, Set<TrussMember['role']>>();
+  const memberCount = new Map<string, number>();
+  const touchingDefs = new Map<string, MemberDef[]>();
+  const touchingChordOnly = new Map<string, boolean>();
   for (const m of members) {
+    const md = memberDefOf.get(m.id);
+    for (const n of [m.start, m.end]) {
+      if (!touchingDefs.has(n)) touchingDefs.set(n, []);
+      if (md) touchingDefs.get(n)?.push(md);
+      touchingChordOnly.set(n, (touchingChordOnly.get(n) ?? true) && md?.kind === 'chord');
+    }
     for (const n of [m.start, m.end]) {
       if (!touching.has(n)) touching.set(n, new Set());
       touching.get(n)?.add(m.role);
+      memberCount.set(n, (memberCount.get(n) ?? 0) + 1);
     }
   }
   const heelPoints = [envelope.points.heelL, envelope.points.heelR].filter((p): p is Point => p !== undefined);
@@ -269,12 +298,26 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
     const roles = touching.get(id);
     const isHeel =
       !!roles && roles.has('topChord') && roles.has('bottomChord') && heelPoints.some((h) => samePoint(h, p, 1e-4));
+    // A free member end (e.g. the tip of an overhang tail) connects nothing: no joint there.
+    if ((memberCount.get(id) ?? 0) < 2) continue;
+    // A node interior to one continuous chord (all touching members are segments of the same chord
+    // definition, e.g. an A-frame rafter passing over its heel) connects nothing: no joint there.
+    const defsHere = new Set(touchingDefs.get(id));
+    if (defsHere.size === 1 && touchingChordOnly.get(id)) continue;
     joints.push({
       node: id,
       connection: d.connection,
       ...(d.connection === 'plate' ? { plate: d.plate } : {}),
       ...(isHeel ? { isHeel: true } : {}),
     });
+  }
+
+  // The bottom chord piece between a heel joint and the bearing node (an interior support) is the heel stub.
+  const heelNodes = new Set(joints.filter((j) => j.isHeel).map((j) => j.node));
+  const supportNodes = new Set(supports.map((q) => q.node));
+  for (const m of members) {
+    if (m.role !== 'bottomChord') continue;
+    if ((heelNodes.has(m.start) && supportNodes.has(m.end)) || (heelNodes.has(m.end) && supportNodes.has(m.start))) m.heelStub = true;
   }
 
   const model: TrussModel = {
@@ -285,6 +328,7 @@ export function tryBuildTruss(def: TrussDefinition): TryBuildResult {
     supports,
     joints,
     spacing: d.spacing,
+    ...(def.defaults?.steel ? { steel: def.defaults.steel } : {}),
   };
 
   /* 8. validation and geometric warnings */

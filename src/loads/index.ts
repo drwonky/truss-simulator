@@ -15,3 +15,7 @@ export {
 } from './combos';
 export { defaultLoadInputs, getLoadType, registerLoadTypes } from './loadTypes';
 export type { LoadParamSchema, LoadParamSpec, LoadTypeEntry } from './loadTypes';
+export { topChordSlopesDeg, roofWidthFt } from './cases';
+export * from './snow';
+export * from './unbalanced';
+export { planUnbalanced, roofSides, type UnbalancedPlan } from './cases';

@@ -1,0 +1,239 @@
+/**
+ * Post-and-beam wall: size the beam under the trusses and the posts that hold it up, for the
+ * connection style the user picks. The app tries every candidate beam on every candidate post and
+ * reports the smallest that passes, with the alternatives.
+ *
+ * Beam model: a simple span between post centers (conservative: a beam continuous over several
+ * posts has less moment and deflection). The trusses are point loads at the truss spacing, free
+ * to sit anywhere along the span, so the worst moment and shear over all positions are used (see
+ * span.ts), plus the beam's own weight. The post load is the load of the two spans on either side.
+ * Beam checks:
+ *   bending     fb = M / S  against Fb' = Fb CD (CF | depth adjustment | CV), CL = 1 (trusses brace the top)
+ *   shear       fv = 1.5 V / A against Fv' = Fv CD; V at d from the face of the support when the beam
+ *               bears on its bottom edge (top and saddle), at the support for a sandwich (NDS 3.4.3)
+ *   deflection  live load alone against L / liveLimit, total against L / totalLimit
+ * Post: NDS 3.7 column, le = the post height on both axes. Each check is made for every load
+ * combination with its own CD; the combination that gives the highest utilization is reported.
+ */
+import { columnRatio } from './column';
+import { beamCandidates, beamName, type BeamMaterial, type BeamSection, type BeamStyle } from './beams';
+import { checkConnection, type ConnectionDetail, type PostCombo } from './connections';
+import { postSections, type PostSection } from './posts';
+import { spanDeflection, spanEnvelope, supportLoad } from './span';
+import type { SteelWallInput } from './steelPostBeam';
+import { inchesText, itemOk, worstItem, type CheckItem, type WallLoad } from './types';
+
+export type ConnectionStyle = 'sandwich' | 'saddle' | 'top';
+
+export interface PostBeamInput {
+  /** Wood (default) or steel (steelPostBeam.ts: HSS or W-shape beam on HSS posts, AISC 360). */
+  system: 'wood' | 'steel';
+  /** Settings of the steel option. */
+  steel: SteelWallInput;
+  /** Lumber record for dimension lumber beam plies. */
+  lumber: string;
+  /** Post species (posts.json). */
+  postSpecies: string;
+  /** Post spacing, center to center, in. */
+  postSpacing: number;
+  /** Post height (the column length), in. */
+  postHeight: number;
+  connection: ConnectionStyle;
+  material: BeamMaterial | 'any';
+  /** Bolt diameter, in. */
+  boltDiameter: number;
+  /** Saddle notch depth per side, in. */
+  notchDepth: number;
+  /** Nominal lateral force of connections that only restrain, percent of the post's gravity load. */
+  lateralPercent: number;
+  liveLimit: number;
+  totalLimit: number;
+}
+
+export interface Assembly {
+  beam: BeamSection;
+  post: PostSection;
+  items: CheckItem[];
+  /** Highest utilization of any item. */
+  ratio: number;
+  governing: CheckItem;
+  ok: boolean;
+  detail: ConnectionDetail;
+  /** Largest load on a post (two spans and the beam's weight), lb, and the combination. */
+  postLoad: number;
+  postLoadCombo: string;
+}
+
+export interface BeamRow {
+  beam: BeamSection;
+  /** The smallest post that passes with this beam, else the largest post tried. */
+  assembly: Assembly;
+  ok: boolean;
+}
+
+export interface PostBeamDesign {
+  input: PostBeamInput;
+  load: WallLoad;
+  rows: BeamRow[];
+  /** Smallest passing beam (by cross-section), with its smallest passing post. */
+  recommended: BeamRow | null;
+  /** Smallest passing beam of each material. */
+  bestByMaterial: Partial<Record<BeamMaterial, BeamRow>>;
+  /** The recommended (or, if none passes, the least overstressed) beam on every post size. */
+  posts: Assembly[];
+  /** Number of posts along a wall of the given length (set by the caller via postCount). */
+  notes: string[];
+}
+
+const psiText = (v: number): string => `${Math.round(v).toLocaleString('en-US')} psi`;
+const ftlb = (inlb: number): string => `${Math.round(inlb / 12).toLocaleString('en-US')} ft-lb`;
+const lb = (v: number): string => `${Math.round(v).toLocaleString('en-US')} lb`;
+
+/** Check one beam on one post. */
+export function evaluateAssembly(beam: BeamSection, post: PostSection, load: WallLoad, input: PostBeamInput): Assembly {
+  const L = input.postSpacing;
+  const spanFt = L / 12;
+  const bearsOnBottom = input.connection !== 'sandwich';
+  const items: CheckItem[] = [];
+  const combos = load.combos.filter((c) => c.reaction > 0);
+  const s = load.spacing;
+  const w = beam.weight;
+  const sh = { d: beam.d, face: bearsOnBottom ? post.w / 2 : 0, reduceShear: bearsOnBottom };
+
+  let bend = { r: -1, c: '', text: '' };
+  let shear = { r: -1, c: '', text: '' };
+  const postCombos: PostCombo[] = [];
+  for (const c of combos) {
+    const env = spanEnvelope({ L, spacing: s, P: c.reaction, w }, sh);
+    const Fb = beam.Fb * c.CD * beam.sizeFactor(spanFt);
+    const fb = env.M / beam.S;
+    if (fb / Fb > bend.r) {
+      bend = { r: fb / Fb, c: c.label, text: `fb ${psiText(fb)} (M ${ftlb(env.M)}) against Fb' ${psiText(Fb)} (CD ${c.CD}, ${beam.sizeFactorText(spanFt)}, CL 1)` };
+    }
+    const Fv = beam.Fv * c.CD;
+    const fv = (1.5 * env.V) / beam.A;
+    if (fv / Fv > shear.r) {
+      shear = { r: fv / Fv, c: c.label, text: `fv ${psiText(fv)} (V ${lb(env.V)}${bearsOnBottom ? ` at d from the post face` : ' at the bolts'}) against Fv' ${psiText(Fv)}` };
+    }
+    postCombos.push({ id: c.id, label: c.label, CD: c.CD, load: supportLoad(L, s, c.reaction, w) });
+  }
+  items.push({ id: 'bending', label: 'Beam bending', ratio: Math.max(bend.r, 0), combo: bend.c, detail: bend.text });
+  items.push({ id: 'shear', label: 'Beam shear', ratio: Math.max(shear.r, 0), combo: shear.c, detail: shear.text });
+
+  const EI = beam.E * beam.I;
+  const dl = spanDeflection({ L, spacing: s, P: load.live, w: 0 }, EI);
+  const dt = spanDeflection({ L, spacing: s, P: load.max.reaction, w }, EI);
+  const defl = (name: string, id: string, d: number, limit: number): CheckItem => ({
+    id,
+    label: name,
+    ratio: d / (L / limit),
+    detail: `${d.toFixed(2)} in = L/${d > 1e-9 ? Math.round(L / d).toLocaleString('en-US') : '∞'} against the limit L/${limit} (${(L / limit).toFixed(2)} in)`,
+  });
+  items.push(defl('Deflection, live load', 'deflection-live', dl, input.liveLimit));
+  items.push(defl('Deflection, total load', 'deflection-total', dt, input.totalLimit));
+
+  // Post as a column: le = the post height on both axes, so the smaller dimension governs.
+  let col = { r: -1, c: '', text: '' };
+  for (const pc of postCombos) {
+    const r = columnRatio(pc.load, { Fc: post.Fc, Emin: post.Emin, CD: pc.CD, CF: post.CFc, le: input.postHeight, d: Math.min(post.t, post.w), A: post.A });
+    if (r.ratio > col.r) {
+      col = {
+        r: r.ratio,
+        c: pc.label,
+        text: `${psiText(pc.load / post.A)} against Fc' ${psiText(r.result.Fcp)} (CP ${r.result.CP.toFixed(2)}, le/d ${r.result.slenderness.toFixed(1)}, CD ${pc.CD}); load ${lb(pc.load)}`,
+      };
+    }
+  }
+  items.push({ id: 'post-column', label: 'Post as a column (NDS 3.7)', ratio: Math.max(col.r, 0), combo: col.c, detail: col.text });
+
+  const conn = checkConnection(input.connection, input.boltDiameter, post, beam, postCombos, {
+    notchDepth: input.notchDepth,
+    lateralPercent: input.lateralPercent,
+  });
+  items.push(...conn.items);
+  const governing = worstItem(items);
+  const top = postCombos.reduce((a, c) => (c.load > a.load ? c : a), postCombos[0] ?? { id: '', label: '', CD: 1, load: 0 });
+  return {
+    beam,
+    post,
+    items,
+    ratio: governing.ratio,
+    governing,
+    ok: items.every(itemOk),
+    detail: conn.detail,
+    postLoad: top.load,
+    postLoadCombo: top.label,
+  };
+}
+
+/** Size beam and posts: every candidate beam on every candidate post; the smallest that passes. */
+export function designPostBeam(load: WallLoad, input: PostBeamInput): PostBeamDesign {
+  const style: BeamStyle = input.connection === 'top' ? 'top' : 'sandwich';
+  const posts = postSections(input.postSpecies);
+  const beams = beamCandidates(input.lumber, style, input.material);
+  const rows: BeamRow[] = beams.map((beam) => {
+    let last: Assembly | null = null;
+    for (const post of posts) {
+      const a = evaluateAssembly(beam, post, load, input);
+      last = a;
+      if (a.ok) return { beam, assembly: a, ok: true };
+    }
+    return { beam, assembly: last!, ok: false };
+  });
+  const passing = rows.filter((r) => r.ok).sort((a, b) => a.beam.A - b.beam.A || a.assembly.post.A - b.assembly.post.A);
+  const recommended = passing[0] ?? null;
+  const bestByMaterial: PostBeamDesign['bestByMaterial'] = {};
+  for (const r of passing) bestByMaterial[r.beam.material] ??= r;
+  const focus =
+    recommended ?? rows.reduce<BeamRow | null>((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), null);
+  const postRows = focus ? posts.map((p) => evaluateAssembly(focus.beam, p, load, input)) : [];
+  return { input, load, rows, recommended, bestByMaterial, posts: postRows, notes: designNotes(input) };
+}
+
+export function connectionName(c: ConnectionStyle): string {
+  return c === 'sandwich'
+    ? 'beam plies bolted through each side of the post (no notch)'
+    : c === 'saddle'
+      ? 'beam plies bolted on each side of the post and seated in notches (saddle cut)'
+      : 'beam on top of the post with steel T-caps and bolts';
+}
+
+/** Plain-language one-liner of an assembly: "Use two 2x10 on each side ... on 6x6 posts at 8 ft ...". */
+export function describeAssembly(a: Assembly, input: PostBeamInput): string {
+  const style: BeamStyle = input.connection === 'top' ? 'top' : 'sandwich';
+  const feet = (input.postSpacing / 12).toFixed(input.postSpacing % 12 === 0 ? 0 : 1);
+  const d = a.detail;
+  let how: string;
+  if (d.kind === 'sandwich') {
+    how = d.bolts.n > 0 ? `through-bolted with ${d.bolts.n} x ${inchesText(d.bolts.D)} in bolts per post` : 'bolts do not fit';
+  } else if (d.kind === 'saddle') {
+    how = `seated in ${inchesText(d.notch)} in saddle notches, ${d.bolts.n} x ${inchesText(d.bolts.D)} in holding bolts per post`;
+  } else {
+    how = `on top of the post with steel T-caps (${d.beamBolts.n} x ${inchesText(input.boltDiameter)} in bolts into the beam, ${d.postBolts.n} into the post)`;
+  }
+  return `Use ${beamName(a.beam, style)} on ${a.post.nominal} posts at ${feet} ft, ${how}`;
+}
+
+function designNotes(input: PostBeamInput): string[] {
+  const notes = [
+    'The beam is checked as a simple span between posts (conservative; a beam continuous over several posts has less moment and deflection). The trusses are point loads that can sit anywhere along the span; the worst position is used.',
+    'Lateral bracing: the trusses brace the top of the beam, so the beam stability factor CL is 1.',
+    'Deflection uses the apparent modulus of elasticity with no creep factor. Live load is checked alone against L/' + input.liveLimit + ' and total load against L/' + input.totalLimit + '.',
+    'Posts are columns with an effective length equal to their height on both axes (no bracing credit). The footing, post base and the beam splice are not designed.',
+    'Values for LVL and glulam are generic published reference values (see the data sources); use the maker\'s tables and evaluation report for a real beam.',
+  ];
+  if (input.connection === 'sandwich') {
+    notes.push(
+      'Without a notch every pound goes through the bolts (NDS 12.3 double shear). The plies are assumed to extend beyond the post so the end distance is met. Shear is taken at the bolts, not at d from the support. The post top is flush with the top of the beam.',
+    );
+  } else if (input.connection === 'saddle') {
+    notes.push(
+      'With a saddle cut the plies bear on notch shoulders cut in the post. The net section left between the notches is checked as a short column carrying the whole load (conservative; the load enters at the shoulders). The bolts only hold the plies in place and are sized for a nominal lateral force (' + input.lateralPercent + '% of the post load, a stand-in until wind loads exist).',
+    );
+  } else {
+    notes.push(
+      'On top of the post the beam bears on the post end grain. The steel T-caps and bolts restrain the beam against a nominal lateral force (' + input.lateralPercent + '% of the post load, a stand-in until wind loads exist). Uplift is not calculated because the app has no wind load yet.',
+    );
+  }
+  return notes;
+}

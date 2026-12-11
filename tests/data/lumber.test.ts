@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { getLumber, getLumberAdjustments, getLumberSizeFactor, getLumberValues, listLumber } from '@/data';
 
 describe('lumber records (PLAN.md 6.5)', () => {
-  it('lists the five species records', () => {
-    expect(listLumber().map((r) => r.id).sort()).toEqual(
-      ['dfl-no2', 'hf-no2', 'msr-1650f-1.5e', 'msr-2100f-1.8e', 'sp-no2', 'spf-no2'].sort(),
-    );
+  it('lists the visually graded records and the MSR records', () => {
+    const ids = listLumber().map((r) => r.id);
+    expect(ids.filter((i) => !i.includes('-msr-')).sort()).toEqual(['dfl-no2', 'hf-no2', 'sp-no2', 'spf-no2']);
+    expect(ids).toContain('df-msr-2400f-2.0e');
+    expect(ids).toContain('sp-msr-2850f-2.3e');
+    expect(ids).toContain('spf-msr-1650f-1.5e');
   });
 
   it('spf-no2 matches Table 4A values', () => {
@@ -43,16 +45,15 @@ describe('lumber records (PLAN.md 6.5)', () => {
     expect(() => getLumberValues('sp-no2')).toThrow(/nominal width/);
   });
 
-  it('MSR records match Table 4C; Fv, Fc_perp and G are null', () => {
-    expect(getLumberValues('msr-1650f-1.5e')).toEqual({
-      Fb: 1650, Ft: 1020, Fv: null, Fc_perp: null, Fc: 1700, E: 1500000, Emin: 760000,
+  it('MSR records match Table 4C', () => {
+    expect(getLumberValues('df-msr-1650f-1.5e')).toEqual({
+      Fb: 1650, Ft: 1020, Fv: 180, Fc_perp: 625, Fc: 1700, E: 1500000, Emin: 760000,
     });
-    expect(getLumberValues('msr-2100f-1.8e')).toEqual({
-      Fb: 2100, Ft: 1575, Fv: null, Fc_perp: null, Fc: 1875, E: 1800000, Emin: 910000,
+    expect(getLumberValues('df-msr-2100f-1.8e')).toEqual({
+      Fb: 2100, Ft: 1575, Fv: 180, Fc_perp: 625, Fc: 1875, E: 1800000, Emin: 910000,
     });
-    expect(getLumber('msr-1650f-1.5e').G).toBeNull();
-    expect(getLumber('msr-2100f-1.8e').G).toBeNull();
-    expect(getLumberSizeFactor('msr-1650f-1.5e', 4)).toBeNull();
+    expect(getLumber('df-msr-1650f-1.5e').G).toBe(0.5);
+    expect(getLumberSizeFactor('df-msr-1650f-1.5e', 4)).toBeNull();
   });
 
   it('visually graded size factors follow Table 4A bands', () => {

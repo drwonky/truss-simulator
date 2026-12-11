@@ -36,10 +36,25 @@ function checkValue(key: string, spec: ParamSpec, value: unknown): number | stri
 }
 
 /**
+ * Older saved parameter sets: `chordSection` (one size for both chords) maps to
+ * `topChordSection` and `bottomChordSection` when the schema has them (explicit values win).
+ */
+export function migrateParams(schema: ParamSchema, input: Partial<TemplateParams>): Partial<TemplateParams> {
+  if (!('chordSection' in input) || 'chordSection' in schema.properties) return input;
+  const { chordSection, ...rest } = input;
+  const out: Partial<TemplateParams> = { ...rest };
+  for (const k of ['topChordSection', 'bottomChordSection']) {
+    if (k in schema.properties && out[k] === undefined) out[k] = chordSection;
+  }
+  return out;
+}
+
+/**
  * Fill in defaults and validate against the schema. Unknown keys and out-of-range values throw
  * TemplateParamError (with the offending key in `.param`).
  */
-export function resolveParams(schema: ParamSchema, input: Partial<TemplateParams> = {}): TemplateParams {
+export function resolveParams(schema: ParamSchema, rawInput: Partial<TemplateParams> = {}): TemplateParams {
+  const input = migrateParams(schema, rawInput);
   for (const key of Object.keys(input)) {
     if (!(key in schema.properties)) {
       throw new TemplateParamError(`Unknown parameter "${key}"; known parameters: ${Object.keys(schema.properties).join(', ')}`, key);

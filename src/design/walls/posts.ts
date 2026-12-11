@@ -1,0 +1,83 @@
+/**
+ * Posts of the post-and-beam option: 4x4 and 4x6 are dimension lumber (NDS Supplement Table 4A,
+ * the lumber data); 6x6 and larger are Posts and Timbers (Table 4D, data/walls/posts.json).
+ * The column check is NDS 3.7 with le = the post height on both axes (a post is not braced by
+ * sheathing), so the least dimension governs.
+ */
+import { getLumber, getLumberSizeFactor, getLumberValues, getPostSpecies, getPostsFile } from '@/data';
+import { inchesText } from './types';
+
+export interface PostSection {
+  id: string;
+  /** 'Douglas Fir-Larch No. 2 4x4'. */
+  label: string;
+  nominal: string;
+  /** Dimension the bolts pass through (between the beam plies of a sandwich), in. */
+  t: number;
+  /** Dimension along the beam, in. */
+  w: number;
+  A: number;
+  kind: 'dimension' | 'timber';
+  /** Reference values, psi. */
+  Fc: number;
+  Fv: number;
+  FcPerp: number;
+  E: number;
+  Emin: number;
+  G: number;
+  /** Size factor on Fc. */
+  CFc: number;
+  /** Source of the values: 'Table 4A' or 'Table 4D'. */
+  table: string;
+}
+
+export function postSections(speciesId: string): PostSection[] {
+  const sp = getPostSpecies(speciesId);
+  const rec = getLumber(sp.dimensionLumber);
+  return getPostsFile()
+    .sizes.map((s): PostSection => {
+      const nominalWidth = Number(s.nominal.split('x')[1]);
+      if (s.kind === 'dimension') {
+        const v = getLumberValues(sp.dimensionLumber, nominalWidth);
+        return {
+          id: s.id,
+          label: `${rec.species} ${rec.grade} ${s.nominal}`,
+          nominal: s.nominal,
+          t: s.thicknessIn,
+          w: s.widthIn,
+          A: s.thicknessIn * s.widthIn,
+          kind: 'dimension',
+          Fc: v.Fc ?? 0,
+          Fv: v.Fv ?? 0,
+          FcPerp: v.Fc_perp ?? 0,
+          E: v.E ?? 0,
+          Emin: v.Emin ?? 0,
+          G: rec.G ?? 0.42,
+          CFc: getLumberSizeFactor(sp.dimensionLumber, nominalWidth)?.Fc ?? 1,
+          table: 'Table 4A',
+        };
+      }
+      const t = sp.timbers;
+      return {
+        id: s.id,
+        label: `${sp.label} ${s.nominal} (${t.grade})`,
+        nominal: s.nominal,
+        t: s.thicknessIn,
+        w: s.widthIn,
+        A: s.thicknessIn * s.widthIn,
+        kind: 'timber',
+        Fc: t.values.Fc,
+        Fv: t.values.Fv,
+        FcPerp: t.values.FcPerp,
+        E: t.values.E,
+        Emin: t.values.Emin,
+        G: t.G,
+        CFc: t.sizeFactorFc,
+        table: `Table ${t.tables}`,
+      };
+    })
+    .sort((a, b) => a.A - b.A);
+}
+
+/** "5-1/2 x 5-1/2 in" */
+export const postSizeText = (p: PostSection): string => `${inchesText(p.t)} x ${inchesText(p.w)} in`;

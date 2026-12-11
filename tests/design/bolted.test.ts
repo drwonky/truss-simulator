@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import type { PipelineInput } from '@/app';
 import type { AnalysisRun } from '@/analysis/types';
 import { getBoltData } from '@/data';
@@ -301,13 +301,13 @@ describe('checkBoltedJoints edge cases', () => {
     expect(out.envelope.length).toBeGreaterThan(0);
   });
 
-  it('assumes G = 0.42 (with a warning) when the lumber has no specific gravity', () => {
+  it('MSR lumber uses the species specific gravity (SPF MSR 1650f-1.5E, G = 0.42; no fallback warning)', () => {
     const members = { ...run.ctx.members };
-    for (const [id, m] of Object.entries(members)) members[id] = { ...m, lumber: 'msr-1650f-1.5e' };
+    for (const [id, m] of Object.entries(members)) members[id] = { ...m, lumber: 'spf-msr-1650f-1.5e' };
     const msrRun: AnalysisRun = { ...run, ctx: { ...run.ctx, members } };
     const out = checkBoltedJoints(msrRun, truss, DEFAULT_BOLT_SPEC);
     const p = out.byCombo['D+S']!.find((j) => j.node === 'heelL')!.pieces[0]!;
-    expect(p.warnings.some((w) => w.includes('G = 0.42'))).toBe(true);
+    expect(p.warnings.some((w) => w.includes('G = 0.42'))).toBe(false);
     near(p.capacity, 3 * 1102.5 * 1.15 * 0.94);
   });
 

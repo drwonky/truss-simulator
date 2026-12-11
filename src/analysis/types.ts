@@ -3,6 +3,9 @@
  * Units: inches, pounds, psi, radians (see src/model/types.ts). psf/plf only at the UI edge
  * and in LoadInput (converted with the truss spacing).
  */
+import type { SnowCalcInput } from '@/loads/snow';
+import type { SteelGrade } from '@/steel/grades';
+import type { HssSection } from '@/steel/section';
 import type {
   AnalysisLoad,
   AnalysisModel,
@@ -32,6 +35,12 @@ export interface ElementInfo {
   sEnd: number;
 }
 
+/** The steel of a steel member: its grade and HSS section (see src/steel). */
+export interface SteelMemberInfo {
+  grade: SteelGrade;
+  sec: HssSection;
+}
+
 export interface MemberInfo {
   member: MemberId;
   role: MemberRole;
@@ -40,6 +49,8 @@ export interface MemberInfo {
   length: number;
   section: string;
   lumber: string;
+  /** Steel members: grade and section properties (A, I = Ix, S = Sx, b = B, d = H below are the steel values, E = 29,000,000 psi). */
+  steel?: SteelMemberInfo;
   /** Section properties used (actual dressed size). */
   b: number;
   d: number;
@@ -74,9 +85,20 @@ export interface XRange {
 }
 
 export type LoadInput =
-  | { id: string; type: 'tcdl'; psf: number }
+  | { id: string; type: 'tcdl'; psf: number; /** Apply along the slope (conservative) instead of on the horizontal projection (MiTek convention, default). */ alongSlope?: boolean }
   | { id: string; type: 'bcdl'; psf: number }
-  | { id: string; type: 'snow'; psf: number; regionId?: string; unbalanced?: boolean }
+  | {
+      id: string;
+      type: 'snow';
+      psf: number;
+      regionId?: string;
+      unbalanced?: boolean;
+      calc?: SnowCalcInput;
+      /** Ground snow load pg (psf) for the ASCE 7 unbalanced procedure when the snow load is entered directly. */
+      pg?: number;
+      /** Members are simply supported prismatic rafters ridge to eave: allows the W <= 20 ft rule (7.6.1). */
+      rafterRule?: boolean;
+    }
   | { id: string; type: 'roofLive'; psf: number }
   | { id: string; type: 'person'; lb: number; x: number; chord?: 'top' | 'bottom'; caseType?: 'L' | 'Lr' }
   | { id: string; type: 'atticLive'; psf: number; range: XRange }

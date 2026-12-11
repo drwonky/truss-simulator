@@ -2,16 +2,19 @@ import Phaser from 'phaser';
 import { MainScene } from '@/render/MainScene';
 import type { FitInsets, FrameInfo, SceneView } from '@/render/MainScene';
 import type { VizSettings } from '@/viz';
-import { runPipeline } from '@/app';
+import { runPipeline, browserStorage, DesignStore, MemoryStorage, type DesignInput } from '@/app';
 import type { LoadInput } from '@/analysis/types';
+import type { AutoLumberResult } from '@/app/autoLumber';
 import { getSnowRegions } from '@/data';
-import { defaultLoadInputs } from '@/loads';
-import { builtInTemplates, getTemplate } from '@/templates';
+import { defaultLoadInputs, roofSides, roofWidthFt, topChordSlopesDeg } from '@/loads';
+import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
-import { createJointTable, createLegend, createLoadsPanel, createResultsTable, createSchemaForm, createVizControls } from '@/ui';
+import { runChecks, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
+import { PLATE_GRADES } from '@/steel';
+import { renderAutoLumber, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -19,10 +22,12 @@ const TABS = [
   'Geometry',
   'Webs',
   'Supports',
+  'Walls & Beams',
   'Material & Connections',
   'Loads',
   'Results',
   'Checks',
+  'Designs',
 ] as const;
 
 function el(id: string): HTMLElement {
@@ -64,7 +69,7 @@ function setupTabs(): Record<TabName, HTMLElement> {
     content.append(panel);
     panels[name] = panel;
   });
-  for (const name of ['Geometry', 'Webs', 'Supports', 'Checks'] as const) {
+  for (const name of ['Geometry', 'Webs', 'Supports'] as const) {
     const p = document.createElement('p');
     p.textContent = `${name} controls will appear here.`;
     panels[name].append(p);
@@ -81,6 +86,7 @@ interface AppState {
   heelStiffness: number;
   connection: ConnectionChoice;
   bolt: BoltSpec;
+  steelJoint: SteelJointSpec;
 }
 
 /** Partial update of what the canvas shows; `selected` goes into the viz settings. */
@@ -99,7 +105,10 @@ const DEFAULT_VIZ_SETTINGS: VizSettings = {
   selected: null,
 };
 
+declare const __APP_VERSION__: string;
+
 function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch) => void): void {
+  let scheduleAutosave: () => void = () => undefined;
   const state: AppState = {
     templateId: 'fink',
     params: {},
@@ -108,23 +117,74 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     heelStiffness: DEFAULT_HEEL_ROTATIONAL_STIFFNESS,
     connection: 'plate',
     bolt: { ...DEFAULT_BOLT_SPEC },
+    steelJoint: structuredClone(DEFAULT_STEEL_JOINT_SPEC),
   };
   const status = document.createElement('p');
   status.className = 'app-status';
   status.setAttribute('role', 'status');
 
-  const table = createResultsTable(panels.Results);
+  // Results tab: the report downloads sit at the top, above the results table and its CSV download.
+  const reportBox = document.createElement('div');
+  reportBox.className = 'report-bar';
+  const tableBox = document.createElement('div');
+  panels.Results.append(reportBox, tableBox);
+  const table = createResultsTable(tableBox);
+  const checksPanel = createChecksPanel(panels.Checks, {
+    settings: DEFAULT_CHECKS_SETTINGS,
+    onSettings: () => recompute(),
+  });
+  const wallsPanel = createWallsPanel(panels['Walls & Beams']);
+  /** Every input of the working design (what a saved design holds). */
+  const currentInput = (): DesignInput => ({
+    templateId: state.templateId,
+    params: state.params,
+    loads: state.loads,
+    heelFixity: state.heelFixity,
+    heelStiffness: state.heelStiffness,
+    connection: state.connection,
+    bolt: state.bolt,
+    steelJoint: state.steelJoint,
+    checks: checksPanel.getSettings(),
+    walls: wallsPanel.getInput(),
+  });
+  // Report downloads (PDF and JSON): built from the same inputs the panels hold.
+  createReportButtons(reportBox, {
+    getInput: () => currentInput(),
+  });
   // Bolted joint results (placed in the Material & Connections tab below the bolt options).
   const jointPanel = document.createElement('div');
   const jointTable = createJointTable(jointPanel);
-  table.onSelect((id) => show({ selected: id }));
+  const steelJointPanel = document.createElement('div');
+  const steelJointTable = createSteelJointTable(steelJointPanel);
+  const failures = createFailureSequence(jointPanel);
+  // Selecting a member in either table highlights it on the canvas and in the other table.
+  table.onSelect((id) => {
+    show({ selected: id });
+    checksPanel.select(id);
+  });
+  checksPanel.onSelect((id) => {
+    show({ selected: id });
+    table.select(id);
+  });
 
   const recompute = (): void => {
-    const out = runPipeline(state);
-    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null });
+    const out = runPipeline({ ...state, checks: checksPanel.getSettings() });
+    show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, steelJoints: out.ok ? (out.steelJoints ?? null) : null, progressive: out.ok ? out.progressive : null });
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
+    steelJointTable.update(out.ok ? (out.steelJoints ?? null) : null);
+    syncMaterial();
+    failures.update(out.ok ? out.progressive : null, out.truss ?? null);
     table.update(out.ok ? out.run : null);
+    checksPanel.update(
+      out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}), ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}) }) : null,
+      out.auto,
+    );
+    showAuto(out.auto);
+    wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
+    if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
+    designsPanel?.notifyChanged();
+    scheduleAutosave();
   };
 
   // Template tab: picker + generated parameter form.
@@ -137,17 +197,42 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   const desc = document.createElement('p');
   const formHost = document.createElement('div');
   tplPanel.append(label, desc, formHost, status);
-  let form: { destroy(): void } | null = null;
+  let form: { destroy(): void; setValues(v: Partial<TemplateParams>): void } | null = null;
+  const autoBox = document.createElement('div');
+  tplPanel.append(autoBox);
+  /** Show what the automatic selection chose, and put the choice in the size and grade fields (they are read-only while it is on). */
+  const showAuto = (auto: AutoLumberResult | undefined): void => {
+    const view = renderAutoLumber(auto);
+    autoBox.replaceChildren(...(view ? [view] : []));
+    if (!auto || auto.error) return;
+    const set: Partial<TemplateParams> = {
+      topChordSection: auto.chosen.topChord.section,
+      topChordLumber: auto.chosen.topChord.lumber,
+      bottomChordSection: auto.chosen.bottomChord.section,
+      bottomChordLumber: auto.chosen.bottomChord.lumber,
+      webSection: auto.chosen.web.section,
+      webLumber: auto.chosen.web.lumber,
+    };
+    state.params = { ...state.params, ...set };
+    form?.setValues(set);
+  };
   const showTemplate = (): void => {
     const t = getTemplate(state.templateId);
     if (!t) return;
     desc.textContent = t.description;
     form?.destroy();
     formHost.innerHTML = '';
-    form = createSchemaForm(formHost, t.paramSchema, state.params, (values) => {
-      state.params = values;
+    // Show explicit values (e.g. the actual web panel point positions, never "0 = automatic").
+    const set = Object.fromEntries(Object.entries(state.params).filter(([, v]) => v !== undefined)) as TemplateParams;
+    state.params = t.normalize({ ...defaultParams(t.paramSchema), ...set });
+    const f = createSchemaForm(formHost, t.paramSchema, state.params, (values) => {
+      const next = t.normalize(values, state.params);
+      state.params = next;
+      const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => values[k] !== v));
+      if (Object.keys(changed).length) f.setValues(changed);
       recompute();
     });
+    form = f;
   };
   picker.addEventListener('change', () => {
     state.templateId = picker.value;
@@ -161,7 +246,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   const regions = getSnowRegions()
     .filter((r) => r.psf !== null)
     .map((r) => ({ id: r.id, label: r.label, psf: r.psf as number }));
-  createLoadsPanel(panels.Loads, {
+  const loadsPanel = createLoadsPanel(panels.Loads, {
     inputs: state.loads,
     snowRegions: regions,
     onChange: (inputs) => {
@@ -211,9 +296,13 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       },
     },
   };
+  const woodConn = document.createElement('div');
+  const steelConn = document.createElement('div');
+  steelConn.hidden = true;
+  panels['Material & Connections'].append(woodConn, steelConn);
   const connPanel = document.createElement('div');
-  panels['Material & Connections'].append(connPanel);
-  createSchemaForm(connPanel, connSchema, {}, (values) => {
+  woodConn.append(connPanel);
+  const connForm = createSchemaForm(connPanel, connSchema, {}, (values) => {
     state.connection = values.connection as ConnectionChoice;
     state.bolt = {
       diameter: Number(values.boltDiameter),
@@ -222,7 +311,60 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     };
     recompute();
   });
-  panels['Material & Connections'].append(jointPanel);
+  woodConn.append(jointPanel);
+
+  // Steel truss: welded joints and the chord face reinforcing plate (doubler).
+  const steelSchema: ParamSchema = {
+    type: 'object',
+    properties: {
+      doublerMode: {
+        type: 'string',
+        title: 'Reinforcing plate (doubler) on the chord face',
+        description:
+          'A flat plate welded all round to the chord face under the web welds. It stiffens the chord wall, so the chord wall plastification, punching shear and branch local yielding limit states are computed with the plate (the plate alone is credited, never less than the bare chord, per CIDECT Design Guide 3 section 9.1.1). The chord side wall and shear checks keep the chord wall.',
+        enum: ['off', 'all', 'auto'],
+        enumLabels: ['None', 'On every joint with webs', 'Automatic: only where the bare chord face fails'],
+        default: 'off',
+      },
+      doublerThickness: {
+        type: 'string',
+        title: 'Plate thickness',
+        description: 'Recommended at least twice the web wall thickness (CIDECT Dutta and Wurker). Width = chord width; length by the CIDECT rule: 1.5 x (web footprints + gap) for K joints, at least 2 x chord width for single webs; the plate weld throat is at least the web wall.',
+        enum: ['0.125', '0.1875', '0.25', '0.3125', '0.375', '0.5'],
+        enumLabels: ['1/8 in', '3/16 in', '1/4 in', '5/16 in', '3/8 in', '1/2 in'],
+        default: String(DEFAULT_STEEL_JOINT_SPEC.doubler.thickness),
+        visibleWhen: { param: 'doublerMode', notEquals: 'off' },
+      },
+      doublerGrade: {
+        type: 'string',
+        title: 'Plate grade',
+        enum: PLATE_GRADES.map((g) => g.id),
+        enumLabels: PLATE_GRADES.map((g) => `${g.label} (Fy ${g.Fy} ksi)`),
+        default: DEFAULT_STEEL_JOINT_SPEC.doubler.grade,
+        visibleWhen: { param: 'doublerMode', notEquals: 'off' },
+      },
+    },
+  };
+  steelConn.append(
+    Object.assign(document.createElement('p'), {
+      className: 'ui-hint',
+      textContent:
+        'Steel trusses are welded: the webs are welded all round to the chord (AISC 360-22 Chapter K), the chords are mitred and welded at the heels and the peak.',
+    }),
+  );
+  const steelForm = createSchemaForm(steelConn, steelSchema, {}, (values) => {
+    state.steelJoint = {
+      doubler: { mode: values.doublerMode as DoublerMode, thickness: Number(values.doublerThickness), grade: values.doublerGrade as string },
+    };
+    recompute();
+  });
+  steelConn.append(steelJointPanel);
+  /** Wood: truss plates / bolts. Steel: welded joints and the doubler. */
+  function syncMaterial(): void {
+    const steel = state.params.material === 'steel';
+    woodConn.hidden = steel;
+    steelConn.hidden = !steel;
+  }
 
   // Heel joint fixity.
   const heelSchema: ParamSchema = {
@@ -247,13 +389,77 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       },
     },
   };
-  createSchemaForm(panels['Material & Connections'], heelSchema, {}, (values) => {
+  const heelForm = createSchemaForm(panels['Material & Connections'], heelSchema, {}, (values) => {
     state.heelFixity = values.heelFixity as HeelFixity;
     state.heelStiffness = values.heelStiffness as number;
     recompute();
   });
 
-  recompute();
+  // Designs tab: saved designs in localStorage, and the autosaved last session.
+  const real = browserStorage();
+  const store = new DesignStore(real ?? new MemoryStorage(), { appVersion: __APP_VERSION__ });
+  let designsPanel: ReturnType<typeof createDesignsPanel> | null = null;
+
+  /** Put a design into every panel; the caller recomputes. */
+  const applyInput = (input: DesignInput): void => {
+    state.templateId = input.templateId;
+    state.params = { ...input.params };
+    picker.value = input.templateId;
+    showTemplate();
+    state.loads = structuredClone(input.loads);
+    loadsPanel.setInputs(state.loads);
+    state.heelFixity = input.heelFixity;
+    state.heelStiffness = input.heelStiffness;
+    state.connection = input.connection;
+    state.bolt = { ...input.bolt };
+    state.steelJoint = structuredClone(input.steelJoint ?? DEFAULT_STEEL_JOINT_SPEC);
+    steelForm.setValues({
+      doublerMode: state.steelJoint.doubler.mode,
+      doublerThickness: String(state.steelJoint.doubler.thickness),
+      doublerGrade: state.steelJoint.doubler.grade,
+    });
+    connForm.setValues({
+      connection: input.connection,
+      boltDiameter: String(input.bolt.diameter),
+      boltsPerPiece: input.bolt.perPiece,
+      plateThickness: String(input.bolt.plateThickness),
+    });
+    heelForm.setValues({ heelFixity: input.heelFixity, heelStiffness: input.heelStiffness });
+    checksPanel.setSettings(input.checks);
+    wallsPanel.setInput(input.walls);
+    recompute();
+  };
+
+  const session = store.loadSession();
+  let autosave: ReturnType<typeof setTimeout> | undefined;
+  const writeSession = (): void => {
+    const cur = designsPanel?.getCurrent() ?? null;
+    try {
+      store.saveSession({ input: currentInput(), currentId: cur?.id ?? null, baseline: cur?.baseline ?? null });
+    } catch {
+      /* the autosave is best effort; the Designs tab reports real save failures */
+    }
+  };
+  scheduleAutosave = (): void => {
+    clearTimeout(autosave);
+    autosave = setTimeout(writeSession, 400);
+  };
+  window.addEventListener('pagehide', () => {
+    clearTimeout(autosave);
+    if (designsPanel) writeSession();
+  });
+
+  designsPanel = createDesignsPanel(panels.Designs, {
+    store,
+    getInput: currentInput,
+    applyInput,
+    memoryOnly: real === null,
+    current: session?.currentId ? { id: session.currentId, baseline: session.baseline } : null,
+    onCurrentChange: () => scheduleAutosave(),
+  });
+  if (session) applyInput(session.input);
+  else recompute();
+  designsPanel.notifyChanged();
 }
 
 function setupSplitBar(onResize: () => void): void {
@@ -328,7 +534,15 @@ function start(): void {
       return e.getBoundingClientRect();
     };
     const bar = inset(area.querySelector('.ui-viz'));
-    const leg = inset(area.querySelector('.ui-legend'));
+    let leg = inset(area.querySelector('.ui-legend'));
+    // A short canvas (phone with the split bar dragged up): the legend would sit on top of the toolbar.
+    // Hide it (visibility keeps its size, so this does not flicker) until there is room for both.
+    const legendNode = area.querySelector('.ui-legend');
+    if (legendNode instanceof HTMLElement && leg) {
+      const squeezed = bar !== null && leg.top < bar.bottom + 4;
+      legendNode.classList.toggle('ui-legend-squeezed', squeezed);
+      if (squeezed) leg = null;
+    }
     const next: FitInsets = { top: bar ? bar.bottom - box.top + 4 : 0, right: 0, bottom: 0, left: 0 };
     // Wide canvas: keep the legend's column clear. Narrow: keep its rows clear instead.
     if (leg && box.width >= 2.5 * leg.width) next.left = leg.right - box.left + 4;

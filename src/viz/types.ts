@@ -8,6 +8,7 @@
  * Both stages are pure (no DOM / Phaser) so they can be unit-tested and snapshot-tested.
  */
 import type { MemberId, MemberRole, NodeId, SupportType } from '@/model/types';
+import type { ProgressiveEvent, ProgressiveStatus } from '@/design/progressive';
 
 /* ------------------------------------------------------------------ */
 /* View settings (UI -> viz)                                           */
@@ -73,12 +74,15 @@ export interface VizMember {
   force?: 'compression' | 'tension';
   /** True when this member's result is over its limit (drawn with emphasis). */
   overstressed?: boolean;
+  /** Steel tube: drawn as a grey hollow section; `wall` is the nominal wall thickness, inches. */
+  material?: 'steel';
+  wall?: number;
 }
 
 export interface VizJoint {
   node: NodeId;
   at: Pt;
-  connection: 'plate' | 'bolted';
+  connection: 'plate' | 'bolted' | 'welded';
   /** Bolted joints: bolt positions (model coords) and diameter, inches. */
   bolts?: Pt[];
   boltDiameter?: number;
@@ -90,6 +94,9 @@ export interface VizJoint {
   failed?: boolean;
   /** Plate outline in model coords when known (Phase 7); otherwise the renderer draws a default. */
   plate?: Pt[];
+  /** Welded steel joints: weld beads (small triangles, model coords) and the reinforcing plate (doubler) on the chord face. */
+  welds?: Pt[][];
+  doubler?: { polygon: Pt[]; thickness: number };
   color?: string;
 }
 
@@ -151,6 +158,12 @@ export interface VizFrame {
    * The scene animates a collapse when the load ramp passes it.
    */
   failure?: { node: NodeId; members: MemberId[]; atLoadFactor: number };
+  /**
+   * The whole failure sequence of the shown view (progressive analysis): every joint and member
+   * failure in order with the load factor at which it happens, and whether what is left stands or
+   * collapses. `failure` is its first event when that is a joint. The scene animates all of it.
+   */
+  failures?: { events: ProgressiveEvent[]; status: ProgressiveStatus };
 }
 
 /* ------------------------------------------------------------------ */

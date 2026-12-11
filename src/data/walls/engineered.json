@@ -1,0 +1,45 @@
+{
+  "provenance": {
+    "source": "Manufacturer / APA tabulations of reference design values for engineered beams (see each product). Values are for dry service, normal temperature. Use with the product's current evaluation report: the numbers here are generic, not a specific mill's.",
+    "checked": "2026-12",
+    "illustrative": "Section sizes offered, unit weights and the choice of products are illustrative. The design values are copied from the cited tables."
+  },
+  "products": [
+    {
+      "id": "lvl-2.0e",
+      "kind": "lvl",
+      "label": "2.0E LVL",
+      "source": "Weyerhaeuser Trus Joist Specifier's Guide TJ-9000, Table of reference design values for 2.0E Microllam LVL (beam orientation): E = 2.0 x 10^6 psi, Emin = 1,016,535 psi, Fb = 2,600 psi at 12 in depth, Ft = 1,555 psi, Fc,perp = 750 psi (not increased for load duration; Cb = 1.0), Fc,par = 2,510 psi, Fv = 285 psi, equivalent specific gravity 0.50. Fb depth adjustment (12/d)^0.136 from the same table footnote and Weyerhaeuser TB-552 (April 2026). Equivalent to the 2.0E grades in APA PRG 320 / ICC-ES evaluation reports; other manufacturers publish similar but not identical values (for example LP SolidStart 2900Fb-2.0E uses Fb = 2,900 psi and exponent 0.12).",
+      "values": { "Fb": 2600, "Ft": 1555, "Fv": 285, "FcPerp": 750, "Fc": 2510, "E": 2000000, "Emin": 1016535, "G": 0.5 },
+      "depthAdjustment": { "referenceDepthIn": 12, "exponent": 0.136 },
+      "bearingAreaFactor": false,
+      "unitWeightPcf": 42,
+      "unitWeightSource": "Illustrative: about 42 pcf, from the 22 in x 1-3/4 in Microllam weight of 11.2 plf in Weyerhaeuser TB-552.",
+      "plyThicknessIn": 1.75,
+      "plyCounts": [2, 3, 4],
+      "depthsIn": [7.25, 9.25, 9.5, 11.25, 11.875, 14, 16, 18],
+      "notes": [
+        "Plies are 1-3/4 in thick; a beam on top of the post is 2 to 4 plies (a single narrow ply is too slender); multi-ply beams must be fastened together as the manufacturer requires (not checked here).",
+        "The tabulated Fv is not reduced for bolted connections; the manufacturer's connection tables govern real details."
+      ]
+    },
+    {
+      "id": "glulam-24f-v4",
+      "kind": "glulam",
+      "label": "24F-V4 glulam (DF)",
+      "source": "NDS Supplement Table 5A as tabulated in APA PR-L313 (Boise Cascade Glulam Product Report), combination 24F-V4 DF/DF, unbalanced layup: Fbx+ = 2,400 psi (bottom of beam in tension, positive bending), Fc,perp x = 650 psi, Fvx = 265 psi, Ex apparent = 1.8 x 10^6 psi, Ex min = 0.95 x 10^6 psi, Fc,par = 1,650 psi, SG 0.50. Volume factor CV = (5.125/b)^(1/10) (12/d)^(1/10) (21/L)^(1/10) (NDS 5.3.6; footnote 6 of the table).",
+      "layup": "unbalanced: the tension-face marked on the beam must be on the bottom",
+      "values": { "Fb": 2400, "Ft": 1100, "Fv": 265, "FcPerp": 650, "Fc": 1650, "E": 1800000, "Emin": 950000, "G": 0.5 },
+      "volumeFactor": { "exponent": 0.1, "referenceWidthIn": 5.125, "referenceDepthIn": 12, "referenceLengthFt": 21 },
+      "bearingAreaFactor": true,
+      "unitWeightPcf": 36,
+      "unitWeightSource": "Illustrative: typical Douglas fir glulam, about 36 pcf.",
+      "widthsIn": [3.125, 5.125, 6.75],
+      "depthsIn": [7.5, 9, 10.5, 12, 13.5, 15, 16.5, 18],
+      "notes": [
+        "Western species glulam is made in 1-1/2 in laminations, so depths come in 1-1/2 in steps; widths of 3-1/8, 5-1/8 and 6-3/4 in are the standard western net widths. Southern pine glulam (1-3/8 in laminations, 3, 3-1/2, 5-1/2 in widths) is not in the data yet.",
+        "Fbx- (top in tension) is 1,850 psi; it is not used here because a simple span has the tension face down."
+      ]
+    }
+  ]
+}

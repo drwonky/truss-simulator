@@ -115,3 +115,36 @@ export function pointInPolygon(poly: readonly Point[], p: Point, tol = ON_CHORD_
   }
   return inside;
 }
+
+/**
+ * Offset a polyline (inches) to one side, joining adjacent offset segments at their intersection
+ * (a mitred corner). `side` 'left' is the left-hand side when walking from the first point to the
+ * last (up, for a left-to-right chord); 'right' the other. Ends are shifted along the end
+ * segments' normals.
+ */
+export function offsetPolyline(poly: readonly Point[], distance: number, side: 'left' | 'right'): Point[] {
+  const sign = side === 'left' ? 1 : -1;
+  const n = poly.length;
+  if (n < 2) return poly.map((p) => ({ ...p }));
+  const dirs: Point[] = [];
+  const shifts: Point[] = [];
+  for (let i = 1; i < n; i++) {
+    const a = poly[i - 1] as Point;
+    const b = poly[i] as Point;
+    const len = dist(a, b);
+    const t = len === 0 ? { x: 1, y: 0 } : { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+    dirs.push(t);
+    shifts.push({ x: -t.y * distance * sign, y: t.x * distance * sign });
+  }
+  const out: Point[] = [add(poly[0] as Point, shifts[0] as Point)];
+  for (let i = 1; i < n - 1; i++) {
+    const d0 = dirs[i - 1] as Point;
+    const d1 = dirs[i] as Point;
+    const p0 = add(poly[i - 1] as Point, shifts[i - 1] as Point);
+    const p1 = add(poly[i] as Point, shifts[i] as Point);
+    const hit = intersectLines(p0, d0, p1, d1);
+    out.push(hit ? hit.point : p1);
+  }
+  out.push(add(poly[n - 1] as Point, shifts[n - 2] as Point));
+  return out;
+}
