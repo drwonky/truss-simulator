@@ -65,7 +65,7 @@ describe('parameter schemas', () => {
     for (const [key, spec] of Object.entries(t.paramSchema.properties)) {
       expect(spec.title, key).toBeTruthy();
       if (spec.type === 'number' || spec.type === 'integer') {
-        expect(['length', 'pitch', 'percent', 'count']).toContain(spec.unit);
+        expect(['length', 'pitch', 'percent', 'count', 'none']).toContain(spec.unit);
         expect(spec.minimum, key).toBeDefined();
         expect(spec.maximum, key).toBeDefined();
         expect(spec.default).toBeGreaterThanOrEqual(spec.minimum as number);

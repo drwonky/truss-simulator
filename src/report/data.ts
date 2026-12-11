@@ -6,6 +6,7 @@
  */
 import type { AnalysisContext, AnalysisRun, Combination, LoadInput } from '@/analysis/types';
 import { runPipeline } from '@/app';
+import { AUTO_ROLES, AUTO_ROLE_NAME, AUTO_SPECIES_LABELS, type AutoLumberResult } from '@/app/autoLumber';
 import { getLumberSizeFactor, getLumberValues, getPlate, getSection } from '@/data';
 import { lumberLabel, memberSizeLabel } from '@/data/lumberLabel';
 import { getPlateGrade, getSteelGrade, isSteelSection, parseSteelSection, steelProperties } from '@/steel';
@@ -139,7 +140,7 @@ function termsText(c: Combination): string {
   return c.terms.map((t) => `${t.factor === 1 ? '' : `${t.factor} `}${t.type}`).join(' + ');
 }
 
-function inputsSection(input: ReportInput, params: TemplateParams, run: AnalysisRun, truss: TrussModel, checks: Checks): ReportSection {
+function inputsSection(input: ReportInput, params: TemplateParams, run: AnalysisRun, truss: TrussModel, checks: Checks, auto: AutoLumberResult | null = null): ReportSection {
   const template = getTemplate(input.templateId)!;
   const blocks: ReportBlock[] = [];
   blocks.push(para(`Template: ${template.name}. ${template.description}`));
@@ -161,6 +162,13 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
     status.push(undefined);
   }
   blocks.push(table('params', 'Template parameters', [L('Parameter'), L('Value')], rows, status));
+
+  if (auto) {
+    blocks.push(heading('Lumber chosen automatically'));
+    blocks.push(para(`${auto.summary.replace(/\.$/, "")}. Pool: ${auto.settings.pool === 'msr' ? 'machine stress rated chords with visually graded webs' : 'conventional (visually graded) lumber'}; species: ${AUTO_SPECIES_LABELS[auto.settings.species]}; target CSI ${nd(auto.settings.target, 2)}. Each role uses the cheapest size and grade (relative prices, board feet x price) that keeps every member at or below the target and passes deflection, bearing and the truss plates.`));
+    if (!auto.error) blocks.push({ kind: 'list', items: AUTO_ROLES.map((r) => `${AUTO_ROLE_NAME[r]}: ${auto.roles[r].label}, CSI ${nd(auto.roles[r].csi, 2)}; ${auto.roles[r].why}.`) });
+    for (const n of auto.notes) if (n !== auto.summary) blocks.push(para(n, 'note'));
+  }
 
   // Lumber per role.
   const seen = new Map<string, TrussMember>();
@@ -1328,7 +1336,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   };
 
   const k = keyDimensions(truss);
-  const inputs = inputsSection(input, params, run, truss, checks);
+  const inputs = inputsSection(input, params, run, truss, checks, out.auto ?? null);
   const geometry = geometrySection(truss, run, cutList, steel);
   const analysis = analysisSection(run, truss);
   const { checks: checksSec, calcs: calcsSec } = checksSection(run, truss, checks, calcs);
@@ -1391,7 +1399,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     summary: { ok: checks.summary.ok, headline: checks.summary.headline },
     sections,
     drawings,
-    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, progressive, walls, cutList },
+    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, progressive, walls, cutList, autoLumber: out.auto ?? null },
   };
   return { ok: true, report };
 }

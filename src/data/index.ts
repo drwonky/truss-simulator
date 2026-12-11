@@ -12,6 +12,7 @@ import dflJson from './lumber/dfl.json';
 import hemFirJson from './lumber/hem-fir.json';
 import southernPineJson from './lumber/southern-pine.json';
 import msrJson from './lumber/msr.json';
+import lumberPricesJson from './lumber/prices.json';
 import lumberAdjustmentsJson from './lumber/adjustments.json';
 import sectionsJson from './sections.json';
 import mt20Json from './plates/mitek-mt20.json';
@@ -25,6 +26,7 @@ import wallDesignJson from './walls/wall-design.json';
 import lumberSchema from './schemas/lumber.schema.json';
 import adjustmentsSchema from './schemas/adjustments.schema.json';
 import sectionsSchema from './schemas/sections.schema.json';
+import lumberPricesSchema from './schemas/lumber-prices.schema.json';
 import plateSchema from './schemas/plate.schema.json';
 import tpi1FactorsSchema from './schemas/tpi1-factors.schema.json';
 import snowRegionsSchema from './schemas/snow-regions.schema.json';
@@ -397,6 +399,7 @@ function compileSchema(name: string, schema: object): ValidateFunction {
 const validateLumberFile = compileSchema('lumber', lumberSchema);
 const validateAdjustments = compileSchema('adjustments', adjustmentsSchema);
 const validateSections = compileSchema('sections', sectionsSchema);
+const validateLumberPrices = compileSchema('lumber-prices', lumberPricesSchema);
 const validatePlate = compileSchema('plate', plateSchema);
 const validateTpi1 = compileSchema('tpi1-factors', tpi1FactorsSchema);
 const validateSnow = compileSchema('snow-regions', snowRegionsSchema);
@@ -434,6 +437,18 @@ const LUMBER_ADJUSTMENTS = check<LumberAdjustments>(
   validateAdjustments,
   lumberAdjustmentsJson,
 );
+
+/** Rough relative lumber prices (No. 2 SPF = 1): only used to rank choices in the automatic lumber selection. */
+export interface LumberPrices {
+  note: string;
+  visual: Record<string, number>;
+  msrByGrade: Record<string, number>;
+  msrSpeciesFactor: Record<string, number>;
+}
+const LUMBER_PRICES = check<LumberPrices>('lumber/prices.json', validateLumberPrices, lumberPricesJson);
+export function getLumberPrices(): LumberPrices {
+  return LUMBER_PRICES;
+}
 
 const SECTIONS_FILE = check<{
   provenance: { source: string; note?: string };

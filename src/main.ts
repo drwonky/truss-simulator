@@ -4,6 +4,7 @@ import type { FitInsets, FrameInfo, SceneView } from '@/render/MainScene';
 import type { VizSettings } from '@/viz';
 import { runPipeline, browserStorage, DesignStore, MemoryStorage, type DesignInput } from '@/app';
 import type { LoadInput } from '@/analysis/types';
+import type { AutoLumberResult } from '@/app/autoLumber';
 import { getSnowRegions } from '@/data';
 import { defaultLoadInputs, roofSides, roofWidthFt, topChordSlopesDeg } from '@/loads';
 import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
@@ -13,7 +14,7 @@ import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { runChecks, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
 import { PLATE_GRADES } from '@/steel';
-import { createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { renderAutoLumber, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -167,7 +168,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   });
 
   const recompute = (): void => {
-    const out = runPipeline(state);
+    const out = runPipeline({ ...state, checks: checksPanel.getSettings() });
     show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, steelJoints: out.ok ? (out.steelJoints ?? null) : null, progressive: out.ok ? out.progressive : null });
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
     steelJointTable.update(out.ok ? (out.steelJoints ?? null) : null);
@@ -176,7 +177,9 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     table.update(out.ok ? out.run : null);
     checksPanel.update(
       out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}), ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}) }) : null,
+      out.auto,
     );
+    showAuto(out.auto);
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
@@ -194,7 +197,25 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   const desc = document.createElement('p');
   const formHost = document.createElement('div');
   tplPanel.append(label, desc, formHost, status);
-  let form: { destroy(): void } | null = null;
+  let form: { destroy(): void; setValues(v: Partial<TemplateParams>): void } | null = null;
+  const autoBox = document.createElement('div');
+  tplPanel.append(autoBox);
+  /** Show what the automatic selection chose, and put the choice in the size and grade fields (they are read-only while it is on). */
+  const showAuto = (auto: AutoLumberResult | undefined): void => {
+    const view = renderAutoLumber(auto);
+    autoBox.replaceChildren(...(view ? [view] : []));
+    if (!auto || auto.error) return;
+    const set: Partial<TemplateParams> = {
+      topChordSection: auto.chosen.topChord.section,
+      topChordLumber: auto.chosen.topChord.lumber,
+      bottomChordSection: auto.chosen.bottomChord.section,
+      bottomChordLumber: auto.chosen.bottomChord.lumber,
+      webSection: auto.chosen.web.section,
+      webLumber: auto.chosen.web.lumber,
+    };
+    state.params = { ...state.params, ...set };
+    form?.setValues(set);
+  };
   const showTemplate = (): void => {
     const t = getTemplate(state.templateId);
     if (!t) return;

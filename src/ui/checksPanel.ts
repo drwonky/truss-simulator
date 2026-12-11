@@ -7,6 +7,8 @@
  * Rows of the member table carry `data-member` like the results table, so selecting one works the
  * same way (the host passes the id on to the canvas).
  */
+import type { AutoLumberResult } from '@/app/autoLumber';
+import { renderAutoLumber } from './autoLumberView';
 import type { Checks, MemberCheck } from '@/design';
 import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design';
 import { trimNumber, withThousands } from '@/units';
@@ -33,7 +35,7 @@ export interface ChecksPanelOptions {
 }
 
 export interface ChecksPanel {
-  update(checks: Checks | null): void;
+  update(checks: Checks | null, auto?: AutoLumberResult | null): void;
   /** Highlight a member row (does not fire onSelect) and scroll it into view. */
   select(memberId: string | null): void;
   onSelect(cb: (memberId: string) => void): void;
@@ -83,6 +85,7 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
   container.append(root);
   const settings: ChecksSettings = { ...(opts.settings ?? DEFAULT_CHECKS_SETTINGS) };
   let checks: Checks | null = null;
+  let auto: AutoLumberResult | null = null;
   let sort: { key: SortKey; dir: 'asc' | 'desc' } | null = null;
   let selected: string | null = null;
   let cb: ((id: string) => void) | null = null;
@@ -341,6 +344,8 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     }
     const c = checks;
     results.append(renderBanner(c));
+    const autoBox = renderAutoLumber(auto);
+    if (autoBox) results.append(autoBox);
     results.append(el('h4', { class: 'ui-heading' }, 'Members'), renderMembers(c));
     results.append(...renderJoints(c), ...renderSupports(c), ...renderDeflection(c));
     applySelection(false);
@@ -349,8 +354,9 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
   render();
 
   return {
-    update(next) {
+    update(next, nextAuto) {
       checks = next;
+      auto = nextAuto ?? null;
       render();
     },
     select(id) {

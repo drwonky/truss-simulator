@@ -3,6 +3,7 @@
  * calculation sheets, drawings). The PDF layout (pdf.ts) turns these into pages; nothing here knows
  * about pages, fonts or jsPDF.
  */
+import type { AutoLumberResult } from '@/app/autoLumber';
 import type { AnalysisRun } from '@/analysis/types';
 import type { Checks } from '@/design';
 import type { ProgressiveResults } from '@/design/progressive';
@@ -83,6 +84,8 @@ export interface ReportData {
   walls: WallDesign | null;
   /** The lumber pieces with their trimmed outlines, long and short point lengths and saw settings. */
   cutList: CutPiece[];
+  /** Automatic lumber selection (target, pool, what was chosen and why); null when the lumber was chosen by hand. */
+  autoLumber: AutoLumberResult | null;
 }
 
 export interface Report {

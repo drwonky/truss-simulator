@@ -17,6 +17,7 @@ const EXPECTED_DATA_FILES = [
   'lumber/dfl.json',
   'lumber/hem-fir.json',
   'lumber/msr.json',
+  'lumber/prices.json',
   'lumber/spf.json',
   'lumber/southern-pine.json',
   'plates/mitek-mt20.json',

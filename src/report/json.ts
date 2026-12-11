@@ -14,7 +14,7 @@ export const JSON_SCHEMA_ID = 'truss-simulator-design/1';
 
 /** The data of a report as a plain object, ready for JSON.stringify. */
 export function reportToObject(report: Report, input: ReportInput): Record<string, unknown> {
-  const { run, truss, checks, joints, steelJoints, steel, progressive, walls, cutList } = report.data;
+  const { run, truss, checks, joints, steelJoints, steel, progressive, walls, cutList, autoLumber } = report.data;
   return {
     schema: JSON_SCHEMA_ID,
     meta: report.meta,
@@ -31,6 +31,8 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
       checks: input.checks ?? {},
       walls: input.walls ?? null,
     },
+    // Automatic lumber selection: settings (target CSI, pool, species), the choice per role and why each stopped there.
+    autoLumber,
     model: truss,
     // Steel trusses: section properties of every tube size (A, Ix, Iy, Sx, Zx, r, J, weight per foot), grades, weights and doublers.
     steel: steel

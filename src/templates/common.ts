@@ -10,6 +10,7 @@ import {
   type TrussDefinition,
 } from '@/geometry';
 import { lumberChoices } from '@/data/lumberLabel';
+import { AUTO_SPECIES, AUTO_SPECIES_LABELS, DEFAULT_AUTO_TARGET, MAX_AUTO_TARGET, MIN_AUTO_TARGET } from '@/app/autoLumber';
 import { getSection } from '@/data';
 import { SECTION_IDS } from '@/model/validate';
 import type { MemberSection } from '@/model/types';
@@ -47,6 +48,8 @@ export type RoleKey = (typeof ROLE_KEYS)[number];
 
 const STEEL_ON = { param: 'material', equals: 'steel' } as const;
 const WOOD_ON = { param: 'material', equals: 'wood' } as const;
+const AUTO_ON = { param: 'autoLumber', equals: true } as const;
+const AUTO_OFF = { param: 'autoLumber', equals: false } as const;
 
 /** Steel parameters of one role: size, wall thickness (only the walls that exist for the size) and grade. */
 function steelRoleParams(role: RoleKey, group: string, size: string, wall: string): Record<string, ParamSpec> {
@@ -209,6 +212,48 @@ export function commonParams(overrides: {
       enumLabels: ['Wood (lumber)', 'Steel (HSS tube, welded)'],
       default: 'wood',
     },
+    autoLumber: {
+      type: 'boolean',
+      title: 'Choose lumber automatically',
+      description:
+        'The program picks, for the top chord, bottom chord and webs, the cheapest size and grade of the chosen lumber that keeps every member at or below the target CSI and passes deflection, bearing and the truss plates. The size and grade fields below then show the choice and cannot be edited. Wood only (steel is not sized automatically).',
+      group: 'Lumber selection',
+      default: false,
+      visibleWhen: WOOD_ON,
+    },
+    autoPool: {
+      type: 'string',
+      title: 'Lumber to choose from',
+      description:
+        'Conventional: visually graded lumber (the grades in the data). Machine stress rated: MSR chords (higher design values, higher price) with visually graded webs, the usual practice.',
+      group: 'Lumber selection',
+      enum: ['conventional', 'msr'],
+      enumLabels: ['Conventional lumber (visually graded)', 'Machine stress rated (MSR) chords, conventional webs'],
+      default: 'conventional',
+      visibleWhen: AUTO_ON,
+    },
+    autoSpecies: {
+      type: 'string',
+      title: 'Species',
+      description: 'Restrict the choice to one species group, or let the program use whichever passes at the lowest price.',
+      group: 'Lumber selection',
+      enum: AUTO_SPECIES as readonly string[],
+      enumLabels: AUTO_SPECIES.map((s) => AUTO_SPECIES_LABELS[s]),
+      default: 'any',
+      visibleWhen: AUTO_ON,
+    },
+    autoTarget: {
+      type: 'number',
+      title: 'Target CSI',
+      description: 'The highest combined stress index any member may have: 1.00 is the limit, 0.85 to 0.95 is typical for a cheapest-passing truss.',
+      group: 'Lumber selection',
+      unit: 'none',
+      default: DEFAULT_AUTO_TARGET,
+      minimum: MIN_AUTO_TARGET,
+      maximum: MAX_AUTO_TARGET,
+      step: 0.05,
+      visibleWhen: AUTO_ON,
+    },
     topChordSection: {
       type: 'string',
       title: 'Size',
@@ -216,6 +261,7 @@ export function commonParams(overrides: {
       enum: sectionEnum,
       default: '2x4',
       visibleWhen: WOOD_ON,
+      enabledWhen: AUTO_OFF,
     },
     topChordLumber: {
       type: 'string',
@@ -225,6 +271,7 @@ export function commonParams(overrides: {
       enumLabels: LUMBER.labels,
       default: 'spf-no2',
       visibleWhen: WOOD_ON,
+      enabledWhen: AUTO_OFF,
     },
     ...steelRoleParams('topChord', 'Top chord', '2x3', '0.12'),
     bottomChordSection: {
@@ -234,6 +281,7 @@ export function commonParams(overrides: {
       enum: sectionEnum,
       default: '2x4',
       visibleWhen: WOOD_ON,
+      enabledWhen: AUTO_OFF,
     },
     bottomChordLumber: {
       type: 'string',
@@ -243,6 +291,7 @@ export function commonParams(overrides: {
       enumLabels: LUMBER.labels,
       default: 'spf-no2',
       visibleWhen: WOOD_ON,
+      enabledWhen: AUTO_OFF,
     },
     ...steelRoleParams('bottomChord', 'Bottom chord', '2x3', '0.12'),
     webSection: {
@@ -252,6 +301,7 @@ export function commonParams(overrides: {
       enum: sectionEnum,
       default: '2x4',
       visibleWhen: WOOD_ON,
+      enabledWhen: AUTO_OFF,
     },
     webLumber: {
       type: 'string',
@@ -261,6 +311,7 @@ export function commonParams(overrides: {
       enumLabels: LUMBER.labels,
       default: 'spf-no2',
       visibleWhen: WOOD_ON,
+      enabledWhen: AUTO_OFF,
     },
     ...steelRoleParams('web', 'Webs', '1x2', '0.083'),
     steelBraceTop: {
@@ -469,6 +520,12 @@ function normalizeSteel(p: TemplateParams): TemplateParams {
   return p;
 }
 
+/** Steel trusses are not sized automatically: the box is cleared when the material is steel. */
+function normalizeAuto(p: TemplateParams): TemplateParams {
+  if (p.material === 'steel' && p.autoLumber === true) p.autoLumber = false;
+  return p;
+}
+
 /** Build a Template from a spec. Every template is defined through the node language. */
 export function defineTemplate(spec: TemplateSpec): Template {
   const paramSchema: ParamSchema = { type: 'object', properties: spec.properties };
@@ -521,7 +578,7 @@ export function defineTemplate(spec: TemplateSpec): Template {
     description: spec.description,
     paramSchema,
     definition,
-    normalize: (next, prev) => normalizeSteel(spec.normalize ? spec.normalize({ ...next }, prev) : { ...next }),
+    normalize: (next, prev) => normalizeAuto(normalizeSteel(spec.normalize ? spec.normalize({ ...next }, prev) : { ...next })),
     build(input = {}) {
       const def = definition(input);
       try {

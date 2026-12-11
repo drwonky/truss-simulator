@@ -1,0 +1,13 @@
+{
+  "$id": "truss-lumber-prices.schema.json",
+  "title": "Rough relative lumber prices",
+  "type": "object",
+  "required": ["note", "visual", "msrByGrade", "msrSpeciesFactor"],
+  "additionalProperties": false,
+  "properties": {
+    "note": { "type": "string", "minLength": 1 },
+    "visual": { "type": "object", "additionalProperties": { "type": "number", "exclusiveMinimum": 0 } },
+    "msrByGrade": { "type": "object", "additionalProperties": { "type": "number", "exclusiveMinimum": 0 } },
+    "msrSpeciesFactor": { "type": "object", "additionalProperties": { "type": "number", "exclusiveMinimum": 0 } }
+  }
+}

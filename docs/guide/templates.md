@@ -23,6 +23,10 @@ MSR grades are listed as, for example, "Douglas Fir-Larch 2400f-2.0E MSR" (short
 
 Each member is analysed and checked with its own size and species: its own modulus of elasticity, design values and specific gravity. At a plate joint where different species meet, the plate check uses the lowest plate value of the members in each piece; at a bolted joint each member's own dowel bearing strength is used. The Results and Checks tables show the size and species / grade of each member (for example "2x6 SYP No.2"). Older saved settings that have a single chord size load as the same size for both chords.
 
+### Choose lumber automatically
+
+Instead of picking sizes and grades by hand, tick **Choose lumber automatically** at the top of the lumber fields: the program picks the cheapest size and grade of each role that keeps every member at or below a target CSI. See "CSI targets and choosing lumber automatically" in the Checks guide.
+
 ## Scissor
 
 A scissor truss has bottom chords that slope up toward the middle, giving a vaulted ceiling. Set the top chord pitch and the (flatter) bottom chord pitch.

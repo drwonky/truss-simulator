@@ -29,6 +29,31 @@ The bearing length is not a setting here: it is the **Bearing (wall plate) width
 - **Use** (plates, bolts, bearing) is force divided by capacity.
 - **Buckling.** A member that is pushed also bends sideways and loses strength, and bending makes it worse. Long, thin members and long top chord panels are the usual culprits. This is why a long 2x4 top chord panel may fail where the plain stress looks fine. The checks follow ANSI/TPI 1: the chord ends are held by the neighbouring chords (shorter effective length), the roof sheathing is assumed to stiffen the top chords, and webs are checked at 0.8 of their length. The details and section numbers are in the Design checks reference.
 
+## CSI targets and choosing lumber automatically
+
+**What CSI to aim for.** A member passes at a CSI of 1.00 or less. A design that is built to be cheap sits close under the limit: a target of 0.85 to 0.95 (0.90 is the default here) leaves a margin for the things the model cannot know, such as knots and wane in a particular board, a small error in a dimension, or a load that is a little heavier than assumed. A CSI of 0.5 on a chord means the member is carrying twice the load it needs to, which is fine for safety but paid for in lumber.
+
+**Why real trusses often show low chord CSIs.** A truss designed by a plant program can show chord CSIs of 0.3 to 0.5 next to a web at 0.85. That is normal, for several reasons:
+
+- The smallest practical chord is a 2x4. If the loads need only 40% of a 2x4, the next size down does not exist, so the chord stays at 40%.
+- Plates, not lumber, often decide the size of a member. The plate needs a minimum amount of wood to grip (tooth holding) and a minimum member depth, which sets a floor on the chord size at heavily loaded joints.
+- Plants stock a few grades and sizes (for example 2x4 machine stress rated chords and stud-grade webs), and each role of the truss (top chord, bottom chord, webs) uses one board for every member of that role, so a lightly loaded panel is carried by the same board as the heavily loaded one.
+- Deflection limits (L/240 live, L/180 total) and bearing can decide a size when stress would not.
+
+So a low CSI on a member is not a sign that anything is wrong; the CSI of the governing member of each role is the number to compare with the target.
+
+**Choose lumber automatically.** On the Template tab (wood trusses) tick **Choose lumber automatically**. The program then chooses the size and grade of the top chord, the bottom chord and the webs, each role with one board, and shows the choice in the Size and Species / grade fields, which are locked while the box is ticked (untick it to edit them again; the chosen values stay). Settings:
+
+- **Lumber to choose from.** *Conventional lumber* uses the visually graded grades in the data: SPF, Douglas Fir-Larch, Hem-Fir and Southern Pine, all No. 2 (the data holds only the No. 2 grade of each species; Stud, No. 1 and Select Structural are not in it, so they are not offered). *Machine stress rated* uses MSR grades for the two chords and visually graded No. 2 for the webs, the usual practice of truss plants. Sizes tried: 2x4, 2x6, 2x8, 2x10 and 2x12 for the chords; 2x3, 2x4, 2x6 and 2x8 for the webs.
+- **Species.** Any (the cheapest that passes), or one species group. Hem-Fir has no MSR grades in the data.
+- **Target CSI.** 0.50 to 1.00, default 0.90. Every member (stress, shear and the slenderness limit) must stay at or below it.
+
+The selection looks for the cheapest choice for which all of these hold: every member within the target, the deflection limits of the Checks tab, the bearing, and the truss plates (these are sized automatically; if they cannot be made to pass with any lumber the choice is kept and a note says so). Cost is the board feet of each role times a rough *relative* price per grade (No. 2 SPF = 1.00, MSR 1650f about 1.2, 2400f about 1.45; the table is in `src/data/lumber/prices.json` and can be edited). These are not quotes. Roles influence each other slightly (a stiffer chord changes the forces in the webs), so the program starts from the cheapest board everywhere, raises the roles that fail, then steps each role back down while everything still passes. The result is deterministic: the same truss, loads and settings always give the same choice.
+
+After the choice the Template tab and the Checks tab show a line such as "Chosen automatically (target CSI 0.90): TC 2x4 SPF No.2 (CSI 0.82), BC 2x4 SPF No.2 (CSI 0.83), Webs 2x3 SPF No.2 (CSI 0.27)" and, for each role, which member governs and why the next cheaper board was not used. When nothing in the pool meets the target the message reads "No conventional lumber meets CSI 0.90 - the best is ...", with what to try (machine stress rated lumber, a smaller spacing, more webs, or a different truss type); the strongest option found is kept so the truss can still be analysed. If the bearing fails with every grade, the choice is kept and a note says to lengthen the bearing (wall plate). The report and its JSON record the target, the pool, the species and the result.
+
+Steel (HSS) trusses are not sized automatically: the box is for wood only.
+
 ## What to do when it fails
 
 Make the failing member deeper (Template tab, the Size of the Top chord, Bottom chord or Webs, or a stronger Species / grade), add webs so the panels are shorter, reduce the spacing, or lower the load. For bearing, widen the Bearing (wall plate) width on the Template tab. For bolts, use bigger or more bolts.
