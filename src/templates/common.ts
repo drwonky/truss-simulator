@@ -88,7 +88,7 @@ function steelRoleParams(role: RoleKey, group: string, size: string, wall: strin
       title: 'Steel grade',
       group,
       enum: STEEL_GRADES.map((g) => g.id),
-      enumLabels: STEEL_GRADES.map((g) => `${g.label} (Fy ${g.Fy} / Fu ${g.Fu} ksi${g.typical ? ', typical' : ''})`),
+      enumLabels: STEEL_GRADES.map((g) => `${g.label} (Fy ${g.Fy} / Fu ${g.Fu} ksi${g.typical ? ', typical' : ''}${g.note ? `; ${g.note}` : ''})`),
       default: 'a500c',
       visibleWhen: STEEL_ON,
     },

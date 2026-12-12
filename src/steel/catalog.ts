@@ -153,6 +153,8 @@ export function steelGradeShort(gradeId: string): string {
       return 'A500C';
     case 'a500b':
       return 'A500B';
+    case 'a36':
+      return 'A36';
     case 'a1085':
       return 'A1085';
     case 'a513':

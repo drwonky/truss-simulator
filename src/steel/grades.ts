@@ -17,6 +17,8 @@ export interface SteelGrade {
   Fu: number;
   /** Design wall thickness / nominal wall thickness (AISC 360 B4.2). */
   tdesFactor: number;
+  /** Extra hint shown in the dropdown label, e.g. 'unmarked stock'. */
+  note?: string;
   /** The values are typical supplier values, not a specification minimum (A513). */
   typical?: boolean;
 }
@@ -43,6 +45,16 @@ export const STEEL_GRADES: readonly SteelGrade[] = [
     Fy: 46,
     Fu: 58,
     tdesFactor: 0.93,
+  },
+  {
+    id: 'a36',
+    label: 'A36',
+    description:
+      'ASTM A36: Fy 36 ksi, Fu 58 ksi. Common at local steel yards; use it for unmarked stock of unknown grade. Tube is designed with 0.93 of the nominal wall (AISC 360-22 B4.2, ERW)',
+    Fy: 36,
+    Fu: 58,
+    tdesFactor: 0.93,
+    note: 'unmarked stock',
   },
   {
     id: 'a1085',

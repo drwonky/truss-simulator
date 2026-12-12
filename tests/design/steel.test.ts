@@ -190,6 +190,29 @@ describe('every template builds, solves and checks in steel', () => {
   }
 });
 
+describe('A36 grade (assume A36 for unmarked stock)', () => {
+  const a36 = getSteelGrade('a36');
+  it('has Fy 36 / Fu 58 and the ERW design wall', () => {
+    expect(a36.Fy).toBe(36);
+    expect(a36.Fu).toBe(58);
+    expect(a36.tdesFactor).toBe(0.93);
+  });
+  it('D2 tension yield capacity is 36 Ag / 1.67', () => {
+    const s = hssSection(2, 2, 0.125);
+    const t = tensionStrength(s, a36);
+    expect(t.Pny).toBeCloseTo(36 * s.A, 9);
+    expect(t.Pc).toBeCloseTo((36 * s.A) / 1.67, 9);
+    expect(t.governs).toBe('yielding');
+  });
+  it('gives higher member ratios than A500 Gr. C for the same truss', () => {
+    const max = (o: ReturnType<typeof steel>): number => Math.max(...runChecks(o.run, o.truss, {}).members.envelope.map((m) => m.ratio));
+    const grades = { topChordSteelGrade: 'a36', bottomChordSteelGrade: 'a36', webSteelGrade: 'a36' };
+    const c = max(steel('fink'));
+    const a = max(steel('fink', grades));
+    expect(a).toBeGreaterThan(c);
+  });
+});
+
 describe('wall thickness and size change the answer', () => {
   it('a thinner web wall raises the web ratio; a bigger chord lowers the chord ratio', () => {
     const base = steel('fink', { webSteelSize: '1x2', webSteelWall: '0.083' });

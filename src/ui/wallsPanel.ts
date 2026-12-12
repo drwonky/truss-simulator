@@ -144,7 +144,7 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
         title: 'HSS steel grade',
         description: 'For the HSS beams and the square HSS posts. W-shapes are A992 (Fy 50 ksi).',
         enum: STEEL_GRADES.map((g) => g.id),
-        enumLabels: STEEL_GRADES.map((g) => `${g.label} (Fy ${g.Fy} ksi${g.typical ? ', typical' : ''})`),
+        enumLabels: STEEL_GRADES.map((g) => `${g.label} (Fy ${g.Fy} ksi${g.typical ? ', typical' : ''}${g.note ? `; ${g.note}` : ''})`),
         default: 'a500c',
       },
     },

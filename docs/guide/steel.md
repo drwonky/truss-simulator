@@ -11,7 +11,7 @@ This is an educational tool. A steel truss design needs a licensed engineer and 
 - **Size** (outside dimensions, inches): 1x1, 1x2, 1-1/2x1-1/2, 2x2, 2x3, 2x4, 2x6, 3x3, 3x4, 3x5, 4x4, 4x6, 4x8, 6x6, 6x8.
 - **Wall thickness**: 16 ga (0.065), 14 ga (0.083), 13 ga (0.095), 12 ga (0.105), 11 ga (0.120), 1/8, 3/16, 1/4, 5/16, 3/8 and 1/2 in. The list shows only thicknesses that exist for the size you picked (not foil on a 6x6, not a solid bar on a 1x1); if you change the size and the wall is no longer offered, the nearest one is used.
 - **Turn the tube flat**: by default the long side of a rectangular tube is in the plane of the truss (the stiff way). Tick it to turn the long side across the truss.
-- **Steel grade**: A500 Gr. C (Fy 50 ksi, Fu 62 ksi, the default), A500 Gr. B (46/58), A1085 (50/65) or A513 mechanical tubing. A513 has no specified minimum strength: the Fy 32 ksi and Fu 45 ksi shown are typical supplier values, check the mill certificate.
+- **Steel grade**: A500 Gr. C (Fy 50 ksi, Fu 62 ksi, the default), A500 Gr. B (46/58), A36 (36/58), A1085 (50/65) or A513 mechanical tubing. A513 has no specified minimum strength: the Fy 32 ksi and Fu 45 ksi shown are typical supplier values, check the mill certificate. Local steel yards typically sell A36, and unmarked stock has to be assumed to be A36: pick A36 for it (the lower Fy of 36 ksi gives higher ratios than A500).
 - **Out-of-plane bracing**: the spacing of the purlins or sheathing that brace the top chord and of the ceiling or bracing of the bottom chord. The default is 24 in on top and 120 in on the bottom.
 
 The default steel Fink uses HSS 2x3x11ga chords and HSS 1x2x14ga webs (A500 Gr. C). The members are labelled like "HSS 2x3x11ga A500C" in every table.

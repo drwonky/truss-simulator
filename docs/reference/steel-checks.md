@@ -4,7 +4,7 @@ Reference for the steel option: section properties, the AISC 360-22 ASD member c
 
 ## Section properties
 
-Rectangular HSS `H x B x t`: `H` in the plane of the truss, `B` across it, `t` the nominal wall. The properties come from the geometry (outside corner radius 2 t_des, inside radius t_des): A, Ix, Iy, Sx, Sy, Zx, Zy, rx, ry and J (Bredt plus 4 corner terms). The design wall is t_des = 0.93 t (ERW A500, A513; AISC 360-22 B4.2) and t for A1085. Weight = A_nominal x 490 pcf using the nominal wall. E = 29,000 ksi, G = 11,200 ksi.
+Rectangular HSS `H x B x t`: `H` in the plane of the truss, `B` across it, `t` the nominal wall. The properties come from the geometry (outside corner radius 2 t_des, inside radius t_des): A, Ix, Iy, Sx, Sy, Zx, Zy, rx, ry and J (Bredt plus 4 corner terms). The design wall is t_des = 0.93 t (ERW A500, A36, A513; AISC 360-22 B4.2) and t for A1085. Grades: A500 Gr. C 50/62 ksi, A500 Gr. B 46/58, A36 36/58 (assume A36 for unmarked stock), A1085 50/65, A513 32/45 typical (Fy/Fu). Weight = A_nominal x 490 pcf using the nominal wall. E = 29,000 ksi, G = 11,200 ksi.
 
 Verified against the AISC Steel Construction Manual values: HSS4x4x1/4 A 3.37, I 7.80, S 3.90, r 1.52, 12.21 plf; HSS6x6x3/8 I 39.5; HSS2x2x1/8 A 0.840, I 0.486, 3.05 plf (tests/steel/section.test.ts, within 1 to 2 %).
 
