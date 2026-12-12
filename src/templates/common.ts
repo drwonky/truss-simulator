@@ -338,6 +338,28 @@ export function commonParams(overrides: {
       step: 6,
       visibleWhen: STEEL_ON,
     },
+    steelStockFt: {
+      type: 'string',
+      title: 'Steel stock length',
+      description: 'Steel: length of the tube bars the cut list is nested into (20 ft is what local yards usually sell). Affects the cut list and take-off only.',
+      group: 'Steel cut list',
+      enum: ['20', '24'],
+      enumLabels: ['20 ft', '24 ft'],
+      default: '20',
+      visibleWhen: STEEL_ON,
+    },
+    steelKerf: {
+      type: 'number',
+      title: 'Saw kerf',
+      description: 'Steel: width of the saw cut lost between two pieces cut from one bar. Affects the cut list and take-off only.',
+      group: 'Steel cut list',
+      unit: 'length',
+      default: 0.125,
+      minimum: 0,
+      maximum: 0.25,
+      step: 0.0625,
+      visibleWhen: STEEL_ON,
+    },
   };
   for (const k of overrides.omit ?? []) delete all[k];
   return all;

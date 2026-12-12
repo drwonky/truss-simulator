@@ -4,7 +4,8 @@ import { buildReport, type ReportInput } from '@/report/data';
 import { reportToObject } from '@/report/json';
 import { ascii, buildPdf } from '@/report/pdf';
 import type { ReportBlock, Report } from '@/report/types';
-import { steelStockLengthFt, stockLengthFt } from '@/report/cuts';
+import { stockLengthFt } from '@/report/cuts';
+import { riseToAngle } from '@/units';
 
 function make(over: Partial<ReportInput> = {}): { report: Report; input: ReportInput } {
   const input: ReportInput = { templateId: 'fink', params: { material: 'steel' }, loads: defaultLoadInputs(), generatedAt: new Date('2026-03-05T12:00:00'), ...over };
@@ -19,12 +20,8 @@ const table = (r: Report, id: string) => tables(r).find((t) => t.id === id);
 describe('steel report', () => {
   const { report, input } = make();
 
-  it('steel stock lengths are 20 and 24 ft; longer is flagged', () => {
-    expect(steelStockLengthFt(100)).toBe(20);
-    expect(steelStockLengthFt(20 * 12)).toBe(20);
-    expect(steelStockLengthFt(20 * 12 + 1)).toBe(24);
-    expect(steelStockLengthFt(24 * 12 + 1)).toBeNull();
-    expect(stockLengthFt(100)).toBe(8 + 2); // lumber stock is unchanged
+  it('lumber stock lengths are unchanged', () => {
+    expect(stockLengthFt(100)).toBe(8 + 2);
   });
 
   it('lists the tube properties, labelled by size, wall and grade', () => {
@@ -40,20 +37,36 @@ describe('steel report', () => {
     for (const p of pieces) {
       expect(p.steel).toBeDefined();
       expect(p.steel!.weightLb).toBeCloseTo((p.steel!.weightPlf * p.longPoint) / 12, 9);
-      expect([20, 24, null]).toContain(p.stockFt);
+      expect([20, null]).toContain(p.stockFt);
+      expect(p.steel!.bar).toBeGreaterThan(0);
     }
     const first = table(report, 'cutlist')!.rows[0]!;
     expect(first[1]).toMatch(/HSS 2x3x11ga/);
     expect(first[2]).toBe('A500 Gr. C');
   });
 
-  it('flags a bottom chord longer than the 24 ft mill length on a 28 ft truss', () => {
+  it('flags a bottom chord longer than the stock on a 28 ft truss, with the 24 ft hint at 20 ft stock', () => {
     const over = report.data.cutList.filter((p) => p.stockFt === null);
     expect(over.length).toBeGreaterThan(0);
     const rows = table(report, 'cutlist')!.rows;
-    expect(rows.some((r) => /over 24 ft/.test(r[r.length - 1]!))).toBe(true);
+    expect(rows.some((r) => /longer than 20 ft stock, use 24 ft stock or splice|splice or special order/.test(r[r.length - 1]!))).toBe(true);
+    const plan = table(report, 'cutting-plan')!;
+    expect(plan.rows.some((r) => /use 24 ft stock or splice|splice or special order/.test(r[r.length - 1]!))).toBe(true);
+    expect(plan.status!.some((s) => s === 'fail')).toBe(true);
+  });
+
+  it('the cut list names the bar of each piece; the summary adds up the plan', () => {
+    const rows = table(report, 'cutlist')!.rows;
+    expect(rows.some((r) => /^Bar \d+ \(20 ft\)$/.test(r[r.length - 1]!))).toBe(true);
+    const st = report.data.steel!;
+    const plan = table(report, 'cutting-plan')!;
+    expect(plan.rows.length).toBe(st.bars.length);
     const take = table(report, 'takeoff-steel')!;
-    expect(take.rows.some((r) => /over 24 ft/.test(r[2]!))).toBe(true);
+    expect(take.rows.reduce((a, r) => a + Number(r[3]), 0)).toBe(st.bars.length);
+    expect(st.bars.flatMap((b) => b.pieceIds).sort()).toEqual(report.data.cutList.map((p) => p.id).sort());
+    const o = reportToObject(report, input) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(o.steel.weights.bars.length).toBe(st.bars.length);
+    expect(o.steel.weights.kerfIn).toBe(0.125);
   });
 
   it('the total steel weight is the tube plus doublers and appears in the summary', () => {
@@ -109,5 +122,51 @@ describe('steel report with doublers', () => {
     const pdf = Buffer.from(bytes).toString('latin1');
     expect(pdf.startsWith('%PDF-')).toBe(true);
     expect(pdf).toContain(ascii('Welded'));
+  });
+});
+
+describe('steel cutting plan: scissor, 20 ft span, 8.5/12 top, 4/12 bottom, HSS 2x3 chords, 1x2 webs', () => {
+  const plan = (stock: string, over: Record<string, unknown> = {}) => {
+    const { report, input } = make({ templateId: 'scissor', params: { material: 'steel', span: 240, pitch: riseToAngle(8.5), bottomPitch: riseToAngle(4), steelStockFt: stock, ...over } });
+    return { report, input, bars: report.data.steel!.bars };
+  };
+
+  it('20 ft stock: two top chord pieces and two bottom chord pieces need 4 bars of 2x3, all webs fit one bar of 1x2', () => {
+    const { report, bars } = plan('20');
+    const pieces = report.data.cutList;
+    expect(pieces.filter((p) => p.role === 'topChord')).toHaveLength(2);
+    expect(pieces.filter((p) => p.role === 'bottomChord')).toHaveLength(2);
+    const chordBars = bars.filter((b) => b.tube.startsWith('HSS 2x3'));
+    const webBars = bars.filter((b) => b.tube.startsWith('HSS 1x2'));
+    expect(chordBars).toHaveLength(4);
+    expect(chordBars.every((b) => b.pieceIds.length === 1)).toBe(true);
+    expect(webBars).toHaveLength(1);
+    expect(webBars[0]!.pieceIds).toHaveLength(5);
+    expect(webBars[0]!.usedIn).toBeLessThan(240);
+  });
+
+  it('24 ft stock: the two bottom chord pieces share a bar', () => {
+    const { bars } = plan('24');
+    const chordBars = bars.filter((b) => b.tube.startsWith('HSS 2x3'));
+    expect(chordBars).toHaveLength(3);
+    expect(chordBars.some((b) => b.pieceIds.length === 2)).toBe(true);
+    for (const b of bars) expect(b.stockIn).toBe(288);
+  });
+
+  it('stock length and kerf do not change the geometry or the analysis', () => {
+    const a = plan('20', { steelKerf: 0 }).report;
+    const b = plan('24', { steelKerf: 0.25 }).report;
+    expect(b.data.cutList.map((p) => p.longPoint)).toEqual(a.data.cutList.map((p) => p.longPoint));
+    expect(b.data.steel!.tubeWeightLb).toBeCloseTo(a.data.steel!.tubeWeightLb, 9);
+    expect(JSON.stringify(b.data.checks.members)).toBe(JSON.stringify(a.data.checks.members));
+  });
+
+  it('round-trips the settings through the report JSON', () => {
+    const { report, input } = plan('24', { steelKerf: 0.1875 });
+    const o = reportToObject(report, input) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(o.input.params.steelStockFt).toBe('24');
+    expect(o.input.params.steelKerf).toBe(0.1875);
+    expect(o.steel.weights.stockFt).toBe(24);
+    expect(o.steel.weights.kerfIn).toBe(0.1875);
   });
 });

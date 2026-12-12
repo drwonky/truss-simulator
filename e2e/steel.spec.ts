@@ -34,6 +34,8 @@ for (const [name, url] of Object.entries(targets)) {
       await page.goto(url);
       await expect(page.locator('#game canvas')).toBeVisible();
       await chooseSteel(page);
+      await expect(page.getByLabel('Saw kerf', { exact: true })).toBeVisible();
+      await pick(page, 'Steel stock length', '24');
 
       // Checks tab: steel labels, AISC governing check, welded joints
       await page.getByRole('tab', { name: 'Checks' }).click();
@@ -69,6 +71,8 @@ for (const [name, url] of Object.entries(targets)) {
       expect(obj.steel.sections.length).toBeGreaterThanOrEqual(2);
       expect(obj.input.steelJoint.doubler.mode).toBe('all');
       expect(obj.steel.weights.doublerWeightLb).toBeGreaterThan(0);
+      expect(obj.steel.weights.stockFt).toBe(24);
+      expect(obj.steel.weights.bars.length).toBeGreaterThan(0);
       expect(errors).toEqual([]);
     });
 

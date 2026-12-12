@@ -75,4 +75,19 @@ describe('steel template parameters', () => {
     expect(input.params.material).toBeUndefined();
     expect(input.steelJoint?.doubler.mode).toBe('off');
   });
+
+  it('has a steel stock length (20 ft default) and saw kerf (0.125 in default); designs saved without them still load', () => {
+    const d = defaultParams(fink.paramSchema);
+    expect(d.steelStockFt).toBe('20');
+    expect(d.steelKerf).toBe(0.125);
+    const { input, notices } = normalizeInput({ templateId: 'fink', params: { material: 'steel' }, loads: defaultLoadInputs() });
+    expect(input.params.material).toBe('steel');
+    expect(input.params.steelStockFt).toBeUndefined();
+    expect(notices).toEqual([]);
+    const kept = normalizeInput({ templateId: 'fink', params: { material: 'steel', steelStockFt: '24', steelKerf: 0.0625 }, loads: defaultLoadInputs() });
+    expect(kept.input.params.steelStockFt).toBe('24');
+    expect(kept.input.params.steelKerf).toBe(0.0625);
+    const bad = normalizeInput({ templateId: 'fink', params: { material: 'steel', steelKerf: 1 }, loads: defaultLoadInputs() });
+    expect(bad.input.params.steelKerf).toBeUndefined();
+  });
 });

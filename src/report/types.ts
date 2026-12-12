@@ -23,6 +23,28 @@ export interface ReportColumn {
   align?: Align;
 }
 
+/** One stock bar of the steel cutting plan. */
+export interface SteelBar {
+  /** Bar number, from 1, across all tubes. */
+  bar: number;
+  tube: string;
+  grade: string;
+  /** Stock length, ft; null for an over-length piece that has a bar of its own. */
+  stockFt: number | null;
+  /** Length of the bar, in (the piece length for an over-length piece). */
+  stockIn: number;
+  pieceIds: string[];
+  pieceNames: string[];
+  /** Long point of each piece, in. */
+  pieceLengths: number[];
+  /** Pieces plus the kerfs between them, in. */
+  usedIn: number;
+  dropIn: number;
+  oversize: boolean;
+  stockWeightLb: number;
+  cutWeightLb: number;
+}
+
 export type RowStatus = 'ok' | 'fail' | 'head' | undefined;
 
 export type ReportBlock =
@@ -79,7 +101,7 @@ export interface ReportData {
   /** Welded steel joint checks (AISC 360 Chapter K), steel trusses only. */
   steelJoints: SteelJointChecks | null;
   /** Steel trusses: tube and doubler plate weights, lb (self-weight is already in the dead load). */
-  steel: { tubeWeightLb: number; doublerWeightLb: number; totalWeightLb: number; doublers: { point: number | string; chord: string; thickness: number; width: number; length: number; grade: string; weightLb: number }[] } | null;
+  steel: { tubeWeightLb: number; doublerWeightLb: number; totalWeightLb: number; stockFt: number; kerfIn: number; bars: SteelBar[]; doublers: { point: number | string; chord: string; thickness: number; width: number; length: number; grade: string; weightLb: number }[] } | null;
   progressive: ProgressiveResults;
   walls: WallDesign | null;
   /** The lumber pieces with their trimmed outlines, long and short point lengths and saw settings. */

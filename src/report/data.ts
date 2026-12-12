@@ -35,10 +35,11 @@ import { formatQuantity, trimNumber } from '@/units';
 import { describeEvent, describeOutcome } from '@/ui/failureSequence';
 import { buildVizFrame, type VizSettings } from '@/viz';
 import { memberCalcs } from './calc';
-import { buildCutPieces, groupMembers, steelStockLengthFt, type CutEnd, type CutPiece } from './cuts';
+import { buildCutPieces, groupMembers, type CutEnd, type CutPiece } from './cuts';
+import { nestPieces } from './nesting';
 import { boundsOf, engineeringDrawing } from './drawing';
 import { deg, ftIn, inch, isoDate, n0, n2, nd, okText, pct, ratio, riseOver12, signed } from './format';
-import type { Report, ReportBlock, ReportColumn, ReportData, ReportSection, RowStatus } from './types';
+import type { Report, ReportBlock, ReportColumn, ReportData, ReportSection, RowStatus, SteelBar } from './types';
 
 export const APP_NAME = 'Roof Truss Simulator';
 export const DISCLAIMER =
@@ -322,39 +323,99 @@ function steelInputBlocks(truss: TrussModel, input: ReportInput): ReportBlock[] 
   return blocks;
 }
 
-/** Tube and doubler plate weights of a steel truss, lb (null for wood). */
-function steelSummary(pieces: CutPiece[], joints: SteelJointChecks | null): ReportData['steel'] {
-  if (!pieces.some((p) => p.steel)) return null;
-  const tube = pieces.reduce((s, p) => s + (p.steel?.weightLb ?? 0), 0);
+/** Cutting plan of the steel pieces: nest them into stock bars, number the bars and record the bar on each piece. */
+function nestSteel(pieces: CutPiece[], stockFt: number, kerf: number, joints: SteelJointChecks | null): { pieces: CutPiece[]; steel: ReportData['steel'] } {
+  const steelPieces = pieces.filter((p) => p.steel);
+  if (steelPieces.length === 0) return { pieces, steel: null };
+  const keyOf = (p: CutPiece): string => `${steelSizeLabelShort(p.section)}|${getSteelGrade(p.lumber).label}`;
+  const byId = new Map(steelPieces.map((p) => [p.id, p]));
+  const nested = nestPieces(steelPieces.map((p) => ({ id: p.id, length: p.longPoint, key: keyOf(p) })), stockFt * 12, kerf);
+  const bars: SteelBar[] = nested.map((b, i) => {
+    const first = byId.get(b.pieceIds[0]!)!;
+    const ps = b.pieceIds.map((id) => byId.get(id)!);
+    const plf = first.steel!.weightPlf;
+    return {
+      bar: i + 1,
+      tube: steelSizeLabelShort(first.section),
+      grade: getSteelGrade(first.lumber).label,
+      stockFt: b.oversize ? null : stockFt,
+      stockIn: b.stockLength,
+      pieceIds: b.pieceIds,
+      pieceNames: ps.map((p) => p.memberNames.join(' + ')),
+      pieceLengths: ps.map((p) => p.longPoint),
+      usedIn: b.used,
+      dropIn: b.drop,
+      oversize: b.oversize,
+      stockWeightLb: (plf * b.stockLength) / 12,
+      cutWeightLb: ps.reduce((a, p) => a + p.steel!.weightLb, 0),
+    };
+  });
+  const barOf = new Map<string, SteelBar>();
+  for (const b of bars) for (const id of b.pieceIds) barOf.set(id, b);
+  const out = pieces.map((p): CutPiece => {
+    const b = barOf.get(p.id);
+    return b && p.steel ? { ...p, stockFt: b.stockFt, steel: { ...p.steel, bar: b.bar } } : p;
+  });
+  const tube = steelPieces.reduce((s, p) => s + (p.steel?.weightLb ?? 0), 0);
   const doublers = (joints?.envelope ?? []).flatMap((j) => (j.doubler ? [{ point: j.point ?? j.node, chord: j.chord ?? '', thickness: j.doubler.thickness, width: j.doubler.width, length: j.doubler.length, grade: j.doubler.grade, weightLb: j.doubler.weightLb }] : []));
   const plates = doublers.reduce((s, d) => s + d.weightLb, 0);
-  return { tubeWeightLb: tube, doublerWeightLb: plates, totalWeightLb: tube + plates, doublers };
+  return { pieces: out, steel: { tubeWeightLb: tube, doublerWeightLb: plates, totalWeightLb: tube + plates, doublers, stockFt, kerfIn: kerf, bars } };
 }
 
-function steelTakeoffBlocks(pieces: CutPiece[], steel: ReportData['steel']): ReportBlock[] {
+/** Text for the stock column of a steel piece: its bar, or why it has none. */
+function steelBarText(p: CutPiece, bars: SteelBar[] | undefined, stockFt: number): string {
+  const b = bars?.find((x) => x.bar === p.steel?.bar);
+  if (!b) return '';
+  if (!b.oversize) return `Bar ${b.bar} (${b.stockFt} ft)`;
+  return stockFt === 20 && p.longPoint <= 24 * 12 + 1e-9 ? `Bar ${b.bar}: longer than 20 ft stock, use 24 ft stock or splice` : `Bar ${b.bar}: longer than stock, splice or special order`;
+}
+
+function steelTakeoffBlocks(steel: ReportData['steel']): ReportBlock[] {
   if (!steel) return [];
-  const take = new Map<string, { size: string; grade: string; stock: string; stockNum: number; count: number; stockLen: number; cutWeight: number; stockWeight: number }>();
-  for (const p of pieces) {
-    if (!p.steel) continue;
-    const stock = p.stockFt !== null ? `${p.stockFt} ft` : 'over 24 ft (splice or special order)';
-    const key = `${p.section}|${p.lumber}|${stock}`;
-    const len = p.stockFt !== null ? p.stockFt * 12 : p.longPoint;
-    const cur = take.get(key) ?? { size: steelSizeLabelShort(p.section), grade: getSteelGrade(p.lumber).label, stock, stockNum: p.stockFt ?? 1000, count: 0, stockLen: 0, cutWeight: 0, stockWeight: 0 };
-    cur.count += 1;
-    cur.stockLen += len;
-    cur.cutWeight += p.steel.weightLb;
-    cur.stockWeight += (p.steel.weightPlf * len) / 12;
-    take.set(key, cur);
-  }
-  const rows = [...take.values()].sort((a, b) => a.size.localeCompare(b.size) || a.stockNum - b.stockNum);
+  const groups = new Map<string, SteelBar[]>();
+  for (const b of steel.bars) groups.set(`${b.tube}|${b.grade}`, [...(groups.get(`${b.tube}|${b.grade}`) ?? []), b]);
+  const sums = [...groups.values()].map((bs) => {
+    const first = bs[0]!;
+    const over = bs.some((b) => b.oversize);
+    return {
+      over,
+      row: [
+        first.tube,
+        first.grade,
+        `${steel.stockFt} ft${over ? ' (and over-length pieces)' : ''}`,
+        String(bs.length),
+        nd(bs.reduce((a, b) => a + b.stockIn, 0) / 12, 2),
+        nd(bs.reduce((a, b) => a + b.stockWeightLb, 0), 1),
+        nd(bs.reduce((a, b) => a + b.cutWeightLb, 0), 1),
+        nd(bs.reduce((a, b) => a + b.dropIn, 0) / 12, 2),
+      ],
+    };
+  });
   const blocks: ReportBlock[] = [
     table(
       'takeoff-steel',
-      'Material take-off for one truss: steel tube to buy',
-      [L('Tube'), L('Grade'), L('Stock length'), R('Pieces'), R('Total stock (ft)'), R('Weight of the cut pieces (lb)'), R('Weight of the stock (lb)')],
-      rows.map((t) => [t.size, t.grade, t.stock, String(t.count), nd(t.stockLen / 12, 2), nd(t.cutWeight, 1), nd(t.stockWeight, 1)]),
-      rows.map((t) => (t.stockNum === 1000 ? 'fail' : undefined)),
-      'One tube per piece from the smallest standard mill length that holds its long point (20 or 24 ft); a piece longer than 24 ft is flagged and needs a splice or special order. No offcuts are reused and no kerf or waste is included. Weights use 490 pcf and the nominal wall.',
+      'Material take-off for one truss: steel tube bars to buy',
+      [L('Tube'), L('Grade'), L('Stock length'), R('Bars'), R('Total stock (ft)'), R('Weight of the stock (lb)'), R('Weight of the cut pieces (lb)'), R('Total drop (ft)')],
+      sums.map((x) => x.row),
+      sums.map((x) => (x.over ? 'fail' : undefined)),
+      `The cut pieces are nested into ${steel.stockFt} ft bars of one tube size, wall and grade (first-fit decreasing on the long point, ${trimNumber(steel.kerfIn, 4)} in of saw kerf between cuts; set both in the Template tab). Drop = the offcut left on each bar; it is not reused for another tube. A piece longer than the stock is flagged and gets a bar of its own (splice or special order). Weights use 490 pcf and the nominal wall. Quantities are for one truss.`,
+    ),
+    table(
+      'cutting-plan',
+      'Cutting plan for one truss: the pieces cut from each bar',
+      [R('Bar'), L('Tube'), L('Grade'), R('Stock (ft)'), L('Pieces, in cut order (long point, in)'), R('Used incl. kerf (in)'), R('Drop (in)'), L('Note')],
+      steel.bars.map((b) => [
+        String(b.bar),
+        b.tube,
+        b.grade,
+        b.oversize ? '-' : String(b.stockFt),
+        b.pieceIds.map((id, i) => `${id} ${b.pieceNames[i]} (${nd(b.pieceLengths[i]!, 4)})`).join(', '),
+        nd(b.usedIn, 3),
+        nd(b.dropIn, 3),
+        b.oversize ? (steel.stockFt === 20 && b.usedIn <= 24 * 12 + 1e-9 ? 'longer than 20 ft stock: use 24 ft stock or splice' : 'longer than stock: splice or special order') : '',
+      ]),
+      steel.bars.map((b) => (b.oversize ? 'fail' : undefined)),
+      'Pieces are listed longest first, which is the order to cut them from the bar. Used = the sum of the long points plus one kerf between consecutive cuts.',
     ),
   ];
   if (steel.doublers.length > 0) {
@@ -502,8 +563,8 @@ function cutText(e: CutEnd): string {
   return `${ang.map((a) => `${nd(a, 1)}°`).join(' + ')}${e.longFace ? ` (long: ${FACE_LABEL[e.longFace]})` : ''}`;
 }
 
-function stockText(p: CutPiece): string {
-  if (p.steel) return p.stockFt !== null ? `${p.stockFt} ft` : 'over 24 ft: splice or special order';
+function stockText(p: CutPiece, steel: ReportData['steel']): string {
+  if (p.steel) return steelBarText(p, steel?.bars, steel?.stockFt ?? 20);
   return p.stockFt !== null ? `${p.stockFt} ft` : 'over 20 ft: splice or special order';
 }
 
@@ -596,7 +657,7 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
     nd(p.shortPoint, 4),
     cutText(p.start),
     cutText(p.end),
-    stockText(p),
+    stockText(p, steel),
   ]);
   blocks.push(
     table(
@@ -605,7 +666,7 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
       [L('Piece'), L('Role, size'), L('Lumber / steel'), L('Made of'), L('Points'), R('Centerline (in)'), R('Long point (ft-in)'), R('Long point (in)'), R('Short point (in)'), L('Left end cut'), L('Right end cut'), L('Stock')],
       cutRows,
       undefined,
-      'Long point = the length of board to cut from: the overall length of the trimmed outline from the longest point of one end to the longest point of the other, rounded up to the next 1/16 in. Short point = the distance between the two short points (the innermost corners of the end cuts), to the nearest 1/16 in; with square ends both equal the centerline length. Centerline = working point to working point, for reference. Miter angles are from square, as set on a miter saw: 0° is a square cut, a plumb cut on a 12/12 rafter is 45°; the saw is set with the board lying flat on its wide face. "long: upper" means the long point is on the upper edge of the board as drawn (lower, left, right likewise; the board is read left to right, a vertical piece bottom to top, so "Left end" is its lower end). Two angles are a double cut: the first is the cut against the chord face, the second the miter against the neighbouring web. Cuts steeper than about 50° are beyond most miter saws; lay them out with a square and cut them with a circular saw. Add the shop kerf and any plate or bolt clearance. Stock = the smallest standard length that holds the long point (8, 10, 12, 14, 16, 18 or 20 ft); over 20 ft needs a splice or special order, none is added here.',
+      'Long point = the length of board to cut from: the overall length of the trimmed outline from the longest point of one end to the longest point of the other, rounded up to the next 1/16 in. Short point = the distance between the two short points (the innermost corners of the end cuts), to the nearest 1/16 in; with square ends both equal the centerline length. Centerline = working point to working point, for reference. Miter angles are from square, as set on a miter saw: 0° is a square cut, a plumb cut on a 12/12 rafter is 45°; the saw is set with the board lying flat on its wide face. "long: upper" means the long point is on the upper edge of the board as drawn (lower, left, right likewise; the board is read left to right, a vertical piece bottom to top, so "Left end" is its lower end). Two angles are a double cut: the first is the cut against the chord face, the second the miter against the neighbouring web. Cuts steeper than about 50° are beyond most miter saws; lay them out with a square and cut them with a circular saw. Add the shop kerf and any plate or bolt clearance. Stock = for lumber, the smallest standard length that holds the long point (8, 10, 12, 14, 16, 18 or 20 ft); over 20 ft needs a splice or special order, none is added here. For steel tube it is the bar the piece is cut from (see the cutting plan).',
     ),
   );
   const take = new Map<string, { size: string; lumber: string; stock: string; stockNum: number; count: number; length: number; bf: number }>();
@@ -634,7 +695,7 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
       ),
     );
   }
-  blocks.push(...steelTakeoffBlocks(pieces, steel));
+  blocks.push(...steelTakeoffBlocks(steel));
   return { id: 'geometry', title: 'Dimensions and cut list', blocks };
 }
 
@@ -1324,11 +1385,13 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   const frame = buildVizFrame(run, truss, SKETCH_SETTINGS, joints ?? undefined, progressive, out.steelJoints ?? undefined);
   const sketchCommands = renderFrame(frame, DEFAULT_SKETCH_STYLE);
   const depthOf = (id: string): number => run.ctx.members[id]?.d ?? 3.5;
-  const cutList = buildCutPieces({ truss, depthOf, groups: groupMembers(truss) }).map((p): CutPiece => {
+  const stockFt = Number(params.steelStockFt) === 24 ? 24 : 20;
+  const kerf = typeof params.steelKerf === 'number' && Number.isFinite(params.steelKerf) ? Math.max(0, params.steelKerf) : 0.125;
+  const rawPieces = buildCutPieces({ truss, depthOf, groups: groupMembers(truss) }).map((p): CutPiece => {
     const sec = run.ctx.members[p.memberIds[0]!]?.steel?.sec;
-    return sec ? { ...p, stockFt: steelStockLengthFt(p.longPoint), steel: { weightPlf: sec.weightPlf, weightLb: (sec.weightPlf * p.longPoint) / 12 } } : p;
+    return sec ? { ...p, steel: { weightPlf: sec.weightPlf, weightLb: (sec.weightPlf * p.longPoint) / 12 } } : p;
   });
-  const steel = steelSummary(cutList, out.steelJoints ?? null);
+  const { pieces: cutList, steel } = nestSteel(rawPieces, stockFt, kerf, out.steelJoints ?? null);
   const eng = engineeringDrawing(truss, depthOf, cutList);
   const drawings = {
     sketch: { commands: sketchCommands, bounds: boundsOf(sketchCommands), ...(frame.legend ? { legend: frame.legend } : {}) },
