@@ -1,11 +1,14 @@
 # The design report (PDF and JSON)
 
-Two buttons at the top of the **Results** tab, above the member table and its CSV download, download everything the app knows about the truss on screen:
+Three buttons at the top of the **Results** tab, above the member table and its CSV download, download everything the app knows about the truss on screen:
 
-- **Download report (PDF)**: a printable report with the drawings, dimensions, cut list, every calculation and every check.
+- **Download report (PDF)**: a printable report with the drawings, dimensions, cut list, every calculation and every check, and the shop drawing at the end.
+- **Shop drawing (PDF)**: only the [shop drawing](#shop-drawing): a dimensioned assembly elevation and a detail sheet for every piece, to build the truss from.
 - **Download data (JSON)**: the same design as data, for your own spreadsheets or scripts.
 
-Both work on a phone or tablet as well as on a computer; the file goes to your browser's downloads. The PDF is made on your own device (nothing is sent anywhere), and it takes a second or two. The file name is `truss-report-<truss type>-<date>.pdf`, for example `truss-report-fink-2026-12-04.pdf`.
+Under the buttons, **Preview the shop drawing (assembly sheet)** opens the assembly sheet right in the page (made when you open it; **Refresh preview** draws it again after you change the design).
+
+All of them work on a phone or tablet as well as on a computer; the file goes to your browser's downloads. The PDF is made on your own device (nothing is sent anywhere), and it takes a second or two. The file name is `truss-report-<truss type>-<date>.pdf`, for example `truss-report-fink-2026-12-04.pdf`; the shop drawing is `truss-shop-drawing-fink-2026-12-04.pdf`.
 
 The report follows the tabs as they are right now: the template and its parameters, lumber, loads, joint type (plates or bolts), heel fixity, the deflection limits on the Checks tab (the bearing length is the template's Bearing (wall plate) width), and the wall you set up on the Walls & Beams tab.
 
@@ -25,6 +28,7 @@ Letter size, landscape. Every page has a page number ("Page 3 of 22") and the fo
 | Walls & Beams | The same results as the tab: load on the wall, the stud wall checks or the beam and post sizing, the connection details, the alternatives, rafter thrust notes and the assumptions. |
 | Progressive failure | The order in which things give way as the load grows to the full value, if anything does, and whether the truss stands or collapses. A truss that holds says so. |
 | Method, limits and code references | NDS 2024, ANSI/TPI 1-2014, ASCE 7-22, ESR-1988 (MiTek MT20) and the IRC provisions the program uses, a short description of the method, and what is not modelled. |
+| Shop drawing | The sheets of the shop drawing (below), after the method and references, each on a page of its own with its own title block. |
 
 Long tables continue on the next page and repeat their header row; rows that fail are shaded red.
 
@@ -45,6 +49,38 @@ Columns: **Long point** is the length of board to cut from (longest point of one
 **Stock** is the smallest standard length (8, 10, 12, 14, 16, 18, 20 ft) that holds the long point; a piece over 20 ft is flagged "splice or special order" (no splice is added). The take-off counts stock boards per size, grade and stock length, with board feet from the stock length. Quantities are for one truss; multiply by the number of trusses in the building.
 
 **Steel tube** is nested instead: the pieces of one tube size, wall and grade are packed into bars of the chosen stock length (20 ft by default, or 24 ft) first-fit decreasing on the long point, with the saw kerf (0.125 in by default) lost between cuts, so the short webs share bars. The Stock column then reads "Bar 3 (20 ft)". The take-off lists, per tube and grade, the bars to buy, the stock footage and weight, the weight of the cut pieces and the total drop; the cutting plan lists each bar with its pieces in cut order, the length used including kerf and the drop. A chord piece longer than the stock is spliced (two segments nested separately, joined by plates, see Steel) unless the setting is off; otherwise it gets its own bar, flagged "splice or special order". Drops are not reused.
+
+## Shop drawing
+
+The shop drawing is what a fabricator cuts and assembles from. Its sheets are Letter landscape, each with a frame and a title block (truss, material, sheet name, scale, date, "sheet 2 of 6"). Everything is a vector drawing, and every number comes from the cut list above: a length or angle on a sheet is the same value as in the cut list, never worked out a second time (cut face lengths and layout marks are measured on the same trimmed outlines). Lengths are in feet, inches and sixteenths (12'-6 1/2"); angles are to 0.1 degree. It works for wood trusses and for steel (HSS) trusses.
+
+**Sheet 1, assembly elevation.** The whole truss to a standard scale (1:48, 1:60 and so on, printed at 100 percent), with the dimensions of the dimensioned drawing and:
+
+- a callout for every piece, joined to the board by a leader line: the piece id (P1, P2 ...), its name, the **long point** length, and the saw angle from square at the left (L) and right (R) end (`sq` is a square cut, two angles joined by `+` are a double cut);
+- the panel points in circles, the member names along the boards, the bearings;
+- **pitch triangles** with the rise per 12 of run and the angle to horizontal, one for each different chord slope;
+- the **included angle at the heel and at the peak**;
+- the span out to out of the wall faces, the overhangs, the overall length, the **heel height at the outside face of the wall** (bottom of the bottom chord to top of the top chord, the usual truss industry heel height, as in the key dimensions) and the **overall height** (bearing level to the top of the boards at the peak). Dimensions between panel points run along the top and bottom chords.
+
+The callouts are placed in free space, away from the boards and from each other; where there is no room a leader reaches to the piece. The tables on the next sheet are always complete.
+
+**Sheet 2, dimensions and piece schedule** (more sheets if the tables are long):
+
+- key dimensions (span, overall length, overhangs, heel height, rise, overall height, pitch);
+- **panel points**: horizontal distance **from the outside face of the left wall** (X) and height **above the bearing level** (Y, the bottom of the bottom chord at the heel), measured to the working points where member centerlines meet. These are the numbers to mark out a layout table with;
+- the **piece schedule**: every piece with its material, long point, short point, centerline, the cut at each end (angle, and the edge that holds the long point), angle to horizontal and stock length;
+- the **angle of every member to horizontal** (degrees and rise per 12) and the **included angles at the joints** between neighbouring members (the angle outside the roof, and straight-through pairs, are left out).
+
+**Sheets 3 onward, piece details.** One drawing for each *distinct* piece, laid flat and horizontal, several to a sheet, at a scale noted on each piece (1:20, 1:6 ...). Identical pieces are combined with a quantity, and **mirror images** are combined too: the left and right top chord of a Fink are one drawing, "quantity 2", with a note "P2 opposite hand, the mirror image". Each piece shows:
+
+- the material (lumber size, species and grade with the actual dressed size, or HSS size, wall and ASTM grade, and the weight of a steel piece);
+- the **long point**, **short point** and **centerline** length and the **depth**, as dimension lines under the board, and the angle of the board to horizontal;
+- at each end, an **enlarged view of the cut** with the **saw angle from square** written at each cut face, a dashed line square to the board through the long point, the long point as a filled dot and the short point as an open dot, and in words: the saw angle, the **angle measured on the piece** (at the long point, and at the short point), the **length of the cut face** across the board, what it is cut against, and which edge of the board holds the long point. A **double cut** gives both angles, both face lengths and the angle of the point between the two cuts;
+- for **chords**, the **layout marks**: the panel points along the piece, measured along the board from its **left long point** (a chain of dimensions above the board, and a table), with the web or other piece that lands there and where its cut face lands on the chord (from and to). For the opposite-hand piece of a mirrored pair, measure the layout marks from its right long point.
+
+**Reading the cut angles.** The saw angle is the miter angle on the saw: 0 is a square cut, and a plumb cut on a 12/12 rafter is 45. The angle measured on the piece is the angle you read with a bevel gauge between the cut edge and the long edge of the board: 90 less the saw angle at the long point (an acute angle), 90 plus the saw angle at the short point. Cuts steeper than about 50 degrees are beyond most miter saws.
+
+The shop drawing is an educational output like the rest of the report. It is **not** a truss design drawing under ANSI/TPI 1 and does not show plates, plate locations, bracing, lifting points or tolerances.
 
 ## What is in the JSON
 

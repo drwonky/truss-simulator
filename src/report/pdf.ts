@@ -9,6 +9,8 @@
  */
 import type { jsPDF } from 'jspdf';
 import type { DrawCommand } from '@/viz/types';
+import { buildShopDrawing, shopInputFromReport } from './shopDrawing';
+import { drawShopSheets } from './shopPdf';
 import type { Report, ReportBlock, ReportDrawing, ReportSection, RowStatus } from './types';
 
 type TableBlock = Extract<ReportBlock, { kind: 'table' }>;
@@ -569,7 +571,8 @@ export async function buildPdf(report: Report, options: { compress?: boolean } =
   for (const b of summary.blocks) drawBlock(L, b, report, 0.6);
 
   // Contents (filled in at the end: the page numbers are not known yet).
-  const tocLines = rest.length + 1;
+  const shop = buildShopDrawing(shopInputFromReport(report));
+  const tocLines = rest.length + 1 + (shop.sheets.length > 0 ? 1 : 0);
   L.ensure(tocLines * 12 + 30);
   const toc = { page: L.page, y: L.y };
   L.y += tocLines * 12 + 22;
@@ -582,6 +585,14 @@ export async function buildPdf(report: Report, options: { compress?: boolean } =
     for (const b of s.blocks) drawBlock(L, b, report, s.id === 'drawings' ? 0.7 : 0.9);
   }
 
+  // Shop drawing sheets (assembly, tables, piece details), each on a page of its own.
+  if (shop.sheets.length > 0) {
+    L.newPage();
+    L.setSection('Shop drawing');
+    L.starts.set('shop', L.page);
+    drawShopSheets(doc, shop, drawCommandsPdf, () => L.newPage());
+  }
+
   // Contents list on the cover.
   doc.setPage(toc.page);
   let ty = toc.y;
@@ -591,7 +602,7 @@ export async function buildPdf(report: Report, options: { compress?: boolean } =
   doc.text('Contents', MARGIN, ty + 8);
   ty += 20;
   doc.setFontSize(8.5);
-  const entries: [string, number][] = [[summary.title, 1], ...rest.map((s): [string, number] => [s.title, L.starts.get(s.id) ?? 1])];
+  const entries: [string, number][] = [[summary.title, 1], ...rest.map((s): [string, number] => [s.title, L.starts.get(s.id) ?? 1]), ...(shop.sheets.length > 0 ? [['Shop drawing', L.starts.get('shop') ?? 1] as [string, number]] : [])];
   for (const [title, page] of entries) {
     doc.setFont('helvetica', 'normal');
     setInk(doc, INK);

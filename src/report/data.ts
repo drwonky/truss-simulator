@@ -537,7 +537,7 @@ function steelTakeoffBlocks(steel: ReportData['steel']): ReportBlock[] {
 /* Geometry, cut list                                                  */
 /* ------------------------------------------------------------------ */
 
-interface KeyDims {
+export interface KeyDims {
   span: number | null;
   /** Industry heel height at the outside face of the left wall: bottom of the bottom chord to top of the top chord (null if unknown). */
   heelEdge: number | null;
@@ -577,7 +577,7 @@ function heelEdgeHeight(truss: TrussModel, face: number | undefined): number | n
   return top - (edgeAt('bottomChord', -1) ?? 0);
 }
 
-function keyDimensions(truss: TrussModel): KeyDims {
+export function keyDimensions(truss: TrussModel): KeyDims {
   const xs = truss.nodes.map((n) => n.x);
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);

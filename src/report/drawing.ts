@@ -61,7 +61,37 @@ export function boundsOf(commands: readonly DrawCommand[]): DrawingBounds {
   return { x0, x1, y0, y1 };
 }
 
-export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string) => number, pieces: readonly CutPiece[] = []): DrawingResult {
+/** Drawing helpers handed to `EngineeringOptions.extra`: the same scale (T, LW, R) and the same model (y up) to world (y down) mapping the drawing uses. */
+export interface DrawingContext {
+  commands: DrawCommand[];
+  /** Text height, line width and panel point circle radius of this drawing, in. */
+  T: number;
+  LW: number;
+  R: number;
+  minX: number;
+  maxX: number;
+  /** Largest member depth, in. */
+  depthMax: number;
+  /** Model (x, y up) to world (x, y down). */
+  P(x: number, y: number): Pt;
+  line(ax: number, ay: number, bx: number, by: number, width?: number, color?: string, layer?: number): void;
+  stroke(pts: Pt[], width?: number, color?: string, layer?: number): void;
+  fill(poly: Pt[], color: string, layer: number): void;
+  text(x: number, y: number, s: string, size?: number, color?: string, rotation?: number, align?: 'left' | 'center' | 'right', layer?: number): void;
+}
+
+export interface EngineeringOptions {
+  /**
+   * Shop drawing: the right-hand vertical chain ends at the top edge of the boards (`overallHeight`, the true overall
+   * height) instead of the peak working point, and a chain at the left gives the heel height at the outside face of the
+   * wall (`heelHeight`, null when the truss has no heel). Both are captioned.
+   */
+  shop?: { heelHeight: number | null; wallFace: number; overallHeight: number };
+  /** Called after everything else is drawn, to add annotations that need the drawing's scale. */
+  extra?: (ctx: DrawingContext) => void;
+}
+
+export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string) => number, pieces: readonly CutPiece[] = [], options: EngineeringOptions = {}): DrawingResult {
   const cmds: DrawCommand[] = [];
   const node = new Map(truss.nodes.map((n) => [n.id, n]));
   if (truss.nodes.length === 0 || truss.members.length === 0) return { commands: cmds, bounds: { x0: 0, x1: 1, y0: 0, y1: 1 } };
@@ -232,7 +262,7 @@ export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string
       const label = ftIn(b - a);
       const size = T * 0.78;
       if (b - a > label.length * size * CHAR * 1.2) text(x + dir * T * 0.75, (a + b) / 2, label, size, DIM, -Math.PI / 2, 'center', 96);
-      else text(x + dir * T * 0.5, (a + b) / 2, label, size, DIM, 0, dir > 0 ? 'left' : 'right', 96);
+      else text(x + dir * T * 0.85, (a + b) / 2, label, size, DIM, 0, dir > 0 ? 'left' : 'right', 96);
     }
     for (const p of uniq) arrow(p.y === undefined ? x : x, p.y, true);
   };
@@ -272,9 +302,20 @@ export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string
   const vx = maxX + T * 4.5;
   const vItems: { y: number; fromX: number }[] = [{ y: 0, fromX: maxX }, { y: heelY, fromX: maxX }, { y: peak.y, fromX: maxX }];
   vChain(vItems, vx, 1);
-  vChain([{ y: 0, fromX: vx }, { y: peak.y, fromX: vx }], vx + levelGap, 1);
+  const shop = options.shop;
+  const overallTop = shop ? shop.overallHeight : peak.y;
+  vChain([{ y: 0, fromX: vx }, { y: overallTop, fromX: vx }], vx + levelGap, 1);
   // Bearing level line.
   line(minX - T * 2, 0, maxX + T * 2, 0, LW * 0.7, '#9a9486', 20);
+  if (shop) {
+    text(vx + levelGap, overallTop + T * 1.6, 'Overall height', T * 0.7, DIM, 0, 'center', 96);
+    if (shop.heelHeight !== null) {
+      const hx = minX - T * 4.5;
+      vChain([{ y: 0, fromX: shop.wallFace }, { y: shop.heelHeight, fromX: shop.wallFace }], hx, -1);
+      text(hx, -T * 1.8, 'Heel height', T * 0.7, DIM, 0, 'center', 96);
+    }
+  }
+  options.extra?.({ commands: cmds, T, LW, R, minX, maxX, depthMax, P, line, stroke, fill, text });
 
   // Weld splices of steel chords longer than the stock: a bar across the chord at the joint and a label.
   for (const p of pieces) {
