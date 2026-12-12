@@ -279,3 +279,82 @@ describe('shop drawing in general', () => {
     expect(shop.groups.length).toBeGreaterThan(0);
   });
 });
+
+describe('shop drawing of a steel truss with a spliced chord', () => {
+  const report = make('fink', { material: 'steel', span: 252 });
+  const steel = report.data.steel!;
+  const sp = steel.splices[0]!;
+  const shop = buildShopDrawing(shopInputFromReport(report));
+  const piece = report.data.cutList.find((p) => p.id === sp.pieceId)!;
+  const detail = shop.sheets.filter((s) => s.id === 'pieces').flatMap((s) => s.labels).filter((l) => l.pieceId === sp.pieceId);
+
+  it('puts the splice dimension and the segment lengths of the SteelSplice on the piece detail', () => {
+    const dim = detail.find((l) => l.kind === 'splice' && l.text.startsWith('Splice at'))!;
+    expect(dim.text).toBe(`Splice at ${ftIn(sp.at)} from the left long point`);
+    const segs = detail.filter((l) => l.kind === 'segment').map((l) => l.text);
+    expect(segs).toEqual([
+      `a ${sp.segments[0]!.id} ${ftIn(sp.segments[0]!.length)} cut, Bar ${sp.segments[0]!.bar}`,
+      `b ${sp.segments[1]!.id} ${ftIn(sp.segments[1]!.length)} cut, Bar ${sp.segments[1]!.bar}`,
+    ]);
+    const all = texts(shop.sheets.filter((s) => s.id === 'pieces'));
+    for (const l of [dim.text, ...segs]) expect(all).toContain(l);
+    const plates = detail.find((l) => l.kind === 'splice' && l.text.includes('Fillet weld'))!.text;
+    expect(plates).toContain(`${nd(sp.weldSize, 3)} in E70XX, ${nd(sp.weldLength, 3)} in`);
+    for (const pl of sp.plates) expect(plates).toContain(`${pl.qty} x ${pl.label}: ${nd(pl.thickness, 3)} x ${nd(pl.width, 3)} x ${nd(pl.length, 3)} in`);
+  });
+
+  it('shows the bar assignments of the cut list in the piece schedule', () => {
+    const all = texts(shop.sheets.filter((s) => s.id === 'tables'));
+    const cutlist = report.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table' && b.id === 'cutlist');
+    const rows = (cutlist as { rows: string[][] }).rows;
+    for (const p of report.data.cutList) {
+      const stock = rows.find((r) => r[0] === p.id)!.at(-1)!;
+      // The cell may wrap in the table; its first words are always there.
+      expect(all.join(' ')).toContain(stock.split(' ')[0]!);
+    }
+    expect(piece.steel!.splice).toBeDefined();
+    expect(all.some((t) => t.includes(`Bar ${sp.segments[0]!.bar}`))).toBe(true);
+    expect(all.some((t) => t.includes(`Bar ${sp.segments[1]!.bar}`))).toBe(true);
+    expect(all.some((t) => /Bar \d+ \(20 ft\)/.test(t))).toBe(true);
+  });
+
+  it('notes the splice in the callout and the red mark on the assembly sheet', () => {
+    const assembly = shop.sheets[0]!;
+    expect(assembly.labels.find((l) => l.kind === 'callout' && l.pieceId === sp.pieceId)!.text).toContain(`spliced ${ftIn(sp.at)} from L`);
+    expect(texts([assembly])).toContain(`SPLICE ${sp.pieceId}`);
+  });
+
+  it('has a cutting plan sheet after the tables with a row for every bar', () => {
+    const ids = shop.sheets.map((s) => s.id);
+    const k = ids.indexOf('cutting-plan');
+    expect(k).toBeGreaterThan(ids.lastIndexOf('tables') - 1);
+    expect(ids.lastIndexOf('tables')).toBe(k - 1);
+    expect(ids.indexOf('pieces')).toBe(k + 1);
+    const plan = shop.sheets.filter((s) => s.id === 'cutting-plan');
+    const t = texts(plan);
+    for (const b of steel.bars) {
+      expect(plan.flatMap((s) => s.labels).filter((l) => l.kind === 'bar' && l.text.startsWith(`Bar ${b.bar} `)).length).toBe(b.pieceIds.length);
+      expect(t).toContain(String(b.bar));
+      expect(t).toContain(ftIn(b.dropIn));
+    }
+  });
+
+  it('draws pieces with mirrored splices once and keeps others apart', () => {
+    for (const g of shop.groups) {
+      const a = g.rep.piece.steel?.splice;
+      for (const m of g.members) {
+        const b = m.local.piece.steel?.splice;
+        expect(!!a).toBe(!!b);
+        if (a && b) expect([a.at, g.rep.length - a.at].some((v) => Math.abs(v - b.at) < 0.07)).toBe(true);
+      }
+    }
+  });
+});
+
+describe('shop drawing of a wood truss', () => {
+  it('has no cutting plan sheet and no splice text', () => {
+    const shop = buildShopDrawing(shopInputFromReport(make('fink')));
+    expect(shop.sheets.some((s) => s.id === 'cutting-plan')).toBe(false);
+    expect(texts(shop.sheets).filter((t) => /SPLICE|Weld splice|\bBar \d/.test(t))).toEqual([]);
+  });
+});

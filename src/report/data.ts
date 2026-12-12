@@ -415,7 +415,7 @@ function nestSteel(pieces: CutPiece[], stockFt: number, kerf: number, joints: St
 }
 
 /** Text for the stock column of a steel piece: its bar (or bars, spliced), or why it has none. */
-function steelBarText(p: CutPiece, bars: SteelBar[] | undefined, stockFt: number): string {
+export function steelBarText(p: CutPiece, bars: SteelBar[] | undefined, stockFt: number): string {
   const sp = p.steel?.splice;
   if (sp) return `Spliced at ${nd(sp.at, 2)} in from the left long point: ${sp.segments.map((x) => `${x.id} ${nd(x.length, 2)} in, Bar ${x.bar}`).join(' + ')}`;
   const b = bars?.find((x) => x.bar === p.steel?.bar);

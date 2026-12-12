@@ -12,7 +12,9 @@
  *  3. Piece details: each distinct piece (identical pieces and mirror images combined with a
  *     quantity) laid flat with its long point, short point, centerline length, depth, both end cuts
  *     (saw angle from square, angle on the piece, face lengths, which edge holds the long point) and
- *     the layout marks of the panel points along it.
+ *     the layout marks of the panel points along it. A spliced steel chord also gets the splice
+ *     position, its two cut segments with their bars and a splice detail (SteelSplice of the report).
+ *  4. Steel only, after the tables: the cutting plan, one row per stock bar (report.data.steel.bars).
  *
  * Every number is the cut list's (CutPiece from cuts.ts) or measured on its outline (shopGeometry.ts);
  * nothing is cut again here.
@@ -23,7 +25,7 @@ import { getSteelGrade, isSteelSection, parseSteelSection } from '@/steel';
 import type { TrussMember, TrussModel } from '@/model/types';
 import type { DrawCommand, Pt } from '@/viz/types';
 import type { CutEnd, CutPiece } from './cuts';
-import { keyDimensions, type KeyDims } from './data';
+import { keyDimensions, steelBarText, type KeyDims } from './data';
 import { engineeringDrawing, type DrawingContext } from './drawing';
 import { ftIn, nd } from './format';
 import {
@@ -39,13 +41,15 @@ import {
 } from './shopGeometry';
 import { Canvas, CONTENT, ACCENT, BOARD, DIM, GREEN, INK, MUTED, PAGE_H, PAGE_W, RULE, drawTableBand, frameAndTitle, niceScale, simpleTable, wrapText, type Flow, type TableSpec } from './shopCanvas';
 import { obstaclesOf, placeLabels, textWidth, type LabelRequest } from './shopLabels';
-import type { Report } from './types';
+import type { Report, ReportData, SteelSplice } from './types';
 
 const RAD = 180 / Math.PI;
 
 export interface ShopInput {
   truss: TrussModel;
   cutList: CutPiece[];
+  /** Steel nesting and splices of the report (bars, splice plates and checks); null or absent for wood. */
+  steel?: ReportData['steel'];
   /** Actual depth of a member in the plane of the truss, in. */
   depthOf: (memberId: string) => number;
   meta: { templateName: string; templateId: string; date: string; appName: string; appVersion: string };
@@ -54,12 +58,12 @@ export interface ShopInput {
 /** A number or name written on a sheet, with the piece it belongs to, so it can be checked against the cut list. */
 export interface ShopLabel {
   pieceId: string | null;
-  kind: 'callout' | 'long' | 'short' | 'centerline' | 'depth' | 'cut' | 'pitch' | 'joint' | 'mark';
+  kind: 'splice' | 'segment' | 'bar' | 'callout' | 'long' | 'short' | 'centerline' | 'depth' | 'cut' | 'pitch' | 'joint' | 'mark';
   text: string;
 }
 
 export interface ShopSheet {
-  id: 'assembly' | 'tables' | 'pieces';
+  id: 'assembly' | 'tables' | 'cutting-plan' | 'pieces';
   title: string;
   scale: string;
   /** Commands in page points: x right, y down, 792 x 612. */
@@ -76,10 +80,11 @@ export interface ShopDrawing {
 }
 
 export function shopInputFromReport(report: Report): ShopInput {
-  const { truss, cutList, run } = report.data;
+  const { truss, cutList, run, steel } = report.data;
   return {
     truss,
     cutList,
+    steel,
     depthOf: (id) => run.ctx.members[id]?.d ?? 3.5,
     meta: { templateName: report.meta.templateName, templateId: report.meta.templateId, date: report.meta.date, appName: report.meta.appName, appVersion: report.meta.appVersion },
   };
@@ -125,9 +130,28 @@ function materialFull(p: CutPiece): string {
   return `${p.section}  ${lumberLabel(p.lumber)}  (${ftIn(sec.b)} x ${ftIn(sec.d)} actual)`;
 }
 
-function stockText(p: CutPiece): string {
+/** The Stock column. Steel with a cutting plan: the bar text of the cut list (steelBarText), including both segments of a spliced piece. */
+function stockText(p: CutPiece, steel?: ReportData['steel']): string {
+  if (p.steel && steel) {
+    const t = steelBarText(p, steel.bars, steel.stockFt);
+    if (t) return t;
+  }
   const limit = p.steel ? 24 : 20;
   return p.stockFt !== null ? `${p.stockFt} ft` : `over ${limit} ft: splice or special order`;
+}
+
+const RED = '#b3261e';
+
+const spliceOf = (steel: ReportData['steel'] | undefined, p: CutPiece): SteelSplice | undefined => steel?.splices.find((x) => x.pieceId === p.id);
+
+/** Pieces group together only when their splices are at the same place (mirrored for a mirrored piece). */
+function spliceCompatible(a: LocalPiece, b: LocalPiece, relation: PieceGroup['members'][number]['relation']): boolean {
+  const sa = a.piece.steel?.splice;
+  const sb = b.piece.steel?.splice;
+  if (!sa && !sb) return true;
+  if (!sa || !sb) return false;
+  const reversed = relation === 'turned' || relation === 'mirror';
+  return Math.abs((reversed ? a.length - sa.at : sa.at) - sb.at) < 0.07;
 }
 
 /* ------------------------------------------------------------------ */
@@ -260,10 +284,12 @@ function assemblySheet(input: ShopInput, locals: LocalPiece[], kd: KeyDims): Sho
     for (const lp of order) {
       const p = lp.piece;
       const head = `${p.id}  ${pieceName(p)}`;
-      const full = [head, ftIn(p.longPoint), `L ${endShort(p.start)}   R ${endShort(p.end)}`];
+      const sp = p.steel?.splice;
+      const spliced = sp ? [`spliced ${ftIn(sp.at)} from L`] : [];
+      const full = [head, ftIn(p.longPoint), `L ${endShort(p.start)}   R ${endShort(p.end)}`, ...spliced];
       requests.push({
         id: p.id,
-        variants: [full, [head, ftIn(p.longPoint)], [`${p.id}  ${ftIn(p.longPoint)}`]],
+        variants: [full, [head, ftIn(p.longPoint), ...spliced], [head, ftIn(p.longPoint)], [`${p.id}  ${ftIn(p.longPoint)}`]],
         size,
         target: segs.get(lp)!,
         outline: boards[locals.indexOf(lp)]!,
@@ -316,6 +342,7 @@ function assemblySheet(input: ShopInput, locals: LocalPiece[], kd: KeyDims): Sho
   c.commands.push(...cmds);
   const notes = [
     'Callouts: piece id and name, long point (board length to cut from), then the saw angle from square at the left (L) and right (R) end; "sq" is a square cut, two angles are a double cut. Piece sheets give each cut in full.',
+    ...(cutList.some((p) => p.steel?.splice) ? ['SPLICE mark (red): a steel chord longer than the stock bar is cut in two and joined with a weld splice; the callout gives the splice position from the left long point. The piece sheet has the plates and welds.'] : []),
     'Pitch triangles: rise per 12 of run, and the angle to horizontal. Heel height is at the outside face of the wall, bottom of the bottom chord to top of the top chord. Panel point coordinates, member angles and joint angles are in the tables.',
   ];
   let ny = box.y1 + 6;
@@ -363,7 +390,7 @@ function tablesSheets(input: ShopInput, locals: LocalPiece[], kd: KeyDims, overa
     },
   ], next);
 
-  const rows = cutList.map((p) => [p.id, pieceName(p), memberSizeLabel(p.section, p.lumber), ftIn(p.longPoint), ftIn(p.shortPoint), ftIn(p.centerline), cutText(p.start), cutText(p.end), angText(locals.find((l) => l.piece.id === p.id)!.slopeDeg), stockText(p)]);
+  const rows = cutList.map((p) => [p.id, pieceName(p), memberSizeLabel(p.section, p.lumber), ftIn(p.longPoint), ftIn(p.shortPoint), ftIn(p.centerline), cutText(p.start), cutText(p.end), angText(locals.find((l) => l.piece.id === p.id)!.slopeDeg), stockText(p, input.steel)]);
   flow = drawTableBand(flow, [{
     title: 'Piece schedule (one truss)',
     columns: [{ label: 'Piece' }, { label: 'Member' }, { label: 'Material' }, { label: 'Long point', align: 'right' }, { label: 'Short point', align: 'right' }, { label: 'Centerline', align: 'right' }, { label: 'Left end cut' }, { label: 'Right end cut' }, { label: 'To horizontal', align: 'right' }, { label: 'Stock' }],
@@ -389,6 +416,39 @@ function tablesSheets(input: ShopInput, locals: LocalPiece[], kd: KeyDims, overa
   flow = drawTableBand(flow, [memberTable, jointTable], next);
   void flow;
   return sheets.map((s, i) => ({ id: 'tables', title: i === 0 ? 'Dimensions and piece schedule' : 'Dimensions and piece schedule (continued)', scale: 'n/a', commands: s.canvas.commands, labels: s.labels }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Steel cutting plan                                                   */
+/* ------------------------------------------------------------------ */
+
+/** One row per stock bar from report.data.steel.bars: the pieces and segments in cut order, the length used and the drop. Steel only. */
+function cuttingPlanSheets(input: ShopInput): ShopSheet[] {
+  const steel = input.steel;
+  if (!steel || steel.bars.length === 0) return [];
+  const sheets: { canvas: Canvas; labels: ShopLabel[] }[] = [];
+  const next = (): Flow => {
+    const canvas = new Canvas();
+    sheets.push({ canvas, labels: [] });
+    return { canvas, y: CONTENT.y0 };
+  };
+  const rows = steel.bars.map((b) => [
+    String(b.bar),
+    b.tube,
+    b.oversize ? `${nd(b.stockIn / 12, 2)} ft (over-length)` : `${b.stockFt} ft`,
+    b.pieceIds.map((id, i) => `${id} ${b.pieceNames[i] ?? ''} ${ftIn(b.pieceLengths[i]!)}`).join('  |  '),
+    ftIn(b.usedIn),
+    ftIn(b.dropIn),
+  ]);
+  const spl = steel.splices.map((x) => `${x.pieceId} = ${x.segments.map((g) => `${g.id} (${ftIn(g.length)}, Bar ${g.bar})`).join(' + ')}, welded at ${ftIn(x.at)} from the left long point`);
+  drawTableBand(next(), [{
+    title: 'Cutting plan for one truss: the pieces cut from each bar',
+    columns: [{ label: 'Bar', align: 'right' }, { label: 'Tube' }, { label: 'Stock' }, { label: 'Pieces and segments in cut order (long point)' }, { label: 'Used incl. kerf', align: 'right' }, { label: 'Drop', align: 'right' }],
+    rows,
+    note: `Cut the longest piece first. Used = the long points plus ${nd(steel.kerfIn, 3)} in of saw kerf between consecutive cuts; drop = the offcut left on the bar.${spl.length ? ` Spliced pieces: ${spl.join('; ')}.` : ''}`,
+  }], next);
+  for (const b of steel.bars) for (const [i, id] of b.pieceIds.entries()) sheets[0]!.labels.push({ pieceId: id, kind: 'bar', text: `Bar ${b.bar} ${id} ${ftIn(b.pieceLengths[i]!)}` });
+  return sheets.map((x, i) => ({ id: 'cutting-plan', title: i === 0 ? 'Steel cutting plan' : 'Steel cutting plan (continued)', scale: 'n/a', commands: x.canvas.commands, labels: x.labels }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -504,8 +564,69 @@ function endRow(c: Canvas, x: number, y: number, lp: LocalPiece, side: 'left' | 
   return Math.max(detailH, wrapped.length * 7.6 + 6);
 }
 
+/**
+ * Small detail of a weld splice from the report's SteelSplice (nothing recomputed): the joint seen from the side
+ * with the side plate and the edge bar, the cross-section with the three plates, and the plate and weld text.
+ * Returns the height used.
+ */
+function spliceDetail(c: Canvas, x0: number, y: number, p: CutPiece, sp: SteelSplice, labels: ShopLabel[]): number {
+  const { H, B, t } = parseSteelSection(p.section);
+  const tp = sp.thickness;
+  const faceBottom = p.role === 'bottomChord';
+  const s = Math.min(150 / (sp.plateLength * 1.4), 40 / Math.max(H, B), 14);
+  const top = y + 17;
+  const yc = top + (H * s) / 2 + 2;
+  c.text(x0, y + 4, `Weld splice detail (not to scale), ${sp.tube}`, 7, ACCENT, 'left', 0, 85);
+  // Side view.
+  const win = sp.plateLength * 1.4;
+  const xa = x0 + 4;
+  const xj = xa + (win * s) / 2;
+  const tube = [{ x: xa, y: yc - (H * s) / 2 }, { x: xa + win * s, y: yc - (H * s) / 2 }, { x: xa + win * s, y: yc + (H * s) / 2 }, { x: xa, y: yc + (H * s) / 2 }];
+  c.polygon(tube, BOARD, INK, 0.8, 40);
+  const px0 = xj - (sp.plateLength * s) / 2;
+  const sd = (sp.sidePlateDepth * s) / 2;
+  c.polygon([{ x: px0, y: yc - sd }, { x: px0 + sp.plateLength * s, y: yc - sd }, { x: px0 + sp.plateLength * s, y: yc + sd }, { x: px0, y: yc + sd }], '#d9d2bd', GREEN, 0.7, 50);
+  const eth = Math.max(tp * s, 1.2);
+  const ey = faceBottom ? yc + (H * s) / 2 : yc - (H * s) / 2 - eth;
+  c.rect(px0, ey, sp.plateLength * s, eth, GREEN, null, 0.5, 52);
+  c.line(xj, yc - (H * s) / 2 - 4, xj, yc + (H * s) / 2 + 4, 1.2, RED, 55);
+  c.hdim(px0, px0 + sp.plateLength * s, yc + (H * s) / 2 + 12, `plate ${nd(sp.plateLength, 2)} in`, 6);
+  // Cross-section.
+  const xs = xa + win * s + 40;
+  const cx = xs + (B * s) / 2;
+  c.polygon([{ x: xs, y: yc - (H * s) / 2 }, { x: xs + B * s, y: yc - (H * s) / 2 }, { x: xs + B * s, y: yc + (H * s) / 2 }, { x: xs, y: yc + (H * s) / 2 }], BOARD, INK, 0.8, 40);
+  c.polygon([{ x: xs + t * s, y: yc - (H / 2 - t) * s }, { x: xs + (B - t) * s, y: yc - (H / 2 - t) * s }, { x: xs + (B - t) * s, y: yc + (H / 2 - t) * s }, { x: xs + t * s, y: yc + (H / 2 - t) * s }], '#ffffff', INK, 0.5, 41);
+  const tw = Math.max(tp * s, 1.2);
+  c.rect(xs - tw, yc - sd, tw, 2 * sd, GREEN, null, 0.5, 52);
+  c.rect(xs + B * s, yc - sd, tw, 2 * sd, GREEN, null, 0.5, 52);
+  const ew = (sp.edgeBarWidth * s) / 2;
+  c.rect(cx - ew, faceBottom ? yc + (H * s) / 2 : yc - (H * s) / 2 - tw, 2 * ew, tw, GREEN, null, 0.5, 52);
+  c.text(cx, yc + (H * s) / 2 + (faceBottom ? 14 : 8), 'Section', 5.5, MUTED, 'center', 0, 85);
+  c.text(xa, top - 2, 'Side', 5.5, MUTED, 'left', 0, 85);
+
+  const face = faceBottom ? 'bottom face' : 'top face';
+  const f3 = (v: number): string => nd(v, 3);
+  const lines = [
+    ...sp.plates.map((pl) => `${pl.qty} x ${pl.label}: ${f3(pl.thickness)} x ${f3(pl.width)} x ${f3(pl.length)} in (${sp.plateGrade})`),
+    `Edge bar on the ${face} (away from the webs)`,
+    `Side plates: one on each side face, centred on the joint`,
+    `Fillet weld ${f3(sp.weldSize)} in E70XX, ${f3(sp.weldLength)} in per side of the joint (both long edges and the free end of each plate); not on the joint line`,
+    `Butt the two segments square at the joint; the plates carry the load. Check: ${sp.ok ? 'passes' : 'fails'}, ratio ${nd(sp.ratio, 2)}`,
+  ];
+  const tx = xs + B * s + 36;
+  let ty = top + 2;
+  lines.forEach((l, i) => {
+    for (const w of wrapText(l, CONTENT.x1 - tx, 6.4)) {
+      c.text(tx, ty + 3, w, 6.4, i < sp.plates.length ? INK : GREEN, 'left', 0, 85);
+      ty += 7.6;
+    }
+  });
+  labels.push({ pieceId: p.id, kind: 'splice', text: lines.join(' | ') });
+  return Math.max(yc + (H * s) / 2 + 22, ty) - y;
+}
+
 /** Draw one distinct piece in a cell starting at (x0, y0); returns the height used. */
-function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: ShopLabel[]): number {
+function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: ShopLabel[], steel?: ReportData['steel']): number {
   const lp = g.rep;
   const p = lp.piece;
   const CW = CONTENT.x1 - CONTENT.x0;
@@ -526,7 +647,7 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
     `Centerline ${ftIn(p.centerline)}`,
     `Depth ${ftIn(p.depth)}`,
     `Angle to horizontal ${angText(lp.slopeDeg)}`,
-    `Stock ${stockText(p)}`,
+    ...(spliceOf(steel, p) ? ['Stock: spliced, bars below'] : [`Stock ${stockText(p, steel)}`]),
     ...(p.steel ? [`Weight ${nd(p.steel.weightLb, 1)} lb`] : []),
   ].join('     ');
   c.text(x0, y + 3.5, info, 6.8, INK, 'left', 0, 85);
@@ -538,6 +659,13 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
       .map((m) => (m.relation === 'same' ? `${m.local.piece.id} identical` : `${m.local.piece.id} ${RELATION_NOTE[m.relation]}${p.role !== 'web' && fromRight(m.relation) ? ' (measure its layout marks from its right long point)' : ''}`));
     for (const line of wrapText(`Quantity ${qty}: ${parts.join('; ')}.`, CW, 6.5)) {
       c.text(x0, y + 3.5, line, 6.5, ACCENT, 'left', 0, 85);
+      y += 8;
+    }
+  }
+  if (p.steel && steel && qty > 1 && !spliceOf(steel, p)) {
+    const bars = g.members.map((m) => `${m.local.piece.id}: ${stockText(m.local.piece, steel)}`).join('; ');
+    for (const line of wrapText(`Bars: ${bars}.`, CW, 6.5)) {
+      c.text(x0, y + 3.5, line, 6.5, MUTED, 'left', 0, 85);
       y += 8;
     }
   }
@@ -632,7 +760,43 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
   c.text(xd + 4, (yTop + yBot) / 2, `Depth ${ftIn(p.depth)}`, 6.4, DIM, 'left', 0, 85);
   labels.push({ pieceId: p.id, kind: 'depth', text: `Depth ${ftIn(p.depth)}` });
 
-  y = dimY(2) + 8;
+  let lastDim = 2;
+  const sp = spliceOf(steel, p);
+  if (sp) {
+    // The splice joint on the board, its distance from the left long point, and the two cut segments with their bars.
+    const xs = X(minX + sp.at);
+    c.line(xs, Y(p.depth / 2) - 3, xs, Y(-p.depth / 2) + 3, 1.6, RED, 72);
+    c.text(xs, Y(p.depth / 2) - 7, 'SPLICE', 6, RED, 'center', 0, 85);
+    const at = `Splice at ${ftIn(sp.at)} from the left long point`;
+    c.line(xs, Y(-p.depth / 2) + 1, xs, dimY(3) + 3, 0.4, DIM, 58);
+    c.line(X(minX), Y(lL.y) + 1, X(minX), dimY(3) + 3, 0.4, DIM, 58);
+    c.hdim(X(minX), xs, dimY(3), at, 6.6, RED);
+    labels.push({ pieceId: p.id, kind: 'splice', text: at });
+    const [sa, sb] = sp.segments;
+    const segDim = (k: number, u1: number, u2: number, tag: string, seg: { id: string; length: number; bar: number }): void => {
+      const text = `${tag} ${seg.id} ${ftIn(seg.length)} cut, Bar ${seg.bar}`;
+      c.line(X(u1), Y(-p.depth / 2) + 1, X(u1), dimY(k) + 3, 0.4, DIM, 58);
+      c.line(X(u2), Y(-p.depth / 2) + 1, X(u2), dimY(k) + 3, 0.4, DIM, 58);
+      c.hdim(X(u1), X(u2), dimY(k), text, 6.6);
+      labels.push({ pieceId: p.id, kind: 'segment', text });
+    };
+    segDim(4, minX, minX + sp.at, 'a', sa!);
+    segDim(5, minX + sp.at, maxX, 'b', sb!);
+    lastDim = 5;
+  }
+  y = dimY(lastDim) + 8;
+  if (sp) {
+    // Members of the group: every one has its own segments and bars.
+    const rows = g.members.map((m) => {
+      const q = spliceOf(steel, m.local.piece);
+      return q ? `${m.local.piece.id}: a ${q.segments[0]!.id} ${ftIn(q.segments[0]!.length)} (Bar ${q.segments[0]!.bar}), b ${q.segments[1]!.id} ${ftIn(q.segments[1]!.length)} (Bar ${q.segments[1]!.bar}), splice ${ftIn(q.at)} from its left long point` : '';
+    }).filter((t) => t);
+    if (qty > 1) for (const line of wrapText(`Cut segments: ${rows.join('; ')}.`, CW, 6.5)) {
+      c.text(x0, y + 3.5, line, 6.5, ACCENT, 'left', 0, 85);
+      y += 8;
+    }
+    y += spliceDetail(c, x0, y + 2, p, sp, labels) + 2;
+  }
 
   // Layout marks table (chords).
   if (isChord && lp.marks.some((m) => m.others.length > 0 || m.bearing)) {
@@ -653,17 +817,17 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
   return y + 10 - y0;
 }
 
-function pieceSheets(groups: PieceGroup[]): ShopSheet[] {
+function pieceSheets(groups: PieceGroup[], steel?: ReportData['steel']): ShopSheet[] {
   const sheets: { canvas: Canvas; labels: ShopLabel[]; y: number }[] = [];
   for (const g of groups) {
-    const h = drawPiece(new Canvas(), CONTENT.x0, 0, g, []);
+    const h = drawPiece(new Canvas(), CONTENT.x0, 0, g, [], steel);
     // First sheet with room for it (a short piece fills the space a long one left), else a new sheet.
     let sh = sheets.find((x) => x.y + h <= CONTENT.y1);
     if (!sh) {
       sh = { canvas: new Canvas(), labels: [], y: CONTENT.y0 };
       sheets.push(sh);
     }
-    drawPiece(sh.canvas, CONTENT.x0, sh.y, g, sh.labels);
+    drawPiece(sh.canvas, CONTENT.x0, sh.y, g, sh.labels, steel);
     sh.y += h;
   }
   return sheets.map((s) => ({ id: 'pieces', title: 'Piece details', scale: 'as noted', commands: s.canvas.commands, labels: s.labels }));
@@ -678,8 +842,8 @@ export function buildShopDrawing(input: ShopInput): ShopDrawing {
   const locals = localPieces(truss, cutList);
   const kd = keyDimensions(truss);
   const overallHeight = cutList.length ? Math.max(...cutList.flatMap((p) => p.outline.map((q) => q.y))) : 0;
-  const groups = groupPieces(locals);
-  const sheets: ShopSheet[] = cutList.length === 0 ? [] : [assemblySheet(input, locals, kd), ...tablesSheets(input, locals, kd, overallHeight), ...pieceSheets(groups)];
+  const groups = groupPieces(locals, spliceCompatible);
+  const sheets: ShopSheet[] = cutList.length === 0 ? [] : [assemblySheet(input, locals, kd), ...tablesSheets(input, locals, kd, overallHeight), ...cuttingPlanSheets(input), ...pieceSheets(groups, input.steel)];
 
   // Frame and title block on every sheet.
   const pitches = [...new Set(memberAngles(truss).filter((m) => m.role === 'topChord' && m.riseOver12 !== null && m.riseOver12 > 0.01).map((m) => nd(m.riseOver12!, 2)))].map((r) => `${r}/12`);

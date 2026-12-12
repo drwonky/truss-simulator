@@ -276,7 +276,7 @@ function sameShape(a: LocalPiece, b: LocalPiece, tf: Transform): boolean {
 }
 
 /** Combine identical pieces and mirror images (same material and role, same trimmed outline and layout marks). */
-export function groupPieces(locals: readonly LocalPiece[]): PieceGroup[] {
+export function groupPieces(locals: readonly LocalPiece[], compatible: (rep: LocalPiece, other: LocalPiece, relation: PieceRelation) => boolean = () => true): PieceGroup[] {
   const groups: PieceGroup[] = [];
   for (const lp of locals) {
     let placed = false;
@@ -285,7 +285,7 @@ export function groupPieces(locals: readonly LocalPiece[]): PieceGroup[] {
       const b = lp.piece;
       if (a.role !== b.role || a.section !== b.section || a.lumber !== b.lumber || Math.abs(a.depth - b.depth) > 1e-6) continue;
       const hit = TRANSFORMS.find(([, tf]) => sameShape(g.rep, lp, tf));
-      if (hit) {
+      if (hit && compatible(g.rep, lp, hit[0])) {
         g.members.push({ local: lp, relation: hit[0] });
         placed = true;
         break;
