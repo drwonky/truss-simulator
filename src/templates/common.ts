@@ -16,6 +16,7 @@ import { SECTION_IDS } from '@/model/validate';
 import type { MemberSection } from '@/model/types';
 import {
   STEEL_GRADES,
+  PLATE_GRADES,
   STEEL_SIZES,
   STEEL_WALLS,
   isSteelSection,
@@ -346,6 +347,35 @@ export function commonParams(overrides: {
       enum: ['20', '24'],
       enumLabels: ['20 ft', '24 ft'],
       default: '20',
+      visibleWhen: STEEL_ON,
+    },
+    steelSplice: {
+      type: 'boolean',
+      title: 'Splice pieces longer than the stock length',
+      description:
+        'Steel: a chord piece longer than the stock bar is cut in two, a long segment and a short filler, and joined with a fabricated weld splice (a side plate on each face of the tube and a short bar on the edge away from the webs) instead of buying longer stock. Affects the cut list and take-off only.',
+      group: 'Steel cut list',
+      default: true,
+      visibleWhen: STEEL_ON,
+    },
+    steelSpliceThickness: {
+      type: 'string',
+      title: 'Splice plate thickness',
+      description: 'Steel: thickness of the splice plates. Automatic = the tube wall rounded up to a standard plate thickness, at least 3/16 in.',
+      group: 'Steel cut list',
+      enum: ['auto', '0.125', '0.1875', '0.25', '0.3125', '0.375', '0.5'],
+      enumLabels: ['Automatic', '1/8 in', '3/16 in', '1/4 in', '5/16 in', '3/8 in', '1/2 in'],
+      default: 'auto',
+      visibleWhen: STEEL_ON,
+    },
+    steelSpliceGrade: {
+      type: 'string',
+      title: 'Splice plate grade',
+      description: 'Steel: grade of the splice plates (E70XX fillet welds).',
+      group: 'Steel cut list',
+      enum: PLATE_GRADES.map((g) => g.id),
+      enumLabels: PLATE_GRADES.map((g) => `${g.label} (Fy ${g.Fy} ksi)`),
+      default: 'a36',
       visibleWhen: STEEL_ON,
     },
     steelKerf: {

@@ -37,9 +37,11 @@ import { buildVizFrame, type VizSettings } from '@/viz';
 import { memberCalcs } from './calc';
 import { buildCutPieces, groupMembers, type CutEnd, type CutPiece } from './cuts';
 import { nestPieces } from './nesting';
+import { planSplices, type SplicePlan } from './splice';
+import { DEFAULT_SPLICE_SPEC, type SpliceSpec } from '@/design/steel/splice';
 import { boundsOf, engineeringDrawing } from './drawing';
 import { deg, ftIn, inch, isoDate, n0, n2, nd, okText, pct, ratio, riseOver12, signed } from './format';
-import type { Report, ReportBlock, ReportColumn, ReportData, ReportSection, RowStatus, SteelBar } from './types';
+import type { Report, ReportBlock, ReportColumn, ReportData, ReportSection, RowStatus, SteelBar, SteelSplice } from './types';
 
 export const APP_NAME = 'Roof Truss Simulator';
 export const DISCLAIMER =
@@ -324,15 +326,26 @@ function steelInputBlocks(truss: TrussModel, input: ReportInput): ReportBlock[] 
 }
 
 /** Cutting plan of the steel pieces: nest them into stock bars, number the bars and record the bar on each piece. */
-function nestSteel(pieces: CutPiece[], stockFt: number, kerf: number, joints: SteelJointChecks | null): { pieces: CutPiece[]; steel: ReportData['steel'] } {
+function nestSteel(pieces: CutPiece[], stockFt: number, kerf: number, joints: SteelJointChecks | null, plans: SplicePlan[]): { pieces: CutPiece[]; steel: ReportData['steel'] } {
   const steelPieces = pieces.filter((p) => p.steel);
   if (steelPieces.length === 0) return { pieces, steel: null };
   const keyOf = (p: CutPiece): string => `${steelSizeLabelShort(p.section)}|${getSteelGrade(p.lumber).label}`;
-  const byId = new Map(steelPieces.map((p) => [p.id, p]));
-  const nested = nestPieces(steelPieces.map((p) => ({ id: p.id, length: p.longPoint, key: keyOf(p) })), stockFt * 12, kerf);
+  const planOf = new Map(plans.map((x) => [x.pieceId, x]));
+  // What is cut: whole pieces, and the two segments of a spliced piece (a = first, b = the filler).
+  interface Item {
+    id: string;
+    piece: CutPiece;
+    length: number;
+  }
+  const items: Item[] = steelPieces.flatMap((p): Item[] => {
+    const sp = planOf.get(p.id);
+    return sp ? [{ id: `${p.id}a`, piece: p, length: sp.segmentLengths[0] }, { id: `${p.id}b`, piece: p, length: sp.segmentLengths[1] }] : [{ id: p.id, piece: p, length: p.longPoint }];
+  });
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const nested = nestPieces(items.map((i) => ({ id: i.id, length: i.length, key: keyOf(i.piece) })), stockFt * 12, kerf);
   const bars: SteelBar[] = nested.map((b, i) => {
-    const first = byId.get(b.pieceIds[0]!)!;
-    const ps = b.pieceIds.map((id) => byId.get(id)!);
+    const its = b.pieceIds.map((id) => byId.get(id)!);
+    const first = its[0]!.piece;
     const plf = first.steel!.weightPlf;
     return {
       bar: i + 1,
@@ -341,29 +354,70 @@ function nestSteel(pieces: CutPiece[], stockFt: number, kerf: number, joints: St
       stockFt: b.oversize ? null : stockFt,
       stockIn: b.stockLength,
       pieceIds: b.pieceIds,
-      pieceNames: ps.map((p) => p.memberNames.join(' + ')),
-      pieceLengths: ps.map((p) => p.longPoint),
+      pieceNames: its.map((x) => x.piece.memberNames.join(' + ')),
+      pieceLengths: its.map((x) => x.length),
       usedIn: b.used,
       dropIn: b.drop,
       oversize: b.oversize,
       stockWeightLb: (plf * b.stockLength) / 12,
-      cutWeightLb: ps.reduce((a, p) => a + p.steel!.weightLb, 0),
+      cutWeightLb: its.reduce((a, x) => a + (plf * x.length) / 12, 0),
     };
   });
   const barOf = new Map<string, SteelBar>();
   for (const b of bars) for (const id of b.pieceIds) barOf.set(id, b);
   const out = pieces.map((p): CutPiece => {
+    if (!p.steel) return p;
+    const sp = planOf.get(p.id);
+    if (sp) {
+      const segs = [`${p.id}a`, `${p.id}b`].map((id, k) => ({ id, length: sp.segmentLengths[k]!, bar: barOf.get(id)!.bar }));
+      return { ...p, stockFt, steel: { ...p.steel, splice: { at: sp.at, segments: segs, point: sp.point, dir: sp.dir } } };
+    }
     const b = barOf.get(p.id);
-    return b && p.steel ? { ...p, stockFt: b.stockFt, steel: { ...p.steel, bar: b.bar } } : p;
+    return b ? { ...p, stockFt: b.stockFt, steel: { ...p.steel, bar: b.bar } } : p;
   });
   const tube = steelPieces.reduce((s, p) => s + (p.steel?.weightLb ?? 0), 0);
+  const splices: SteelSplice[] = plans.map((sp) => {
+    const p = byId.get(`${sp.pieceId}a`)!.piece;
+    const g = sp.geometry;
+    const w = sp.worst;
+    const cap = sp.capacities;
+    return {
+      pieceId: sp.pieceId,
+      segments: [`${sp.pieceId}a`, `${sp.pieceId}b`].map((id, k) => ({ id, length: sp.segmentLengths[k]!, bar: barOf.get(id)!.bar })),
+      at: sp.at,
+      tube: steelSizeLabelShort(p.section),
+      role: ROLE_NAME[p.role],
+      plateGrade: getPlateGrade(sp.grade).label,
+      thickness: g.tp,
+      sidePlateDepth: g.dp,
+      edgeBarWidth: g.bb,
+      plateLength: g.Lp,
+      weldSize: cap.weldSize,
+      weldMin: cap.weldMin,
+      weldMax: cap.weldMax,
+      weldLength: cap.weldLength,
+      plates: g.plates,
+      weightLb: g.weightLb,
+      capacities: { tensionYield: cap.tensionYield, tensionRupture: cap.tensionRupture, compression: cap.compression, moment: cap.moment, weld: cap.weld },
+      combo: w.combo,
+      N: w.N,
+      M: w.M,
+      ratios: { tensionYield: w.tensionYield, tensionRupture: w.tensionRupture, compression: w.compression, bending: w.bending, interaction: w.interaction, weld: w.weld },
+      ratio: w.ratio,
+      governing: w.governing,
+      ok: w.ratio <= 1 + 1e-9 && cap.weldMax >= cap.weldMin - 1e-9,
+    };
+  });
+  const spliceWeight = splices.reduce((s, x) => s + x.weightLb, 0);
   const doublers = (joints?.envelope ?? []).flatMap((j) => (j.doubler ? [{ point: j.point ?? j.node, chord: j.chord ?? '', thickness: j.doubler.thickness, width: j.doubler.width, length: j.doubler.length, grade: j.doubler.grade, weightLb: j.doubler.weightLb }] : []));
   const plates = doublers.reduce((s, d) => s + d.weightLb, 0);
-  return { pieces: out, steel: { tubeWeightLb: tube, doublerWeightLb: plates, totalWeightLb: tube + plates, doublers, stockFt, kerfIn: kerf, bars } };
+  return { pieces: out, steel: { tubeWeightLb: tube, doublerWeightLb: plates, totalWeightLb: tube + plates + spliceWeight, doublers, stockFt, kerfIn: kerf, bars, splicePlateWeightLb: spliceWeight, splices } };
 }
 
-/** Text for the stock column of a steel piece: its bar, or why it has none. */
+/** Text for the stock column of a steel piece: its bar (or bars, spliced), or why it has none. */
 function steelBarText(p: CutPiece, bars: SteelBar[] | undefined, stockFt: number): string {
+  const sp = p.steel?.splice;
+  if (sp) return `Spliced at ${nd(sp.at, 2)} in from the left long point: ${sp.segments.map((x) => `${x.id} ${nd(x.length, 2)} in, Bar ${x.bar}`).join(' + ')}`;
   const b = bars?.find((x) => x.bar === p.steel?.bar);
   if (!b) return '';
   if (!b.oversize) return `Bar ${b.bar} (${b.stockFt} ft)`;
@@ -398,7 +452,7 @@ function steelTakeoffBlocks(steel: ReportData['steel']): ReportBlock[] {
       [L('Tube'), L('Grade'), L('Stock length'), R('Bars'), R('Total stock (ft)'), R('Weight of the stock (lb)'), R('Weight of the cut pieces (lb)'), R('Total drop (ft)')],
       sums.map((x) => x.row),
       sums.map((x) => (x.over ? 'fail' : undefined)),
-      `The cut pieces are nested into ${steel.stockFt} ft bars of one tube size, wall and grade (first-fit decreasing on the long point, ${trimNumber(steel.kerfIn, 4)} in of saw kerf between cuts; set both in the Template tab). Drop = the offcut left on each bar; it is not reused for another tube. A piece longer than the stock is flagged and gets a bar of its own (splice or special order). Weights use 490 pcf and the nominal wall. Quantities are for one truss.`,
+      `The cut pieces are nested into ${steel.stockFt} ft bars of one tube size, wall and grade (first-fit decreasing on the long point, ${trimNumber(steel.kerfIn, 4)} in of saw kerf between cuts; set both in the Template tab). Drop = the offcut left on each bar; it is not reused for another tube. A chord piece longer than the stock is cut in two and joined with a weld splice (see the splices table) when the splice setting is on; otherwise, or when it cannot be spliced, it is flagged and gets a bar of its own (splice or special order). Weights use 490 pcf and the nominal wall. Quantities are for one truss.`,
     ),
     table(
       'cutting-plan',
@@ -418,6 +472,41 @@ function steelTakeoffBlocks(steel: ReportData['steel']): ReportBlock[] {
       'Pieces are listed longest first, which is the order to cut them from the bar. Used = the sum of the long points plus one kerf between consecutive cuts.',
     ),
   ];
+  if (steel.splices.length > 0) {
+    const f = (v: number, d = 2): string => nd(v, d);
+    blocks.push(
+      table(
+        'splices',
+        'Weld splices of chord pieces longer than the stock bar (AISC 360-22 ASD)',
+        [L('Piece'), L('Tube'), R('Splice at (in from left long point)'), L('Segments (cut length, bar)'), L('Plates (thickness x width x length, in)'), R('Fillet weld (in)'), R('Plate ratio'), R('Weld ratio'), L('Governing combination'), R('N (lb)'), R('M (in-lb)'), L('Governs'), L('Result')],
+        steel.splices.map((x) => [
+          x.pieceId,
+          `${x.role} ${x.tube}`,
+          f(x.at),
+          x.segments.map((g) => `${g.id} ${f(g.length)} in, Bar ${g.bar}`).join(' + '),
+          `2 side ${f(x.thickness, 4)} x ${f(x.sidePlateDepth)} x ${f(x.plateLength)}; 1 edge ${f(x.thickness, 4)} x ${f(x.edgeBarWidth)} x ${f(x.plateLength)} (${x.plateGrade})`,
+          `${f(x.weldSize, 4)} E70XX x ${f(x.weldLength)} in per side`,
+          ratio(Math.max(x.ratios.tensionYield, x.ratios.tensionRupture, x.ratios.compression, x.ratios.interaction)),
+          ratio(x.ratios.weld),
+          x.combo,
+          n0(x.N),
+          n0(x.M),
+          x.governing,
+          okText(x.ok),
+        ]),
+        steel.splices.map((x) => (x.ok ? undefined : 'fail')),
+        'Splice: the chord piece is cut in two at a square cut and the ends are butted and welded. A plate is lapped over the joint on each side face of the tube (depth = the flat of the face, H - 4t) and a short bar on the edge away from the webs (bottom face of a bottom chord, top face of a top chord; width = the flat, B - 4t), all fillet welded to the tube on their long edges and free ends. The plates carry the whole force (the tube ends and the butt weld are not credited; the butted ends are not relied on in compression). Plates: tension yielding D2 Fy Ag / 1.67, rupture Fu Ag / 2.00, compression J4.4 Fy Ag / 1.67, bending Fy S / 1.67 on the plate group, combined N / Nallow + M / Mallow. Welds J2.4: 0.60 x 70 ksi x 0.707 w l / 2.00 on the weld length of one side of the joint, size between the J2.4 minimum and the J2.2b maximum, force |N| + |M| / (H - t). N and M are the worst combination at the splice from the analysis. The splice is placed clear of every panel point by a tube depth plus half the plate length plus the deepest web, where the bars bought are fewest and then the plate stress lowest.',
+      ),
+      table(
+        'splice-plates',
+        'Splice plates (one set per splice, per truss)',
+        [L('Piece'), L('Plate'), R('Qty'), R('Thickness (in)'), R('Width (in)'), R('Length (in)'), L('Grade'), R('Weight each (lb)')],
+        steel.splices.flatMap((x) => x.plates.map((pl) => [x.pieceId, pl.label, String(pl.qty), f(pl.thickness, 4), f(pl.width), f(pl.length), x.plateGrade, f(pl.weightLb)])),
+        undefined,
+        'Cut from plate or flat bar stock; not included in the bar take-off above.',
+      ),
+    );
+  }
   if (steel.doublers.length > 0) {
     blocks.push(
       table(
@@ -433,10 +522,11 @@ function steelTakeoffBlocks(steel: ReportData['steel']): ReportBlock[] {
   blocks.push({
     kind: 'keyvalue',
     title: 'Steel weight of one truss',
-    columns: 3,
+    columns: 4,
     items: [
       { label: 'Tube (cut pieces)', value: `${nd(steel.tubeWeightLb, 1)} lb` },
       { label: 'Doubler plates', value: `${nd(steel.doublerWeightLb, 1)} lb` },
+      { label: 'Splice plates', value: `${nd(steel.splicePlateWeightLb, 1)} lb` },
       { label: 'Total steel', value: `${nd(steel.totalWeightLb, 1)} lb` },
     ],
   });
@@ -1391,7 +1481,13 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     const sec = run.ctx.members[p.memberIds[0]!]?.steel?.sec;
     return sec ? { ...p, steel: { weightPlf: sec.weightPlf, weightLb: (sec.weightPlf * p.longPoint) / 12 } } : p;
   });
-  const { pieces: cutList, steel } = nestSteel(rawPieces, stockFt, kerf, out.steelJoints ?? null);
+  const spliceSpec: SpliceSpec = {
+    enabled: params.steelSplice !== false,
+    thickness: typeof params.steelSpliceThickness === 'string' && params.steelSpliceThickness !== 'auto' ? Number(params.steelSpliceThickness) : null,
+    grade: typeof params.steelSpliceGrade === 'string' ? params.steelSpliceGrade : DEFAULT_SPLICE_SPEC.grade,
+  };
+  const splicePlans = planSplices(rawPieces, run, truss, stockFt * 12, kerf, spliceSpec);
+  const { pieces: cutList, steel } = nestSteel(rawPieces, stockFt, kerf, out.steelJoints ?? null, splicePlans);
   const eng = engineeringDrawing(truss, depthOf, cutList);
   const drawings = {
     sketch: { commands: sketchCommands, bounds: boundsOf(sketchCommands), ...(frame.legend ? { legend: frame.legend } : {}) },

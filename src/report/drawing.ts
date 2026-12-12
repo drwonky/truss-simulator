@@ -276,5 +276,15 @@ export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string
   // Bearing level line.
   line(minX - T * 2, 0, maxX + T * 2, 0, LW * 0.7, '#9a9486', 20);
 
+  // Weld splices of steel chords longer than the stock: a bar across the chord at the joint and a label.
+  for (const p of pieces) {
+    const sp = p.steel?.splice;
+    if (!sp) continue;
+    const nx = -sp.dir.y;
+    const ny = sp.dir.x;
+    const h = depthMax * 0.9;
+    line(sp.point.x - nx * h, sp.point.y - ny * h, sp.point.x + nx * h, sp.point.y + ny * h, LW * 2.5, '#b3261e', 90);
+    text(sp.point.x + nx * (h + T * 0.8), sp.point.y + ny * (h + T * 0.8), `SPLICE ${p.id}`, T * 0.7, '#b3261e', 0, 'center', 100);
+  }
   return { commands: cmds, bounds: boundsOf(cmds) };
 }

@@ -45,6 +45,38 @@ export interface SteelBar {
   cutWeightLb: number;
 }
 
+/** A weld splice of a steel chord piece longer than the stock bar, with its check. */
+export interface SteelSplice {
+  pieceId: string;
+  /** Segments: ids, lengths (in) and the bars they are cut from. */
+  segments: { id: string; length: number; bar: number }[];
+  /** Splice position from the left long point, in. */
+  at: number;
+  tube: string;
+  role: string;
+  plateGrade: string;
+  thickness: number;
+  sidePlateDepth: number;
+  edgeBarWidth: number;
+  plateLength: number;
+  weldSize: number;
+  weldMin: number;
+  weldMax: number;
+  weldLength: number;
+  plates: { label: string; qty: number; thickness: number; width: number; length: number; weightLb: number }[];
+  weightLb: number;
+  /** Capacities, lb and in-lb. */
+  capacities: { tensionYield: number; tensionRupture: number; compression: number; moment: number; weld: number };
+  /** Worst combination. */
+  combo: string;
+  N: number;
+  M: number;
+  ratios: { tensionYield: number; tensionRupture: number; compression: number; bending: number; interaction: number; weld: number };
+  ratio: number;
+  governing: string;
+  ok: boolean;
+}
+
 export type RowStatus = 'ok' | 'fail' | 'head' | undefined;
 
 export type ReportBlock =
@@ -101,7 +133,7 @@ export interface ReportData {
   /** Welded steel joint checks (AISC 360 Chapter K), steel trusses only. */
   steelJoints: SteelJointChecks | null;
   /** Steel trusses: tube and doubler plate weights, lb (self-weight is already in the dead load). */
-  steel: { tubeWeightLb: number; doublerWeightLb: number; totalWeightLb: number; stockFt: number; kerfIn: number; bars: SteelBar[]; doublers: { point: number | string; chord: string; thickness: number; width: number; length: number; grade: string; weightLb: number }[] } | null;
+  steel: { tubeWeightLb: number; doublerWeightLb: number; totalWeightLb: number; stockFt: number; kerfIn: number; bars: SteelBar[]; splicePlateWeightLb: number; splices: SteelSplice[]; doublers: { point: number | string; chord: string; thickness: number; width: number; length: number; grade: string; weightLb: number }[] } | null;
   progressive: ProgressiveResults;
   walls: WallDesign | null;
   /** The lumber pieces with their trimmed outlines, long and short point lengths and saw settings. */

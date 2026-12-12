@@ -80,6 +80,9 @@ describe('steel template parameters', () => {
     const d = defaultParams(fink.paramSchema);
     expect(d.steelStockFt).toBe('20');
     expect(d.steelKerf).toBe(0.125);
+    expect(d.steelSplice).toBe(true);
+    expect(d.steelSpliceThickness).toBe('auto');
+    expect(d.steelSpliceGrade).toBe('a36');
     const { input, notices } = normalizeInput({ templateId: 'fink', params: { material: 'steel' }, loads: defaultLoadInputs() });
     expect(input.params.material).toBe('steel');
     expect(input.params.steelStockFt).toBeUndefined();

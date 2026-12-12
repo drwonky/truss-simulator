@@ -66,7 +66,11 @@ export interface CutPiece {
   /** Outline in model coordinates (inches, y up). */
   outline: Pt[];
   /** Steel tube: weight per foot and weight of the piece (long point length), lb. Absent for lumber. */
-  steel?: { weightPlf: number; weightLb: number; /** Bar of the cutting plan this piece comes from. */ bar?: number };
+  steel?: { weightPlf: number; weightLb: number; /** Bar of the cutting plan this piece comes from (unspliced pieces). */
+    bar?: number;
+    /** A piece longer than the stock bar, cut in two segments and joined with a weld splice. */
+    splice?: { at: number; segments: { id: string; length: number; bar: number }[]; point: { x: number; y: number }; dir: { x: number; y: number } };
+  };
 }
 
 export function stockLengthFt(longPointIn: number): number | null {

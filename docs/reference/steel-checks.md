@@ -42,6 +42,22 @@ CIDECT Design Guide 3 (2nd edition, 2009) section 9.1.1 and AISC Design Guide 24
 
 Hand calculation (tests): with a 1/4 in A36 plate on a 0.112 in A500C chord, the T/Y plastification capacity rises by 36 x 0.25^2 / (50 x 0.112^2) = 3.6 times.
 
+## Splices of long chord pieces
+
+Source: src/design/steel/splice.ts (checks), src/report/splice.ts (location). A chord piece longer than the stock bar is cut in two at a square cut and joined by two side plates (depth = the tube face flat, H - 4t) and one edge bar on the face away from the webs (width B - 4t), all of one thickness (tube wall rounded up to a standard plate, at least 3/16 in, or the chosen value) and length (4 H, more if the weld needs it), E70XX fillet welds on the long edges and free ends. **Assumptions**: the plates alone carry the axial force and the moment (the butt weld and the tube ends are ignored); bearing of butted ends in compression is not relied on; the plates have no holes (Ae = Ag); weld length is the plate perimeter without the edges on the joint line, 3 Lp + 2 dp + b per side of the joint; the weld force is |N| + |M| / (H - t) (a conservative addition of the moment couple).
+
+Limit states, ASD, on the worst combination (N and M interpolated from the element stations at the splice):
+
+- tension yielding D2(a): Fy Ag / 1.67; tension rupture D2(b): Fu Ae / 2.00;
+- compression J4.4: Fy Ag / 1.67 (short plates held by the tube);
+- bending of the plate group: Fy S / 1.67 (S of the smaller extreme fibre of the group);
+- combined: |N| / Nallow + |M| / Mallow <= 1;
+- fillet weld J2.4: Rn / Omega = 0.60 FEXX (0.707 w) l / 2.00, FEXX = 70 ksi; w is not below the J2.4 minimum for the thinner part joined (1/8 in up to 1/4 in, 3/16 up to 1/2) nor above the J2.2b maximum on the plate edge (the plate thickness under 1/4 in, thickness - 1/16 in from 1/4 in), and not above the tube wall; if the minimum exceeds the maximum the splice is flagged.
+
+Location: at least half a plate length from each end, and clear of every panel point by one tube depth + half the plate length + the deepest web; among those the position that buys the fewest bars (the filler is nested into another bar's drop), then the lowest splice ratio in steps of 0.05, then the longer first segment.
+
+Hand calculation (tests/report/steelReport.test.ts): HSS 2x3x11ga, 3/16 in A36 plates: side plate 3 - 4 x 0.12 = 2.52 in, edge bar 1.52 in, Ag = 0.1875 x (2 x 2.52 + 1.52) = 1.23 in2, tension yield capacity 36 x 1.23 / 1.67 = 26.5 kips; 1/8 in welds, 42.56 in per side: 0.6 x 70 x 0.707 x 0.125 x 42.56 / 2.0 = 79.0 kips.
+
 ## Values that could not be verified against the source
 
 The AISC and CIDECT documents are copyrighted and the AISC site could not be read; the following were entered from the published equations and cross-checked for magnitude against the CIDECT guide, but should be checked against the specification before relying on them: the Table K3.2A equations and the Qf form; the E7 effective width constants of the 2022 edition; the F7 lateral-torsional buckling limits; the A513 typical Fy and Fu; the interpolation used for the chord side wall at beta > 0.85; the weld throat factors; and the HSS section property values beyond the ones listed above.
