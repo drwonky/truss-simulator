@@ -37,11 +37,13 @@ import { buildVizFrame, type VizSettings } from '@/viz';
 import { memberCalcs } from './calc';
 import { buildCutPieces, groupMembers, type CutEnd, type CutPiece } from './cuts';
 import { nestPieces } from './nesting';
-import { planSplices, type SplicePlan } from './splice';
+import { planSplices, planWoodSplices, type SplicePlan } from './splice';
+import { DEFAULT_WOOD_SPLICE_SPEC, WOOD_SPLICE_STOCK_FT, type WoodSpliceSpec } from '@/design/woodSplice';
+import { buildWoodSplices, woodSpliceMaterial, woodSpliceStockText } from './woodSplices';
 import { DEFAULT_SPLICE_SPEC, type SpliceSpec } from '@/design/steel/splice';
 import { boundsOf, engineeringDrawing } from './drawing';
 import { deg, ftIn, inch, isoDate, n0, n2, nd, okText, pct, ratio, riseOver12, signed } from './format';
-import type { Report, ReportBlock, ReportColumn, ReportData, ReportSection, RowStatus, SteelBar, SteelSplice } from './types';
+import type { Report, ReportBlock, ReportColumn, ReportData, ReportSection, RowStatus, SteelBar, SteelSplice, WoodSplice } from './types';
 
 export const APP_NAME = 'Roof Truss Simulator';
 export const DISCLAIMER =
@@ -414,6 +416,66 @@ function nestSteel(pieces: CutPiece[], stockFt: number, kerf: number, joints: St
   return { pieces: out, steel: { tubeWeightLb: tube, doublerWeightLb: plates, totalWeightLb: tube + plates + spliceWeight, doublers, stockFt, kerfIn: kerf, bars, splicePlateWeightLb: spliceWeight, splices } };
 }
 
+function woodSpliceSize(x: WoodSplice): string {
+  const g = x.geometry;
+  const f = (v: number): string => trimNumber(Math.round(v * 1000) / 1000, 3);
+  return g.type === 'plate'
+    ? `2 x ${g.product} ${f(g.width)} x ${f(g.length)} in plate (one each face)`
+    : `2 x ${x.section} scab ${f(g.length)} in, ${g.bolts} x ${f(g.D)} in bolts (${g.rows} row${g.rows > 1 ? 's' : ''} x ${g.cols} per side, ${f(g.boltSpacing)} in apart)`;
+}
+
+/** The splices table and the splice hardware of wood chords longer than the stock board. */
+function woodSpliceBlocks(splices: WoodSplice[]): ReportBlock[] {
+  if (splices.length === 0) return [];
+  const f = (v: number, d = 3): string => trimNumber(Math.round(v * 10 ** d) / 10 ** d, d);
+  const blocks: ReportBlock[] = [];
+  blocks.push(
+    table(
+      'splices',
+      'Splices of chord pieces longer than the stock board (NDS 2024, ANSI/TPI 1)',
+      [L('Piece'), L('Chord'), L('Type'), R('Splice at (in from left long point)'), L('Segments (cut length, stock board)'), L('Splice'), L('Governing combination'), R('N (lb)'), R('M (in-lb)'), L('Check ratios'), L('Capacity (lb, axial)'), L('Governs'), R('Ratio'), L('Result')],
+      splices.map((x) => [
+        x.pieceId,
+        woodSpliceMaterial(x),
+        x.type === 'plate' ? 'Metal truss plate' : 'Scab, bolted',
+        f(x.at, 2),
+        x.segments.map((g) => `${g.id} ${f(g.length, 2)} in, ${g.stockFt} ft board`).join(' + '),
+        woodSpliceSize(x),
+        `${x.combo} (CD ${f(x.CD, 2)})`,
+        n0(x.N),
+        n0(x.M),
+        x.items.map((i) => `${i.label}: ${nd(i.ratio, 2)}`).join('; '),
+        x.capacities.map((c) => `${c.label} ${n0(c.value)}`).join('; '),
+        x.governing,
+        nd(x.ratio, 2),
+        okText(x.ok),
+      ]),
+      splices.map((x) => (x.ok ? undefined : 'fail')),
+      'Splice: the chord piece is cut in two at a square cut and the ends are butted; the splice carries the whole force (bearing of the butted ends is not relied on). The position is clear of every panel point by half the splice plus half a panel point plate (8 in), both segments fit the stock board, then the lowest axial force and moment from the analysis (all combinations) governs the choice, then the longer first segment. N and M are the worst combination at the splice; ratios are demand / capacity, at most 1.00 passes. Metal truss plate (default, the usual truss industry splice): an MT20 plate of the widest standard width that fits the chord on each face, plate axis along the chord; tooth holding VLR\u2032 = 2 x VLR x CD x Cq (CM = 1) on the contact area of each segment with the 1/2 in end and 1/4 in edge distances of TPI 1 8.3 taken out, force N / A + M / S on the teeth, and the steel tension allowance of ESR-1988 Table 2 (also used in compression, no compression value is tabulated); the shortest standard plate that passes is chosen. Scab splice: a scab of the chord size and grade on each face, through-bolted with 1/2 in A307 bolts (NDS 12.3 double-shear yield modes with wood side members, Z\u2032 = Z x CD x Cg, CM = Ct = C\u0394 = 1), the force shared by the bolts of one side of the joint, the moment as a couple on the extreme bolts (polar moment); the scab is checked for net-section tension (NDS 3.8, hole = bolt + 1/16 in) and compression (NDS 3.6, CP between the end bolts) combined with its bending (NDS 3.9), and the bolt spacing, row spacing, edge and end distances against NDS Table 12.5.1 (4D in a row, 1.5D rows and edge, 7D end in tension, 4D in compression); the scab grows by whole columns of bolts until it passes.',
+    ),
+  );
+  const hw = new Map<string, { item: string; qty: number; note: string; pieces: string[] }>();
+  for (const x of splices) {
+    for (const h of x.hardware) {
+      const cur = hw.get(h.item) ?? { item: h.item, qty: 0, note: h.note, pieces: [] };
+      cur.qty += h.qty;
+      cur.pieces.push(x.pieceId);
+      hw.set(h.item, cur);
+    }
+  }
+  blocks.push(
+    table(
+      'splice-hardware',
+      'Splice hardware for one truss',
+      [L('Item'), R('Quantity'), L('Used at'), L('Note')],
+      [...hw.values()].map((h) => [h.item, String(h.qty), h.pieces.join(', '), h.note]),
+      undefined,
+      'Plates and bolts for the chord splices; the scab lumber is in the cut list and the take-off. Quantities are for one truss.',
+    ),
+  );
+  return blocks;
+}
+
 /** Text for the stock column of a steel piece: its bar (or bars, spliced), or why it has none. */
 export function steelBarText(p: CutPiece, bars: SteelBar[] | undefined, stockFt: number): string {
   const sp = p.steel?.splice;
@@ -654,6 +716,7 @@ function cutText(e: CutEnd): string {
 }
 
 function stockText(p: CutPiece, steel: ReportData['steel']): string {
+  if (p.woodSplice) return woodSpliceStockText(p.woodSplice);
   if (p.steel) return steelBarText(p, steel?.bars, steel?.stockFt ?? 20);
   return p.stockFt !== null ? `${p.stockFt} ft` : 'over 20 ft: splice or special order';
 }
@@ -661,7 +724,7 @@ function stockText(p: CutPiece, steel: ReportData['steel']): string {
 const materialLabel = (section: string, lumber: string): string => (isSteelSection(section) ? getSteelGrade(lumber).label : lumberLabel(lumber));
 const steelSizeLabelShort = (section: string): string => memberSizeLabel(section, 'a500c').replace(/ A500C$/, '');
 
-function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[], steel: ReportData['steel']): ReportSection {
+function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[], steel: ReportData['steel'], woodSplices: WoodSplice[]): ReportSection {
   const k = keyDimensions(truss);
   const blocks: ReportBlock[] = [];
   const kv = (label: string, value: string): { label: string; value: string } => ({ label, value });
@@ -749,6 +812,11 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
     cutText(p.end),
     stockText(p, steel),
   ]);
+  for (const sp of woodSplices) {
+    for (const sc of sp.scabs) {
+      cutRows.push([sc.id, `Scab of ${sp.pieceId} (${sp.section})`, lumberLabel(sp.lumber), `${sp.pieceId} splice`, `at ${nd(sp.at, 2)} in`, '', ftIn(sc.length), nd(sc.length, 4), nd(sc.length, 4), 'square', 'square', sc.shared ? `${sc.stockFt} ft (both scabs of ${sp.pieceId} from one board)` : `${sc.stockFt} ft`]);
+    }
+  }
   blocks.push(
     table(
       'cutlist',
@@ -756,21 +824,32 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
       [L('Piece'), L('Role, size'), L('Lumber / steel'), L('Made of'), L('Points'), R('Centerline (in)'), R('Long point (ft-in)'), R('Long point (in)'), R('Short point (in)'), L('Left end cut'), L('Right end cut'), L('Stock')],
       cutRows,
       undefined,
-      'Long point = the length of board to cut from: the overall length of the trimmed outline from the longest point of one end to the longest point of the other, rounded up to the next 1/16 in. Short point = the distance between the two short points (the innermost corners of the end cuts), to the nearest 1/16 in; with square ends both equal the centerline length. Centerline = working point to working point, for reference. Miter angles are from square, as set on a miter saw: 0° is a square cut, a plumb cut on a 12/12 rafter is 45°; the saw is set with the board lying flat on its wide face. "long: upper" means the long point is on the upper edge of the board as drawn (lower, left, right likewise; the board is read left to right, a vertical piece bottom to top, so "Left end" is its lower end). Two angles are a double cut: the first is the cut against the chord face, the second the miter against the neighbouring web. Cuts steeper than about 50° are beyond most miter saws; lay them out with a square and cut them with a circular saw. Add the shop kerf and any plate or bolt clearance. Stock = for lumber, the smallest standard length that holds the long point (8, 10, 12, 14, 16, 18 or 20 ft); over 20 ft needs a splice or special order, none is added here. For steel tube it is the bar the piece is cut from (see the cutting plan).',
+      'Long point = the length of board to cut from: the overall length of the trimmed outline from the longest point of one end to the longest point of the other, rounded up to the next 1/16 in. Short point = the distance between the two short points (the innermost corners of the end cuts), to the nearest 1/16 in; with square ends both equal the centerline length. Centerline = working point to working point, for reference. Miter angles are from square, as set on a miter saw: 0° is a square cut, a plumb cut on a 12/12 rafter is 45°; the saw is set with the board lying flat on its wide face. "long: upper" means the long point is on the upper edge of the board as drawn (lower, left, right likewise; the board is read left to right, a vertical piece bottom to top, so "Left end" is its lower end). Two angles are a double cut: the first is the cut against the chord face, the second the miter against the neighbouring web. Cuts steeper than about 50° are beyond most miter saws; lay them out with a square and cut them with a circular saw. Add the shop kerf and any plate or bolt clearance. Stock = for lumber, the smallest standard length that holds the long point (8, 10, 12, 14, 16, 18 or 20 ft); a chord longer than the largest stock board (20 ft unless set lower) is cut in two and spliced when the splice setting is on (Stock then names the two segments and their boards, see the splices table); otherwise it is flagged and needs a special order. Scab rows are the lumber scabs of a scab splice. For steel tube it is the bar the piece is cut from (see the cutting plan).',
     ),
   );
   const take = new Map<string, { size: string; lumber: string; stock: string; stockNum: number; count: number; length: number; bf: number }>();
-  for (const p of pieces) {
-    if (p.steel) continue;
-    const [t, w] = getSection(p.section).nominal.split('x').map(Number) as [number, number];
-    const len = p.stockFt !== null ? p.stockFt * 12 : p.longPoint;
-    const stock = p.stockFt !== null ? `${p.stockFt} ft` : 'over 20 ft (special order or splice)';
-    const key = `${p.section}|${p.lumber}|${stock}`;
-    const cur = take.get(key) ?? { size: p.section, lumber: p.lumber, stock, stockNum: p.stockFt ?? 1000, count: 0, length: 0, bf: 0 };
+  const addBoard = (section: string, lumber: string, stockFt: number | null, longPoint: number): void => {
+    const [t, w] = getSection(section).nominal.split('x').map(Number) as [number, number];
+    const len = stockFt !== null ? stockFt * 12 : longPoint;
+    const stock = stockFt !== null ? `${stockFt} ft` : 'over 20 ft (special order or splice)';
+    const key = `${section}|${lumber}|${stock}`;
+    const cur = take.get(key) ?? { size: section, lumber, stock, stockNum: stockFt ?? 1000, count: 0, length: 0, bf: 0 };
     cur.count += 1;
     cur.length += len;
     cur.bf += (t * w * len) / 144;
     take.set(key, cur);
+  };
+  for (const p of pieces) {
+    if (p.steel) continue;
+    if (p.woodSplice) {
+      for (const seg of p.woodSplice.segments) addBoard(p.section, p.lumber, seg.stockFt, seg.length);
+    } else addBoard(p.section, p.lumber, p.stockFt, p.longPoint);
+  }
+  for (const sp of woodSplices) {
+    // One board holds both scabs when they fit (2 x length + kerf in 8 ft), else one board each.
+    const [first, second] = sp.scabs;
+    if (first) addBoard(sp.section, sp.lumber, first.stockFt, first.length);
+    if (second && !second.shared) addBoard(sp.section, sp.lumber, second.stockFt, second.length);
   }
   const takeRows = [...take.values()].sort((a, b) => a.size.localeCompare(b.size) || a.lumber.localeCompare(b.lumber) || a.stockNum - b.stockNum);
   if (takeRows.length > 0) {
@@ -781,11 +860,12 @@ function geometrySection(truss: TrussModel, run: AnalysisRun, pieces: CutPiece[]
         [L('Size'), L('Lumber'), L('Stock length'), R('Boards'), R('Total stock (ft)'), R('Board feet (nominal)')],
         takeRows.map((t) => [t.size, lumberLabel(t.lumber), t.stock, String(t.count), nd(t.length / 12, 2), nd(t.bf, 2)]),
         undefined,
-        'Quantities are for one truss (the program does not know the number of trusses in the building; multiply by the count at the spacing used). One board per piece, each from the smallest standard stock length that holds its long point; one piece per board, so no offcuts are reused. Board feet = nominal thickness x nominal width x stock length / 144. Plates, bolts and waste are not included.',
+        'Quantities are for one truss (the program does not know the number of trusses in the building; multiply by the count at the spacing used). One board per piece, each from the smallest standard stock length that holds its long point; one piece per board, so no offcuts are reused. A spliced chord counts the boards of its two segments, and a scab splice adds its scabs (both from one 8 ft board when they fit). Board feet = nominal thickness x nominal width x stock length / 144. Splice plates and bolts are in the splice hardware table; waste is not included.',
       ),
     );
   }
   blocks.push(...steelTakeoffBlocks(steel));
+  blocks.push(...woodSpliceBlocks(woodSplices));
   return { id: 'geometry', title: 'Dimensions and cut list', blocks };
 }
 
@@ -1487,7 +1567,13 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     grade: typeof params.steelSpliceGrade === 'string' ? params.steelSpliceGrade : DEFAULT_SPLICE_SPEC.grade,
   };
   const splicePlans = planSplices(rawPieces, run, truss, stockFt * 12, kerf, spliceSpec);
-  const { pieces: cutList, steel } = nestSteel(rawPieces, stockFt, kerf, out.steelJoints ?? null, splicePlans);
+  const { pieces: steelPieces, steel } = nestSteel(rawPieces, stockFt, kerf, out.steelJoints ?? null, splicePlans);
+  const woodSpec: WoodSpliceSpec = {
+    enabled: params.woodSplice !== false,
+    maxStockFt: WOOD_SPLICE_STOCK_FT.find((f) => f === Number(params.woodSpliceStockFt)) ?? DEFAULT_WOOD_SPLICE_SPEC.maxStockFt,
+    type: params.woodSpliceType === 'scab' ? 'scab' : DEFAULT_WOOD_SPLICE_SPEC.type,
+  };
+  const { pieces: cutList, splices: woodSplices } = buildWoodSplices(steelPieces, steel ? [] : planWoodSplices(steelPieces, run, truss, woodSpec), run);
   const eng = engineeringDrawing(truss, depthOf, cutList);
   const drawings = {
     sketch: { commands: sketchCommands, bounds: boundsOf(sketchCommands), ...(frame.legend ? { legend: frame.legend } : {}) },
@@ -1496,7 +1582,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
 
   const k = keyDimensions(truss);
   const inputs = inputsSection(input, params, run, truss, checks, out.auto ?? null);
-  const geometry = geometrySection(truss, run, cutList, steel);
+  const geometry = geometrySection(truss, run, cutList, steel, woodSplices);
   const analysis = analysisSection(run, truss);
   const { checks: checksSec, calcs: calcsSec } = checksSection(run, truss, checks, calcs);
 
@@ -1558,7 +1644,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     summary: { ok: checks.summary.ok, headline: checks.summary.headline },
     sections,
     drawings,
-    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, progressive, walls, cutList, autoLumber: out.auto ?? null },
+    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, woodSplices, progressive, walls, cutList, autoLumber: out.auto ?? null },
   };
   return { ok: true, report };
 }

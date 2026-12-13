@@ -315,9 +315,9 @@ export function engineeringDrawing(truss: TrussModel, depthOf: (memberId: string
       text(hx, -T * 1.8, 'Heel height', T * 0.7, DIM, 0, 'center', 96);
     }
   }
-  // Weld splices of steel chords longer than the stock: a bar across the chord at the joint and a label.
+  // Splices of chords longer than the stock (steel weld splices, wood plates or scabs): a bar across the chord at the joint and a label.
   for (const p of pieces) {
-    const sp = p.steel?.splice;
+    const sp = p.steel?.splice ?? p.woodSplice;
     if (!sp) continue;
     const nx = -sp.dir.y;
     const ny = sp.dir.x;

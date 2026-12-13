@@ -353,7 +353,8 @@ describe('shop drawing of a steel truss with a spliced chord', () => {
 
 describe('shop drawing of a wood truss', () => {
   it('has no cutting plan sheet and no splice text', () => {
-    const shop = buildShopDrawing(shopInputFromReport(make('fink')));
+    // A 14 ft span: no piece is longer than the stock board, so nothing is spliced.
+    const shop = buildShopDrawing(shopInputFromReport(make('fink', { span: 168 })));
     expect(shop.sheets.some((s) => s.id === 'cutting-plan')).toBe(false);
     expect(texts(shop.sheets).filter((t) => /SPLICE|Weld splice|\bBar \d/.test(t))).toEqual([]);
   });

@@ -149,11 +149,20 @@ describe('stock lengths', () => {
     expect(ceil16(176.9556)).toBe(177);
     expect(ceil16(169.706)).toBe(169.75);
   });
-  it('a piece over 20 ft is flagged, not spliced', () => {
-    const r = make('queen-post');
+  it('with splicing off a piece over 20 ft is flagged, not spliced', () => {
+    const r = make('queen-post', { woodSplice: false });
     const bc = r.data.cutList.find((p) => p.role === 'bottomChord')!;
     expect(bc.stockFt).toBeNull();
     const row = (r.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table' && b.id === 'cutlist') as { rows: string[][] }).rows.find((x) => x[0] === bc.id)!;
     expect(row[11]).toMatch(/splice or special order/);
+    expect(r.data.woodSplices).toHaveLength(0);
+  });
+  it('by default a bottom chord over 20 ft is spliced into two boards instead', () => {
+    const r = make('queen-post');
+    const bc = r.data.cutList.find((p) => p.role === 'bottomChord' && p.woodSplice)!;
+    expect(bc.stockFt).toBeNull();
+    const row = (r.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table' && b.id === 'cutlist') as { rows: string[][] }).rows.find((x) => x[0] === bc.id)!;
+    expect(row[11]).toMatch(/^Spliced at .*a.*\+.*b/);
+    expect(row[11]).not.toMatch(/special order/);
   });
 });

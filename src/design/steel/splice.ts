@@ -110,6 +110,8 @@ export interface SpliceDemand {
   N: number;
   /** Bending moment, in-lb (sign irrelevant). */
   M: number;
+  /** Load duration factor of the combination (wood splices). */
+  CD?: number;
 }
 
 export interface SpliceRatios {

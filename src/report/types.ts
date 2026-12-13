@@ -15,6 +15,7 @@ import type { TemplateParams } from '@/templates/types';
 import type { DrawCommand } from '@/viz/types';
 import type { DrawingBounds } from './drawing';
 import type { CutPiece } from './cuts';
+import type { SpacingCheck, WoodSpliceCapacity, WoodSpliceGeom, WoodSpliceItem, WoodSpliceType } from '@/design/woodSplice';
 
 export type Align = 'left' | 'right' | 'center';
 
@@ -77,6 +78,39 @@ export interface SteelSplice {
   ok: boolean;
 }
 
+/** A splice of a wood chord piece longer than the largest stock board: two segments, a square butt joint, plates or scabs. */
+export interface WoodSplice {
+  pieceId: string;
+  role: string;
+  /** Chord size and lumber. */
+  section: string;
+  lumber: string;
+  type: WoodSpliceType;
+  /** Segments: ids (P3a, P3b), lengths (in) and the stock board each is cut from (ft). */
+  segments: { id: string; length: number; stockFt: number }[];
+  /** Splice position from the left long point, in, and the joint in model coordinates with the unit vector along the piece. */
+  at: number;
+  point: { x: number; y: number };
+  dir: { x: number; y: number };
+  geometry: WoodSpliceGeom;
+  /** Scab pieces (type 'scab'): id, length, and the stock board (one board holds both when `shared`). */
+  scabs: { id: string; length: number; stockFt: number; shared: boolean }[];
+  /** Axial capacities at the CD of the worst combination, lb. */
+  capacities: WoodSpliceCapacity[];
+  /** Spacing, end and edge distances (scab). */
+  spacing: SpacingCheck[];
+  combo: string;
+  CD: number;
+  N: number;
+  M: number;
+  items: WoodSpliceItem[];
+  ratio: number;
+  governing: string;
+  ok: boolean;
+  /** Hardware for one splice: item, quantity and a note. */
+  hardware: { item: string; qty: number; note: string }[];
+}
+
 export type RowStatus = 'ok' | 'fail' | 'head' | undefined;
 
 export type ReportBlock =
@@ -134,6 +168,8 @@ export interface ReportData {
   steelJoints: SteelJointChecks | null;
   /** Steel trusses: tube and doubler plate weights, lb (self-weight is already in the dead load). */
   steel: { tubeWeightLb: number; doublerWeightLb: number; totalWeightLb: number; stockFt: number; kerfIn: number; bars: SteelBar[]; splicePlateWeightLb: number; splices: SteelSplice[]; doublers: { point: number | string; chord: string; thickness: number; width: number; length: number; grade: string; weightLb: number }[] } | null;
+  /** Splices of wood chord pieces longer than the stock board (also on the pieces, `CutPiece.woodSplice`). */
+  woodSplices: WoodSplice[];
   progressive: ProgressiveResults;
   walls: WallDesign | null;
   /** The lumber pieces with their trimmed outlines, long and short point lengths and saw settings. */

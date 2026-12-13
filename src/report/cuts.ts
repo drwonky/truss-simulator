@@ -23,6 +23,7 @@
  */
 import type { TrussMember, TrussModel, TrussNode } from '@/model/types';
 import type { Pt } from '@/viz/types';
+import type { WoodSplice } from './types';
 
 export const STANDARD_STOCK_FT = [8, 10, 12, 14, 16, 18, 20] as const;
 /** Stock lengths of HSS tube the user can choose, ft (20 and 24 ft are the usual mill lengths). */
@@ -65,6 +66,8 @@ export interface CutPiece {
   stockFt: number | null;
   /** Outline in model coordinates (inches, y up). */
   outline: Pt[];
+  /** Wood chord piece longer than the largest stock board: cut in two segments joined with plates or scabs. */
+  woodSplice?: WoodSplice;
   /** Steel tube: weight per foot and weight of the piece (long point length), lb. Absent for lumber. */
   steel?: { weightPlf: number; weightLb: number; /** Bar of the cutting plan this piece comes from (unspliced pieces). */
     bar?: number;

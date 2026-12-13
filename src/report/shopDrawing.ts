@@ -41,7 +41,8 @@ import {
 } from './shopGeometry';
 import { Canvas, CONTENT, ACCENT, BOARD, DIM, GREEN, INK, MUTED, PAGE_H, PAGE_W, RULE, drawTableBand, frameAndTitle, niceScale, simpleTable, wrapText, type Flow, type TableSpec } from './shopCanvas';
 import { obstaclesOf, placeLabels, textWidth, type LabelRequest } from './shopLabels';
-import type { Report, ReportData, SteelSplice } from './types';
+import { woodSpliceStockText } from './woodSplices';
+import type { Report, ReportData, SteelSplice, WoodSplice } from './types';
 
 const RAD = 180 / Math.PI;
 
@@ -132,6 +133,7 @@ function materialFull(p: CutPiece): string {
 
 /** The Stock column. Steel with a cutting plan: the bar text of the cut list (steelBarText), including both segments of a spliced piece. */
 function stockText(p: CutPiece, steel?: ReportData['steel']): string {
+  if (p.woodSplice) return woodSpliceStockText(p.woodSplice);
   if (p.steel && steel) {
     const t = steelBarText(p, steel.bars, steel.stockFt);
     if (t) return t;
@@ -146,8 +148,8 @@ const spliceOf = (steel: ReportData['steel'] | undefined, p: CutPiece): SteelSpl
 
 /** Pieces group together only when their splices are at the same place (mirrored for a mirrored piece). */
 function spliceCompatible(a: LocalPiece, b: LocalPiece, relation: PieceGroup['members'][number]['relation']): boolean {
-  const sa = a.piece.steel?.splice;
-  const sb = b.piece.steel?.splice;
+  const sa = a.piece.steel?.splice ?? a.piece.woodSplice;
+  const sb = b.piece.steel?.splice ?? b.piece.woodSplice;
   if (!sa && !sb) return true;
   if (!sa || !sb) return false;
   const reversed = relation === 'turned' || relation === 'mirror';
@@ -284,7 +286,7 @@ function assemblySheet(input: ShopInput, locals: LocalPiece[], kd: KeyDims): Sho
     for (const lp of order) {
       const p = lp.piece;
       const head = `${p.id}  ${pieceName(p)}`;
-      const sp = p.steel?.splice;
+      const sp = p.steel?.splice ?? p.woodSplice;
       const spliced = sp ? [`spliced ${ftIn(sp.at)} from L`] : [];
       const full = [head, ftIn(p.longPoint), `L ${endShort(p.start)}   R ${endShort(p.end)}`, ...spliced];
       requests.push({
@@ -342,6 +344,7 @@ function assemblySheet(input: ShopInput, locals: LocalPiece[], kd: KeyDims): Sho
   c.commands.push(...cmds);
   const notes = [
     'Callouts: piece id and name, long point (board length to cut from), then the saw angle from square at the left (L) and right (R) end; "sq" is a square cut, two angles are a double cut. Piece sheets give each cut in full.',
+    ...(cutList.some((p) => p.woodSplice) ? ['SPLICE mark (red): a chord longer than the largest stock board is cut in two with a square butt joint and spliced with plates or bolted scabs; the callout gives the splice position from the left long point. The piece sheet has the segments, the splice and its bolt or plate layout.'] : []),
     ...(cutList.some((p) => p.steel?.splice) ? ['SPLICE mark (red): a steel chord longer than the stock bar is cut in two and joined with a weld splice; the callout gives the splice position from the left long point. The piece sheet has the plates and welds.'] : []),
     'Pitch triangles: rise per 12 of run, and the angle to horizontal. Heel height is at the outside face of the wall, bottom of the bottom chord to top of the top chord. Panel point coordinates, member angles and joint angles are in the tables.',
   ];
@@ -391,6 +394,11 @@ function tablesSheets(input: ShopInput, locals: LocalPiece[], kd: KeyDims, overa
   ], next);
 
   const rows = cutList.map((p) => [p.id, pieceName(p), memberSizeLabel(p.section, p.lumber), ftIn(p.longPoint), ftIn(p.shortPoint), ftIn(p.centerline), cutText(p.start), cutText(p.end), angText(locals.find((l) => l.piece.id === p.id)!.slopeDeg), stockText(p, input.steel)]);
+  for (const p of cutList) {
+    const sp = p.woodSplice;
+    if (!sp) continue;
+    for (const sc of sp.scabs) rows.push([sc.id, `scab of ${p.id}`, `${p.section}  ${lumberLabel(p.lumber)}`, ftIn(sc.length), ftIn(sc.length), '', 'square', 'square', '', sc.shared ? `${sc.stockFt} ft, both scabs of ${p.id}` : `${sc.stockFt} ft`]);
+  }
   flow = drawTableBand(flow, [{
     title: 'Piece schedule (one truss)',
     columns: [{ label: 'Piece' }, { label: 'Member' }, { label: 'Material' }, { label: 'Long point', align: 'right' }, { label: 'Short point', align: 'right' }, { label: 'Centerline', align: 'right' }, { label: 'Left end cut' }, { label: 'Right end cut' }, { label: 'To horizontal', align: 'right' }, { label: 'Stock' }],
@@ -625,6 +633,80 @@ function spliceDetail(c: Canvas, x0: number, y: number, p: CutPiece, sp: SteelSp
   return Math.max(yc + (H * s) / 2 + 22, ty) - y;
 }
 
+/**
+ * Small detail of a wood chord splice from the report's WoodSplice (nothing recomputed): the joint seen from the side with the plate
+ * or the scab and its bolt pattern (spacings, end and edge distances), the cross-section, and the text. Returns the height used.
+ */
+function woodSpliceDetail(c: Canvas, x0: number, y: number, p: CutPiece, sp: WoodSplice, labels: ShopLabel[]): number {
+  const g = sp.geometry;
+  const sec = getSection(p.section);
+  const d = sec.d;
+  const b = sec.b;
+  const L = g.length;
+  const s = Math.min(150 / (L * 1.4), 40 / d, 14);
+  const top = y + 17;
+  const yc = top + (d * s) / 2 + 2;
+  const f3 = (v: number): string => nd(v, 3);
+  c.text(x0, y + 4, `${g.type === 'plate' ? 'Metal plate splice' : 'Scab splice'} detail (not to scale), ${p.section} ${lumberLabel(p.lumber)}`, 7, ACCENT, 'left', 0, 85);
+  const win = L * 1.4;
+  const xa = x0 + 4;
+  const xj = xa + (win * s) / 2;
+  c.polygon([{ x: xa, y: yc - (d * s) / 2 }, { x: xa + win * s, y: yc - (d * s) / 2 }, { x: xa + win * s, y: yc + (d * s) / 2 }, { x: xa, y: yc + (d * s) / 2 }], BOARD, INK, 0.8, 40);
+  c.text(xa, top - 2, 'Side', 5.5, MUTED, 'left', 0, 85);
+  const dimY = yc + (d * s) / 2 + 10;
+  if (g.type === 'plate') {
+    c.rect(xj - (L * s) / 2, yc - (g.width * s) / 2, L * s, g.width * s, '#d9d2bd', GREEN, 0.7, 50);
+  } else {
+    c.rect(xj - (L * s) / 2, yc - (d * s) / 2, L * s, d * s, '#d9d2bd', GREEN, 0.7, 50);
+    const r = Math.max(((g.D + 1 / 16) * s) / 2, 1.1);
+    for (let k = 0; k < g.cols; k++) {
+      for (let q = 0; q < g.rows; q++) {
+        const dx = g.endDistance + k * g.boltSpacing;
+        const dy = (q - (g.rows - 1) / 2) * g.rowSpacing;
+        for (const sign of [-1, 1]) c.circle(xj + sign * dx * s, yc + dy * s, r, '#ffffff', INK, 0.6, 56);
+      }
+    }
+    // Distances along the right half of the joint (the pattern is symmetric about it).
+    const pts = [0, g.endDistance, ...Array.from({ length: g.cols - 1 }, (_, k) => g.endDistance + (k + 1) * g.boltSpacing), L / 2];
+    for (let i = 0; i + 1 < pts.length; i++) c.hdim(xj + pts[i]! * s, xj + pts[i + 1]! * s, dimY, f3(pts[i + 1]! - pts[i]!), 5.4);
+  }
+  c.line(xj, yc - (d * s) / 2 - 4, xj, yc + (d * s) / 2 + 4, 1.2, RED, 55);
+  c.hdim(xj - (L * s) / 2, xj + (L * s) / 2, dimY + 10, `${g.type === 'plate' ? 'plate' : 'scab'} ${nd(L, 2)} in`, 6);
+  // Cross-section.
+  const xs = xa + win * s + 40;
+  const cx = xs + (b * s) / 2;
+  c.polygon([{ x: xs, y: yc - (d * s) / 2 }, { x: xs + b * s, y: yc - (d * s) / 2 }, { x: xs + b * s, y: yc + (d * s) / 2 }, { x: xs, y: yc + (d * s) / 2 }], BOARD, INK, 0.8, 40);
+  const tw = Math.max((g.type === 'plate' ? 0.04 : b) * s, 1.2);
+  const hh = g.type === 'plate' ? g.width : d;
+  c.rect(xs - tw, yc - (hh * s) / 2, tw, hh * s, '#d9d2bd', GREEN, 0.5, 52);
+  c.rect(xs + b * s, yc - (hh * s) / 2, tw, hh * s, '#d9d2bd', GREEN, 0.5, 52);
+  if (g.type === 'scab') for (let q = 0; q < g.rows; q++) c.line(xs - tw - 2, yc + (q - (g.rows - 1) / 2) * g.rowSpacing * s, xs + b * s + tw + 2, yc + (q - (g.rows - 1) / 2) * g.rowSpacing * s, 0.9, INK, 56);
+  c.text(cx, yc + (d * s) / 2 + 8, 'Section', 5.5, MUTED, 'center', 0, 85);
+
+  const lines: string[] =
+    g.type === 'plate'
+      ? [
+          `2 x ${g.product} plate ${f3(g.width)} x ${f3(g.length)} in, one on each face, centred on the joint, plate axis along the chord`,
+          `Press the teeth in full; the plate covers both segments by ${f3(g.length / 2)} in each`,
+        ]
+      : [
+          `2 x scab ${p.section} ${lumberLabel(p.lumber)}, ${f3(g.length)} in long, one on each face, centred on the joint`,
+          `${g.bolts} x ${f3(g.D)} in A307 bolts x ${f3(g.boltLength)} in with nut and 2 washers; ${f3(g.D + 1 / 16)} in holes through both scabs and the chord; ${g.rows} row${g.rows > 1 ? 's' : ''} x ${g.cols} per side of the joint`,
+          `Spacing ${f3(g.boltSpacing)} in in the row, ${g.rows > 1 ? `${f3(g.rowSpacing)} in between rows, ` : ''}edge distance ${f3(g.edgeDistance)} in; end distance ${f3(g.endDistance)} in from the joint to the first bolt and ${f3(g.scabEndDistance)} in from the last bolt to the end of the scab`,
+        ];
+  lines.push(`Butt the two segments square at the joint. Check: ${sp.ok ? 'passes' : 'fails'}, ratio ${nd(sp.ratio, 2)} (${sp.governing})`);
+  const tx = xs + b * s + 36;
+  let ty = top + 2;
+  lines.forEach((l, i) => {
+    for (const w of wrapText(l, CONTENT.x1 - tx, 6.4)) {
+      c.text(tx, ty + 3, w, 6.4, i === 0 ? INK : GREEN, 'left', 0, 85);
+      ty += 7.6;
+    }
+  });
+  labels.push({ pieceId: p.id, kind: 'splice', text: lines.join(' | ') });
+  return Math.max(dimY + 18, ty) - y;
+}
+
 /** Draw one distinct piece in a cell starting at (x0, y0); returns the height used. */
 function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: ShopLabel[], steel?: ReportData['steel']): number {
   const lp = g.rep;
@@ -647,7 +729,7 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
     `Centerline ${ftIn(p.centerline)}`,
     `Depth ${ftIn(p.depth)}`,
     `Angle to horizontal ${angText(lp.slopeDeg)}`,
-    ...(spliceOf(steel, p) ? ['Stock: spliced, bars below'] : [`Stock ${stockText(p, steel)}`]),
+    ...(spliceOf(steel, p) || p.woodSplice ? [p.woodSplice ? 'Stock: spliced, boards below' : 'Stock: spliced, bars below'] : [`Stock ${stockText(p, steel)}`]),
     ...(p.steel ? [`Weight ${nd(p.steel.weightLb, 1)} lb`] : []),
   ].join('     ');
   c.text(x0, y + 3.5, info, 6.8, INK, 'left', 0, 85);
@@ -761,7 +843,9 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
   labels.push({ pieceId: p.id, kind: 'depth', text: `Depth ${ftIn(p.depth)}` });
 
   let lastDim = 2;
-  const sp = spliceOf(steel, p);
+  const ssp = spliceOf(steel, p);
+  const wsp = p.woodSplice;
+  const sp = ssp ? { at: ssp.at, segments: ssp.segments.map((x) => ({ id: x.id, length: x.length, where: `Bar ${x.bar}` })) } : wsp ? { at: wsp.at, segments: wsp.segments.map((x) => ({ id: x.id, length: x.length, where: `${x.stockFt} ft board` })) } : undefined;
   if (sp) {
     // The splice joint on the board, its distance from the left long point, and the two cut segments with their bars.
     const xs = X(minX + sp.at);
@@ -773,8 +857,8 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
     c.hdim(X(minX), xs, dimY(3), at, 6.6, RED);
     labels.push({ pieceId: p.id, kind: 'splice', text: at });
     const [sa, sb] = sp.segments;
-    const segDim = (k: number, u1: number, u2: number, tag: string, seg: { id: string; length: number; bar: number }): void => {
-      const text = `${tag} ${seg.id} ${ftIn(seg.length)} cut, Bar ${seg.bar}`;
+    const segDim = (k: number, u1: number, u2: number, tag: string, seg: { id: string; length: number; where: string }): void => {
+      const text = `${tag} ${seg.id} ${ftIn(seg.length)} cut, ${seg.where}`;
       c.line(X(u1), Y(-p.depth / 2) + 1, X(u1), dimY(k) + 3, 0.4, DIM, 58);
       c.line(X(u2), Y(-p.depth / 2) + 1, X(u2), dimY(k) + 3, 0.4, DIM, 58);
       c.hdim(X(u1), X(u2), dimY(k), text, 6.6);
@@ -789,13 +873,16 @@ function drawPiece(c: Canvas, x0: number, y0: number, g: PieceGroup, labels: Sho
     // Members of the group: every one has its own segments and bars.
     const rows = g.members.map((m) => {
       const q = spliceOf(steel, m.local.piece);
-      return q ? `${m.local.piece.id}: a ${q.segments[0]!.id} ${ftIn(q.segments[0]!.length)} (Bar ${q.segments[0]!.bar}), b ${q.segments[1]!.id} ${ftIn(q.segments[1]!.length)} (Bar ${q.segments[1]!.bar}), splice ${ftIn(q.at)} from its left long point` : '';
+      const w = m.local.piece.woodSplice;
+      const segs = q ? q.segments.map((x) => ({ id: x.id, length: x.length, where: `Bar ${x.bar}` })) : w ? w.segments.map((x) => ({ id: x.id, length: x.length, where: `${x.stockFt} ft board` })) : null;
+      const at = q?.at ?? w?.at ?? 0;
+      return segs ? `${m.local.piece.id}: a ${segs[0]!.id} ${ftIn(segs[0]!.length)} (${segs[0]!.where}), b ${segs[1]!.id} ${ftIn(segs[1]!.length)} (${segs[1]!.where}), splice ${ftIn(at)} from its left long point` : '';
     }).filter((t) => t);
     if (qty > 1) for (const line of wrapText(`Cut segments: ${rows.join('; ')}.`, CW, 6.5)) {
       c.text(x0, y + 3.5, line, 6.5, ACCENT, 'left', 0, 85);
       y += 8;
     }
-    y += spliceDetail(c, x0, y + 2, p, sp, labels) + 2;
+    y += (ssp ? spliceDetail(c, x0, y + 2, p, ssp, labels) : woodSpliceDetail(c, x0, y + 2, p, wsp!, labels)) + 2;
   }
 
   // Layout marks table (chords).

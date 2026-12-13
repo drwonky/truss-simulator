@@ -17,6 +17,8 @@ import { parseSteelSection } from '@/steel';
 import { spliceCapacities, spliceGeometry, splicePlateThickness, worstSplice, type SpliceCapacities, type SpliceDemand, type SpliceGeometry, type SpliceRatios, type SpliceSpec } from '@/design/steel/splice';
 import type { CutPiece } from './cuts';
 import { nestPieces, type NestPiece } from './nesting';
+import { stockLengthFt } from './cuts';
+import { PANEL_PLATE_HALF, woodSpliceSizes, worstWoodSplice, type WoodSpliceGeom, type WoodSpliceRatios, type WoodSpliceSpec } from '@/design/woodSplice';
 
 export interface SplicePlan {
   pieceId: string;
@@ -104,9 +106,42 @@ function demandsAt(run: AnalysisRun, truss: TrussModel, p: CutPiece, ax: Axis, s
       N = r.axialI + (r.axialJ - r.axialI) * f;
       M = Math.abs(r.momentI + (r.momentJ - r.momentI) * f);
     }
-    out.push({ combo: c.combo.label, N, M });
+    out.push({ combo: c.combo.label, N, M, CD: c.combo.CD });
   }
   return out;
+}
+
+
+/**
+ * The best position of a splice along a piece (the shared rule of steel and wood). Candidates are every 1/2 in from `lo` to `hi`
+ * (position = length of the first segment) that are at least `clear` from every panel point. Among them the smallest `cost` vector
+ * wins (steel: bars bought; wood: boards bought, then stock length), then the lowest ratio in steps of 0.05 (axial force and
+ * moment from the analysis, all combinations), then the longer first segment.
+ */
+function bestPosition<R extends { ratio: number }>(
+  ax: Axis,
+  lo: number,
+  hi: number,
+  clear: number,
+  worstAt: (s: number) => R,
+  cost: (at: number) => number[],
+): { at: number; cost: number[]; bucket: number; worst: R } | null {
+  let best: { at: number; cost: number[]; bucket: number; worst: R } | null = null;
+  const less = (a: number[], b: number[]): number => {
+    for (let i = 0; i < a.length; i++) if (a[i]! !== b[i]!) return a[i]! < b[i]! ? -1 : 1;
+    return 0;
+  };
+  for (let at = Math.ceil(lo * 2) / 2; at <= hi + 1e-9; at += 0.5) {
+    const s = ax.s0 + at;
+    if (ax.nodeS.some((ns) => Math.abs(ns - s) < clear)) continue;
+    const c = cost(at);
+    // Cost comes first: skip the (expensive) check of a candidate that cannot win on it.
+    if (best && less(c, best.cost) > 0) continue;
+    const worst = worstAt(s);
+    const bucket = Math.round(worst.ratio / 0.05);
+    if (!best || less(c, best.cost) < 0 || (less(c, best.cost) === 0 && (bucket < best.bucket || (bucket === best.bucket && at > best.at)))) best = { at, cost: c, bucket, worst };
+  }
+  return best;
 }
 
 const bars = (items: NestPiece[], stockIn: number, kerf: number): number => nestPieces(items, stockIn, kerf).length;
@@ -146,17 +181,9 @@ export function planSplices(pieces: readonly CutPiece[], run: AnalysisRun, truss
       const g = spliceGeometry(H, B, t, tp, Lp);
       const cap = spliceCapacities(g, spec.grade);
       const clear = H + Lp / 2 + webH;
-      let best: { at: number; n: number; bucket: number; worst: SpliceRatios } | null = null;
       const lo = Math.max(Lp / 2, p.longPoint - stockIn);
       const hi = Math.min(stockIn, p.longPoint - Lp / 2);
-      for (let at = Math.ceil(lo * 2) / 2; at <= hi + 1e-9; at += 0.5) {
-        const s = ax.s0 + at;
-        if (ax.nodeS.some((ns) => Math.abs(ns - s) < clear)) continue;
-        const worst = worstSplice(g, cap, demandsAt(run, truss, p, ax, s));
-        const n = bars(itemsFor({ id: p.id, at }), stockIn, kerf);
-        const bucket = Math.round(worst.ratio / 0.05);
-        if (!best || n < best.n || (n === best.n && (bucket < best.bucket || (bucket === best.bucket && at > best.at)))) best = { at, n, bucket, worst };
-      }
+      const best = bestPosition(ax, lo, hi, clear, (s) => worstSplice(g, cap, demandsAt(run, truss, p, ax, s)), (at) => [bars(itemsFor({ id: p.id, at }), stockIn, kerf)]);
       if (!best) break;
       chosen = { at: best.at, g, cap, worst: best.worst };
       // Weld length needed for the worst demand: grow the plates (the search is repeated with the new clearance).
@@ -175,6 +202,70 @@ export function planSplices(pieces: readonly CutPiece[], run: AnalysisRun, truss
       capacities: chosen.cap,
       grade: spec.grade,
       worst: chosen.worst,
+    });
+  }
+  return plans;
+}
+
+/* ------------------------------------------------------------------ */
+/* Wood                                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface WoodSplicePlan {
+  pieceId: string;
+  at: number;
+  segmentLengths: [number, number];
+  /** Stock board of each segment, ft. */
+  segmentStockFt: [number, number];
+  point: { x: number; y: number };
+  dir: { x: number; y: number };
+  geometry: WoodSpliceGeom;
+  type: WoodSpliceSpec['type'];
+  worst: WoodSpliceRatios;
+  /** The member the splice sits in (its section properties and grade). */
+  memberId: string;
+}
+
+/**
+ * Plan the splices of the wood chord pieces longer than the largest stock board (spec.maxStockFt): two segments with a square butt
+ * joint, the splice (plates or scabs) centred on the joint. Same rule as steel (bestPosition): clear of every panel point by half
+ * the splice plus the half-length of a panel point plate, both segments no longer than the stock and at least half a splice long;
+ * boards bought (always two), then the lowest force and moment, then the longer first segment. The splice grows (longer plate, more
+ * bolts) until it passes, or the largest one is used and fails. Webs and pieces more than two boards long are left out and stay
+ * flagged "over length" by the caller.
+ */
+export function planWoodSplices(pieces: readonly CutPiece[], run: AnalysisRun, truss: TrussModel, spec: WoodSpliceSpec): WoodSplicePlan[] {
+  if (!spec.enabled) return [];
+  const stockIn = spec.maxStockFt * 12;
+  const plans: WoodSplicePlan[] = [];
+  for (const p of pieces) {
+    if (p.steel || p.role === 'web' || p.longPoint <= stockIn + 1e-9 || p.longPoint > 2 * stockIn) continue;
+    const info = run.ctx.members[p.memberIds[0]!]!;
+    const ax = axisOf(p, truss);
+    let chosen: { at: number; g: WoodSpliceGeom; worst: WoodSpliceRatios } | null = null;
+    for (const g of woodSpliceSizes(spec.type, info)) {
+      const half = g.length / 2;
+      const lo = Math.max(half, p.longPoint - stockIn);
+      const hi = Math.min(stockIn, p.longPoint - half);
+      const best = bestPosition(ax, lo, hi, half + PANEL_PLATE_HALF, (s) => worstWoodSplice(g, info, run.ctx.spacing, demandsAt(run, truss, p, ax, s)), () => [2]);
+      if (!best) continue;
+      chosen = { at: best.at, g, worst: best.worst };
+      if (best.worst.ratio <= 1 + 1e-9) break;
+    }
+    if (!chosen) continue;
+    const a = chosen.at;
+    const b = p.longPoint - a;
+    plans.push({
+      pieceId: p.id,
+      at: a,
+      segmentLengths: [a, b],
+      segmentStockFt: [stockLengthFt(a) ?? spec.maxStockFt, stockLengthFt(b) ?? spec.maxStockFt],
+      point: { x: ax.O.x + ax.u.x * (ax.s0 + a), y: ax.O.y + ax.u.y * (ax.s0 + a) },
+      dir: ax.u,
+      geometry: chosen.g,
+      type: spec.type,
+      worst: chosen.worst,
+      memberId: p.memberIds[0]!,
     });
   }
   return plans;
