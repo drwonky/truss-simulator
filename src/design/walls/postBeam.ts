@@ -48,6 +48,8 @@ export interface PostBeamInput {
   lateralPercent: number;
   liveLimit: number;
   totalLimit: number;
+  /** Sheathing between the posts: 'sheathed' (the sheathing is a shear wall) or 'open' (racking resisted by knee braces with gussets). Older designs have none: open. */
+  sheathing?: 'sheathed' | 'open';
 }
 
 export interface Assembly {

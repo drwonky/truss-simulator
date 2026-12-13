@@ -142,3 +142,52 @@ export interface BracingElement {
   width: number;
   material: WallMaterial;
 }
+
+/* ------------------------------------------------------------------ */
+/* Lateral demand (ASCE 7-22), produced by src/loads/wind.ts and       */
+/* src/loads/seismic.ts through src/loads/lateral.ts lateralDemand()   */
+/* ------------------------------------------------------------------ */
+
+export type LateralDirection = 'transverse' | 'longitudinal';
+
+export interface WindDemand {
+  /** Velocity pressure at the mean roof height qh, psf (ASCE 7-22 26.10). */
+  qh: number;
+  /** Nominal wind (W) horizontal force delivered to the roof diaphragm, lb, per direction. */
+  diaphragm: Record<LateralDirection, number>;
+  /** Total nominal horizontal wind on the building, lb, per direction (base shear). */
+  baseShear: Record<LateralDirection, number>;
+  /** Net MWFRS uplift on the roof, psf of plan area, worst zone, positive up (for truss uplift and hold-downs). */
+  roofUpliftPsf: number;
+  /** Components and cladding net uplift for the truss tributary area (truss-to-wall ties), psf, positive up. */
+  ccUpliftPsf: number;
+  /** Components and cladding wall pressure for stud / post bending (interior zone 4), psf. */
+  wallPressurePsf: number;
+  /** Plain-language notes (procedure, assumptions). */
+  notes: string[];
+}
+
+export type SeismicDesignCategory = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+export type PeriodSystem = 'wood' | 'steel-moment' | 'steel-braced' | 'other';
+
+export interface SeismicDemand {
+  SDS: number;
+  SD1: number;
+  /** Importance factor Ie (Table 1.5-2). */
+  Ie: number;
+  /** Long-period transition period TL, s. */
+  TL: number;
+  sdc: SeismicDesignCategory;
+  /** Seismic weight W of the roof level: roof dead load, half the wall weight, and 20% of the flat snow when it exceeds 30 psf (12.7.2), lb. */
+  weight: number;
+  /** Seismic response coefficient Cs (12.8.1.1, with the 12.8-2..6 limits) for response modification R and period T, s. */
+  Cs(R: number, T: number): number;
+  /** Approximate fundamental period Ta, s (12.8.2.1, Table 12.8-2) for the system type at this building's height. */
+  Ta(system: PeriodSystem): number;
+  notes: string[];
+}
+
+export interface LateralDemand {
+  wind: WindDemand | null;
+  seismic: SeismicDemand | null;
+}
