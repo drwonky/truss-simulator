@@ -15,6 +15,7 @@ import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/desig
 import { runChecks, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
 import { PLATE_GRADES } from '@/steel';
 import { renderAutoLumber, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { createView3D, type View3DHandle } from '@/render3d';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -107,7 +108,7 @@ const DEFAULT_VIZ_SETTINGS: VizSettings = {
 
 declare const __APP_VERSION__: string;
 
-function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch) => void): void {
+function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch) => void, view3d: View3DHandle): void {
   let scheduleAutosave: () => void = () => undefined;
   const state: AppState = {
     templateId: 'fink',
@@ -160,10 +161,12 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   // Selecting a member in either table highlights it on the canvas and in the other table.
   table.onSelect((id) => {
     show({ selected: id });
+    view3d.select(id);
     checksPanel.select(id);
   });
   checksPanel.onSelect((id) => {
     show({ selected: id });
+    view3d.select(id);
     table.select(id);
   });
 
@@ -181,6 +184,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     );
     showAuto(out.auto);
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
+    if (out.truss) view3d.update({ truss: out.truss, params: state.params, walls: wallsPanel.getInput(), wallDesign: wallsPanel.getDesign() });
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
     designsPanel?.notifyChanged();
@@ -571,7 +575,17 @@ function start(): void {
     controls.setSettings(settings);
     game.registry.set('view', view);
   };
-  setupApp(panels, show);
+  // 2D / 3D switch: the 3D view stops the Phaser loop while it is shown and restarts it, with the
+  // camera and zoom untouched, when 2D comes back.
+  const view3d = createView3D(area, {
+    pause2D: () => game.loop.sleep(),
+    resume2D: () => {
+      refresh();
+      game.loop.wake();
+    },
+  });
+  (window as unknown as { __view3d?: View3DHandle }).__view3d = view3d;
+  setupApp(panels, show, view3d);
   window.addEventListener('resize', refresh);
   new ResizeObserver(refresh).observe(host);
 }
