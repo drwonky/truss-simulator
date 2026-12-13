@@ -1,0 +1,494 @@
+/**
+ * The 3D scene as plain data: what to draw (boxes and extruded outlines), where, and in which colour
+ * and toggle layer. Pure: no Three.js, no DOM, so it is unit-tested without WebGL. The Three.js side
+ * (view3d.ts) only turns this description into meshes.
+ *
+ * Coordinates are the building contract's plan coordinates (src/building/contract.ts): x across the
+ * span (0 at the outside face of the left wall), y along the length (0 at the front gable end), z up
+ * with z = 0 at the top of the foundation. Inches.
+ *
+ * Shapes:
+ *  - 'box': a centred box of `size` (local x, y, z), placed by each instance's position and quaternion.
+ *  - 'extrude': a polygon `profile` in the local x-y plane, extruded `depth` along local z (centred),
+ *    placed the same way. A truss member is one profile, repeated along y by its instances.
+ */
+import type { BracingElement, BuildingGeometry, FoundationConnector, FootingShape, BaseReactions } from '@/building/contract';
+
+export type Vec3 = [number, number, number];
+export type Quat = [number, number, number, number];
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+/** Toggle groups of the view. */
+export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'foundation' | 'bracing' | 'connectors' | 'ground';
+/** Colour families: warm wood tones for lumber, grey-blue for steel, grey for concrete. */
+export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'ground';
+
+export interface SceneInstance {
+  position: Vec3;
+  quaternion: Quat;
+}
+
+export interface SceneItem {
+  id: string;
+  kind: 'box' | 'extrude';
+  layer: LayerKey;
+  color: ColorKey;
+  /** Box: local size (x, y, z). */
+  size?: Vec3;
+  /** Extrude: outline in the local x-y plane and the thickness along local z. */
+  profile?: Vec2[];
+  depth?: number;
+  instances: SceneInstance[];
+  /** Truss member ids this item draws (for selecting a member in the tables). */
+  memberIds?: string[];
+  /** Whether the item is a see-through panel. */
+  translucent?: boolean;
+  /** Draw outline edges (default true). */
+  edges?: boolean;
+}
+
+export interface SceneCounts {
+  trusses: number;
+  /** Studs of all four stud walls (the corner studs belong to the long walls). */
+  studs: number;
+  /** Posts of a post and beam building, the corner posts included. */
+  posts: number;
+  footings: number;
+  connectors: number;
+  /** Connectors that could not be placed (no matching base reaction). */
+  connectorsSkipped: number;
+}
+
+export interface SceneModel {
+  items: SceneItem[];
+  /** Axis-aligned bounds of everything drawn. */
+  bounds: { min: Vec3; max: Vec3 };
+  counts: SceneCounts;
+  /** Eave height, in (the height the sway ramps up to). */
+  eaveHeight: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Input                                                               */
+/* ------------------------------------------------------------------ */
+
+/** One truss board: a trimmed outline in truss model coordinates (CutPiece.outline), extruded to `thickness`. */
+export interface TrussPiece {
+  id: string;
+  memberIds: string[];
+  role: 'topChord' | 'bottomChord' | 'web';
+  steel: boolean;
+  /** Thickness across the truss, in (lumber 1.5 in, steel tube width). */
+  thickness: number;
+  outline: Vec2[];
+}
+
+/** The top face of one top chord, for the roof sheathing: centre line and board depth (truss model coordinates). */
+export interface RoofStrip {
+  a: Vec2;
+  b: Vec2;
+  depth: number;
+}
+
+export interface StudWallSpec {
+  /** Dimension across the wall (3.5 for a 2x4), in. */
+  depth: number;
+  /** Stud thickness along the wall (1.5), in. */
+  thickness: number;
+  spacing: number;
+}
+
+export interface PostBeamSpec {
+  /** Post across the wall and along the wall, in. */
+  postT: number;
+  postW: number;
+  /** Beam width across the wall and depth, in. */
+  beamB: number;
+  beamD: number;
+  steel: boolean;
+}
+
+export interface TrussSpec {
+  pieces: TrussPiece[];
+  roofStrips: RoofStrip[];
+  /** Truss model coordinates of the plan origin: x of the outside face of the left wall, y of the underside of the bottom chord at the bearing. */
+  origin: Vec2;
+}
+
+export interface BuildingExtras {
+  footings?: FootingShape[];
+  bracing?: BracingElement[];
+  connectors?: FoundationConnector[];
+  /** Where the connectors sit: the base reactions their `at` ids refer to. */
+  reactions?: BaseReactions;
+}
+
+export interface SceneInput {
+  building: BuildingGeometry;
+  truss: TrussSpec;
+  /** Stud wall (used when the building's wall system is a stud wall); defaults to 2x4 at 16 in. */
+  stud?: StudWallSpec;
+  /** Post and beam (used otherwise); defaults to wood 6x6 posts under a 3 x 9.25 in beam. */
+  postBeam?: PostBeamSpec;
+  /** Foundation, bracing and connectors; the footings default to placeholders under the walls and posts. */
+  extras?: BuildingExtras;
+}
+
+/* ------------------------------------------------------------------ */
+/* Small vector maths                                                  */
+/* ------------------------------------------------------------------ */
+
+const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len3 = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
+const unit3 = (a: Vec3): Vec3 => {
+  const l = len3(a) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+
+export const IDENTITY: Quat = [0, 0, 0, 1];
+
+/** Quaternion of the rotation whose columns are the local axes ex, ey, ez (a right-handed orthonormal basis). */
+export function quatFromBasis(ex: Vec3, ey: Vec3, ez: Vec3): Quat {
+  const m00 = ex[0], m10 = ex[1], m20 = ex[2];
+  const m01 = ey[0], m11 = ey[1], m21 = ey[2];
+  const m02 = ez[0], m12 = ez[1], m22 = ez[2];
+  const tr = m00 + m11 + m22;
+  let q: Quat;
+  if (tr > 0) {
+    const s = 0.5 / Math.sqrt(tr + 1);
+    q = [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s];
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+    q = [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
+  } else if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+    q = [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s];
+  } else {
+    const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+    q = [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
+  }
+  return q;
+}
+
+/** Rotate a vector by a quaternion. */
+export function rotate(q: Quat, v: Vec3): Vec3 {
+  const [x, y, z, w] = q;
+  // t = 2 * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
+  const t: Vec3 = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+  return [
+    v[0] + w * t[0] + (y * t[2] - z * t[1]),
+    v[1] + w * t[1] + (z * t[0] - x * t[2]),
+    v[2] + w * t[2] + (x * t[1] - y * t[0]),
+  ];
+}
+
+/** The truss plane: local x = plan x, local y = up (z), local z = -y (so the basis is right handed). */
+const TRUSS_FRAME: Quat = quatFromBasis([1, 0, 0], [0, 0, 1], [0, -1, 0]);
+
+/** Rotation about z (yaw). */
+function yaw(angle: number): Quat {
+  return [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)];
+}
+
+/** Positions of `n = floor(length / spacing) + 1` members spread evenly from `margin` to `length - margin` (one member: the middle). */
+export function evenPositions(length: number, spacing: number, margin: number): number[] {
+  const n = Math.max(1, Math.floor(length / Math.max(spacing, 1e-6) + 1e-9) + 1);
+  if (n === 1) return [length / 2];
+  const span = length - 2 * margin;
+  return Array.from({ length: n }, (_, i) => margin + (span * i) / (n - 1));
+}
+
+/* ------------------------------------------------------------------ */
+/* Defaults and constants                                              */
+/* ------------------------------------------------------------------ */
+
+export const DEFAULT_STUD: StudWallSpec = { depth: 3.5, thickness: 1.5, spacing: 16 };
+export const DEFAULT_POST_BEAM_WOOD: PostBeamSpec = { postT: 5.5, postW: 5.5, beamB: 3, beamD: 9.25, steel: false };
+export const DEFAULT_POST_BEAM_STEEL: PostBeamSpec = { postT: 4, postW: 4, beamB: 4, beamD: 6, steel: true };
+const PLATE = 1.5;
+const SHEATHING_THICKNESS = 0.4375;
+/** Placeholder foundation sizes (until the foundation design supplies real footings), in. */
+export const PLACEHOLDER_STRIP = { width: 16, depth: 8 };
+export const PLACEHOLDER_PAD = { size: 24, depth: 12 };
+
+interface Layout {
+  /** Wall thickness (across the wall), in. */
+  wt: number;
+  stud: StudWallSpec | null;
+  pb: PostBeamSpec | null;
+  /** Post / stud centre positions along y for the long walls. */
+  longYs: number[];
+  /** Post / stud centre positions along x for the end walls (corner ones included). */
+  endXs: number[];
+}
+
+function layoutOf(input: SceneInput): Layout {
+  const b = input.building;
+  if (b.wallSystem === 'stud-sheathed') {
+    const stud = input.stud ?? DEFAULT_STUD;
+    return { wt: stud.depth, stud, pb: null, longYs: evenPositions(b.length, stud.spacing, stud.thickness / 2), endXs: evenPositions(b.span, stud.spacing, stud.thickness / 2) };
+  }
+  const pb = input.postBeam ?? (b.wallMaterial === 'steel' ? DEFAULT_POST_BEAM_STEEL : DEFAULT_POST_BEAM_WOOD);
+  const ps = b.postSpacing && b.postSpacing > 0 ? b.postSpacing : 96;
+  return { wt: Math.max(pb.beamB, pb.postT), stud: null, pb, longYs: evenPositions(b.length, ps, pb.postW / 2), endXs: [] };
+}
+
+/* ------------------------------------------------------------------ */
+/* Placeholder foundation                                              */
+/* ------------------------------------------------------------------ */
+
+/** A strip footing under each wall line (stud wall) or a spread footing under each post (post and beam), top at z = 0. */
+export function placeholderFootings(input: SceneInput): FootingShape[] {
+  const b = input.building;
+  const lay = layoutOf(input);
+  const cx = [lay.wt / 2, b.span - lay.wt / 2];
+  const out: FootingShape[] = [];
+  if (lay.stud) {
+    const { width, depth } = PLACEHOLDER_STRIP;
+    const sides: [string, number][] = [['left', cx[0]!], ['right', cx[1]!]];
+    for (const [name, x] of sides) out.push({ id: `footing-${name}`, kind: 'strip', x0: x, y0: 0, x1: x, y1: b.length, width, length: b.length, depth });
+    const inner = b.span - lay.wt;
+    const ends: [string, number][] = [['front', lay.wt / 2], ['back', b.length - lay.wt / 2]];
+    for (const [name, y] of ends) out.push({ id: `footing-${name}`, kind: 'strip', x0: lay.wt / 2, y0: y, x1: lay.wt / 2 + inner, y1: y, width, length: inner, depth });
+    return out;
+  }
+  const { size, depth } = PLACEHOLDER_PAD;
+  for (const [si, x] of cx.entries()) {
+    for (const [i, y] of lay.longYs.entries()) out.push({ id: `pad-${si === 0 ? 'left' : 'right'}-${i + 1}`, kind: 'spread', x0: x, y0: y, x1: x, y1: y, width: size, length: size, depth });
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Builders                                                            */
+/* ------------------------------------------------------------------ */
+
+function box(id: string, layer: LayerKey, color: ColorKey, size: Vec3, instances: SceneInstance[], extra: Partial<SceneItem> = {}): SceneItem {
+  return { id, kind: 'box', layer, color, size, instances, ...extra };
+}
+
+const at = (x: number, y: number, z: number, q: Quat = IDENTITY): SceneInstance => ({ position: [x, y, z], quaternion: q });
+
+/** A plate or panel through three or more points (a gusset or a sheathing panel): the outline in its own plane. */
+function plateItem(id: string, layer: LayerKey, color: ColorKey, pts: Vec3[], thickness: number, extra: Partial<SceneItem> = {}): SceneItem | null {
+  if (pts.length < 3) return null;
+  const p0 = pts[0]!;
+  const u = unit3(sub3(pts[1]!, p0));
+  let n: Vec3 = [0, 0, 0];
+  for (let i = 2; i < pts.length && len3(n) < 1e-9; i++) n = cross3(u, sub3(pts[i]!, p0));
+  if (len3(n) < 1e-9) return null;
+  n = unit3(n);
+  const v = cross3(n, u);
+  const profile = pts.map((p) => ({ x: dot3(sub3(p, p0), u), y: dot3(sub3(p, p0), v) }));
+  return { id, kind: 'extrude', layer, color, profile, depth: thickness, instances: [at(p0[0], p0[1], p0[2], quatFromBasis(u, v, n))], ...extra };
+}
+
+/** A square-section member from point a to point b: `thickness` horizontal across, `width` in the vertical plane. */
+function memberItem(id: string, layer: LayerKey, color: ColorKey, a: Vec3, b: Vec3, thickness: number, width: number): SceneItem | null {
+  const d = sub3(b, a);
+  const length = len3(d);
+  if (length < 1e-6) return null;
+  const ex = unit3(d);
+  let ey = cross3([0, 0, 1], ex);
+  if (len3(ey) < 1e-6) ey = [1, 0, 0];
+  ey = unit3(ey);
+  const ez = cross3(ex, ey);
+  const mid: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+  return box(id, layer, color, [length, thickness, width], [at(mid[0], mid[1], mid[2], quatFromBasis(ex, ey, ez))]);
+}
+
+/* ------------------------------------------------------------------ */
+/* The scene                                                           */
+/* ------------------------------------------------------------------ */
+
+export function buildSceneModel(input: SceneInput): SceneModel {
+  const b = input.building;
+  const lay = layoutOf(input);
+  const wt = lay.wt;
+  const eave = b.eaveHeight;
+  const items: SceneItem[] = [];
+  const counts: SceneCounts = { trusses: 0, studs: 0, posts: 0, footings: 0, connectors: 0, connectorsSkipped: 0 };
+
+  /* Trusses: one item per board shape, instanced along y. */
+  const { pieces, roofStrips, origin } = input.truss;
+  const maxT = pieces.reduce((m, p) => Math.max(m, p.thickness), PLATE);
+  const trussYs = evenPositions(b.length, b.trussSpacing, maxT / 2);
+  counts.trusses = trussYs.length;
+  const toLocal = (p: Vec2): Vec2 => ({ x: p.x - origin.x, y: eave + (p.y - origin.y) });
+  for (const p of pieces) {
+    items.push({
+      id: `truss:${p.id}`,
+      kind: 'extrude',
+      layer: 'trusses',
+      color: p.steel ? 'steel' : p.role === 'web' ? 'web' : 'chord',
+      profile: p.outline.map(toLocal),
+      depth: p.thickness,
+      instances: trussYs.map((y) => at(0, y, 0, TRUSS_FRAME)),
+      memberIds: p.memberIds,
+    });
+  }
+  // Roof sheathing: a strip on the upper face of each top chord, the full building length.
+  roofStrips.forEach((s, i) => {
+    const a = toLocal(s.a);
+    const c = toLocal(s.b);
+    const dx = c.x - a.x;
+    const dy = c.y - a.y;
+    const l = Math.hypot(dx, dy) || 1;
+    let nx = -dy / l;
+    let ny = dx / l;
+    if (ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const o0 = s.depth / 2;
+    const o1 = o0 + SHEATHING_THICKNESS;
+    const profile = [
+      { x: a.x + nx * o0, y: a.y + ny * o0 },
+      { x: c.x + nx * o0, y: c.y + ny * o0 },
+      { x: c.x + nx * o1, y: c.y + ny * o1 },
+      { x: a.x + nx * o1, y: a.y + ny * o1 },
+    ];
+    items.push({ id: `roof:${i}`, kind: 'extrude', layer: 'roofSheathing', color: 'roof', profile, depth: b.length, instances: [at(0, b.length / 2, 0, TRUSS_FRAME)], translucent: true, edges: false });
+  });
+
+  /* Walls. */
+  const xs = [wt / 2, b.span - wt / 2];
+  if (lay.stud) {
+    const { thickness: t, depth: w } = lay.stud;
+    const studH = Math.max(1, eave - 3 * PLATE);
+    const zStud = PLATE + studH / 2;
+    const longStuds = [...xs.map((x) => lay.longYs.map((y) => at(x, y, zStud)))].flat();
+    items.push(box('studs:long', 'walls', 'wall', [w, t, studH], longStuds));
+    // End walls: the corner studs are the long walls' end studs, so only the ones between.
+    const inner = lay.endXs.slice(1, -1);
+    const endStuds = [wt / 2, b.length - wt / 2].flatMap((y) => inner.map((x) => at(x, y, zStud)));
+    if (endStuds.length) items.push(box('studs:end', 'walls', 'wall', [t, w, studH], endStuds));
+    counts.studs = longStuds.length + endStuds.length;
+    // Plates: one bottom plate and a double top plate on each wall.
+    const plateZs = [PLATE / 2, eave - 1.5 * PLATE, eave - PLATE / 2];
+    items.push(box('plates:long', 'walls', 'wall', [w, b.length, PLATE], xs.flatMap((x) => plateZs.map((z) => at(x, b.length / 2, z)))));
+    const innerLen = b.span - 2 * wt;
+    if (innerLen > 0) items.push(box('plates:end', 'walls', 'wall', [innerLen, w, PLATE], [wt / 2, b.length - wt / 2].flatMap((y) => plateZs.map((z) => at(b.span / 2, y, z)))));
+    // Sheathing on the outside faces.
+    items.push(
+      box('sheathing:long', 'wallSheathing', 'sheathing', [SHEATHING_THICKNESS, b.length, eave], [at(-SHEATHING_THICKNESS / 2, b.length / 2, eave / 2), at(b.span + SHEATHING_THICKNESS / 2, b.length / 2, eave / 2)], { translucent: true, edges: false }),
+      box('sheathing:end', 'wallSheathing', 'sheathing', [b.span, SHEATHING_THICKNESS, eave], [at(b.span / 2, -SHEATHING_THICKNESS / 2, eave / 2), at(b.span / 2, b.length + SHEATHING_THICKNESS / 2, eave / 2)], { translucent: true, edges: false }),
+    );
+  } else if (lay.pb) {
+    const pb = lay.pb;
+    const postH = Math.max(1, eave - pb.beamD);
+    const posts = xs.flatMap((x) => lay.longYs.map((y) => at(x, y, postH / 2)));
+    const postColor: ColorKey = pb.steel ? 'steel' : 'post';
+    items.push(box('posts', 'walls', postColor, [pb.postT, pb.postW, postH], posts));
+    counts.posts = posts.length;
+    items.push(box('beams', 'walls', pb.steel ? 'steel' : 'beam', [pb.beamB, b.length, pb.beamD], xs.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
+    if (b.wallSystem === 'post-beam-sheathed') {
+      // Sheathing between the posts, bay by bay, on the long walls and across each gable end wall.
+      const long: SceneInstance[] = [];
+      const bays: { len: number; y: number }[] = [];
+      for (let i = 0; i + 1 < lay.longYs.length; i++) {
+        const y0 = lay.longYs[i]! + pb.postW / 2;
+        const y1 = lay.longYs[i + 1]! - pb.postW / 2;
+        if (y1 > y0) bays.push({ len: y1 - y0, y: (y0 + y1) / 2 });
+      }
+      // Bays differ in length by nothing (even spacing), so one box size serves them all.
+      const bay = bays[0];
+      if (bay) {
+        for (const x of xs) for (const bb of bays) long.push(at(x, bb.y, postH / 2));
+        items.push(box('sheathing:long', 'wallSheathing', 'sheathing', [SHEATHING_THICKNESS, bay.len, postH], long, { translucent: true, edges: false }));
+      }
+      const endLen = b.span - 2 * wt;
+      if (endLen > 0) {
+        items.push(box('sheathing:end', 'wallSheathing', 'sheathing', [endLen, SHEATHING_THICKNESS, postH], [at(b.span / 2, pb.postW / 2, postH / 2), at(b.span / 2, b.length - pb.postW / 2, postH / 2)], { translucent: true, edges: false }));
+      }
+    }
+  }
+
+  /* Foundation: supplied footings, else the placeholders. */
+  const ex = input.extras ?? {};
+  const footings = ex.footings ?? placeholderFootings(input);
+  counts.footings = footings.length;
+  for (const f of footings) {
+    if (f.kind === 'spread') {
+      items.push(box(`footing:${f.id}`, 'foundation', 'concrete', [f.width, f.length, f.depth], [at(f.x0, f.y0, -f.depth / 2)]));
+    } else {
+      const dx = f.x1 - f.x0;
+      const dy = f.y1 - f.y0;
+      const l = Math.hypot(dx, dy) || f.length;
+      items.push(box(`footing:${f.id}`, 'foundation', 'concrete', [l, f.width, f.depth], [at((f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2, -f.depth / 2, yaw(Math.atan2(dy, dx)))]));
+    }
+  }
+
+  /* Bracing. */
+  for (const e of ex.bracing ?? []) {
+    const color: ColorKey = e.material === 'steel' ? 'steel' : 'brace';
+    let it: SceneItem | null = null;
+    if (e.kind === 'knee-brace' || e.kind === 'x-brace') {
+      const [p, q] = e.points;
+      if (p && q) it = memberItem(`bracing:${e.id}`, 'bracing', color, [p.x, p.y, p.z], [q.x, q.y, q.z], e.thickness, e.width);
+    } else {
+      const pts = e.points.map((p): Vec3 => [p.x, p.y, p.z]);
+      it = e.kind === 'sheathing'
+        ? plateItem(`bracing:${e.id}`, 'bracing', 'sheathing', pts, e.thickness, { translucent: true, edges: false })
+        : plateItem(`bracing:${e.id}`, 'bracing', e.material === 'steel' ? 'steel' : 'brace', pts, e.thickness);
+    }
+    if (it) items.push(it);
+  }
+
+  /* Connectors: small dark boxes at their footprint, where the base reaction they belong to is. */
+  const where = new Map<string, Vec2>();
+  for (const p of ex.reactions?.points ?? []) where.set(p.id, { x: p.x, y: p.y });
+  for (const l of ex.reactions?.lines ?? []) where.set(l.id, { x: (l.x0 + l.x1) / 2, y: (l.y0 + l.y1) / 2 });
+  for (const c of ex.connectors ?? []) {
+    const pos = where.get(c.at);
+    if (!pos) {
+      counts.connectorsSkipped++;
+      continue;
+    }
+    const h = c.kind === 'holddown' || c.kind === 'strap' ? 12 : c.kind === 'post-base' ? 4 : c.kind === 'base-plate' ? 0.75 : c.kind === 'truss-tie' ? 3 : 2;
+    const z = c.kind === 'truss-tie' ? eave + h / 2 : h / 2;
+    items.push(box(`connector:${c.id}`, 'connectors', 'connector', [Math.max(c.footprint.width, 0.5), Math.max(c.footprint.length, 0.5), h], [at(pos.x, pos.y, z)]));
+    counts.connectors++;
+  }
+
+  /* Grade: a translucent plane at z = 0 (drawn just under it so it never fights the footing tops). */
+  const pad = 120;
+  items.push(box('ground', 'ground', 'ground', [b.span + 2 * pad, b.length + 2 * pad, 0.05], [at(b.span / 2, b.length / 2, -0.03)], { translucent: true, edges: false }));
+
+  return { items, bounds: boundsOf(items), counts, eaveHeight: eave };
+}
+
+/** Bounds of every item's instances (the ground plane is left out so it does not set the view). */
+export function boundsOf(items: SceneItem[]): { min: Vec3; max: Vec3 } {
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const take = (p: Vec3): void => {
+    for (let i = 0; i < 3; i++) {
+      if (p[i]! < min[i]!) min[i] = p[i]!;
+      if (p[i]! > max[i]!) max[i] = p[i]!;
+    }
+  };
+  for (const it of items) {
+    if (it.layer === 'ground') continue;
+    const corners: Vec3[] = [];
+    if (it.kind === 'box' && it.size) {
+      const [sx, sy, sz] = it.size;
+      for (const a of [-1, 1]) for (const bb of [-1, 1]) for (const c of [-1, 1]) corners.push([(a * sx) / 2, (bb * sy) / 2, (c * sz) / 2]);
+    } else if (it.profile && it.depth !== undefined) {
+      for (const p of it.profile) for (const s of [-1, 1]) corners.push([p.x, p.y, (s * it.depth) / 2]);
+    }
+    for (const inst of it.instances) {
+      for (const c of corners) {
+        const r = rotate(inst.quaternion, c);
+        take([r[0] + inst.position[0], r[1] + inst.position[1], r[2] + inst.position[2]]);
+      }
+    }
+  }
+  if (!Number.isFinite(min[0])) return { min: [0, 0, 0], max: [1, 1, 1] };
+  return { min, max };
+}

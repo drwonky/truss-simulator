@@ -22,12 +22,14 @@
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "jspdf": "^4.2.1",
-    "phaser": "3.90.0"
+    "phaser": "3.90.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
+    "@types/three": "^0.187.0",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
     "fast-check": "^4.11.0",
