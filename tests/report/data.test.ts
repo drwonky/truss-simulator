@@ -9,7 +9,7 @@ import { riseToAngle } from '@/units';
 import { ftIn } from '@/report/format';
 import type { Report, ReportBlock } from '@/report/types';
 
-const SECTION_IDS = ['summary', 'inputs', 'drawings', 'geometry', 'analysis', 'checks', 'calcs', 'walls', 'failure', 'references'];
+const SECTION_IDS = ['summary', 'inputs', 'drawings', 'geometry', 'analysis', 'checks', 'calcs', 'walls', 'connectors', 'foundation', 'failure', 'references'];
 
 function make(input: Partial<ReportInput> = {}): Report {
   const r = buildReport({ templateId: 'fink', params: {}, loads: defaultLoadInputs(), appVersion: '1.2.3', appCommit: 'abc1234', generatedAt: new Date('2026-03-05T12:00:00'), ...input });

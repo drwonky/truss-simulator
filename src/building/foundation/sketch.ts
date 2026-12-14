@@ -89,7 +89,7 @@ export function planSketch(result: FoundationResult): SVGSVGElement {
     const lab = d.kind === 'spread' ? `${trimNumber(f.width, 0)}` : `${d.kind === 'strip' ? 'strip' : 'beam'} ${trimNumber(f.width, 0)} in`;
     svg.append(text(X(cx) + (d.kind === 'spread' ? 0 : 8), Y(cy) + (d.kind === 'spread' ? -f.length * scale * 0.5 - 3 : 0), lab, { 'font-size': 10, 'text-anchor': d.kind === 'spread' ? 'middle' : 'start' }));
   }
-  svg.append(text(pad, 16, `Plan, footing sizes in inches (centre lines dashed). Scale 1 : ${trimNumber(1 / scale, 0)}`, { 'font-size': 11 }));
+  svg.append(text(pad, 16, `Plan, footing sizes in inches (centre lines dashed).`, { 'font-size': 11 }));
   return svg;
 }
 

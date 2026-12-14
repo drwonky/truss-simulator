@@ -5,7 +5,9 @@
  * differently here. pdf.ts lays the Report out; json.ts exports it.
  */
 import type { AnalysisContext, AnalysisRun, Combination, LoadInput } from '@/analysis/types';
-import { runPipeline } from '@/app';
+import { designBuilding, runPipeline, windPressureOf, type BuildingDesign, type BuildingDesignInput } from '@/app';
+import { connectorReportBlocks } from '@/building/connectors';
+import { foundationReportBlocks, type FoundationInput } from '@/building/foundation';
 import { AUTO_ROLES, AUTO_ROLE_NAME, AUTO_SPECIES_LABELS, type AutoLumberResult } from '@/app/autoLumber';
 import { getLumberSizeFactor, getLumberValues, getPlate, getSection } from '@/data';
 import { lumberLabel, memberSizeLabel } from '@/data/lumberLabel';
@@ -27,6 +29,8 @@ import { assemblyFactLines, beamName, defaultWallInput, designWall, itemOk, wall
 import type { ProgressiveEvent } from '@/design/progressive';
 import type { LateralInput } from '@/loads';
 import { lateralBlocks } from './lateral';
+import { lateralReportBlocks } from './lateralDesign';
+import { foundationDrawing } from './foundationDrawing';
 import { computeSnowForSlopes, getLoadType, planUnbalanced, registerLoadTypes, roofWidthFt, topChordSlopesDeg, type UnbalancedPlan } from '@/loads';
 import { memberName } from '@/model/numbering';
 import type { HeelFixity, TrussMember, TrussModel, TrussNode } from '@/model/types';
@@ -69,6 +73,8 @@ export interface ReportInput {
   walls?: WallInput;
   /** Wind and seismic (Loads tab). Absent: both off. */
   lateral?: LateralInput;
+  /** Foundation tab inputs. Absent: the defaults (gravel, 3000 psi, strip and spread footings). */
+  foundation?: Partial<FoundationInput>;
   generatedAt?: Date;
   appVersion?: string;
   appCommit?: string;
@@ -279,7 +285,7 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
       [L('Combination'), L('Terms'), R('CD'), L('Result')],
       comboRows,
       undefined,
-      'D = dead, L = live, Lr = roof live, S = snow (balanced and unbalanced). CD is the NDS 2.3.2 load duration factor of the shortest-duration load in the combination: dead 0.9, live 1.0, snow 1.15, roof live 1.25. ' + (run.combos.some((c) => c.combo.terms.some((t) => t.type === 'W' || t.type === 'E')) ? 'W = wind (the nominal MWFRS roof pressures, ASD uses 0.6 W; the 0.75 combination carries 0.45 W) and E = the vertical seismic effect Ev = 0.2 SDS D (the horizontal seismic force is in the plane of the walls); CD is 1.6 for combinations with W or E. A negative reaction is uplift: the truss needs a tie-down.' : 'Wind (W) and seismic (E) loads are switched off (Loads tab), so there are no wind or seismic combinations and no uplift design.'),
+      'D = dead, L = live, Lr = roof live, S = snow (balanced and unbalanced). CD is the NDS 2.3.2 load duration factor of the shortest-duration load in the combination: dead 0.9, live 1.0, snow 1.15, roof live 1.25. ' + (run.combos.some((c) => c.combo.terms.some((t) => t.type === 'W' || t.type === 'E')) ? 'W = wind (the nominal MWFRS roof pressures, ASD uses 0.6 W; the 0.75 combination carries 0.45 W) and E = the vertical seismic effect Ev = 0.2 SDS D (the horizontal seismic force is in the plane of the walls); CD is 1.6 for combinations with W or E. A negative reaction is uplift: the truss ties are designed in the Connectors section.' : 'Wind (W) and seismic (E) loads are switched off (Loads tab), so there are no wind or seismic combinations and no uplift design.'),
     ),
   );
   return { id: 'inputs', title: 'Design inputs', blocks };
@@ -1215,7 +1221,7 @@ function checksSection(run: AnalysisRun, truss: TrussModel, checks: Checks, calc
       [L('Point'), L('Members'), L('Governing load'), R('Reaction (lb)'), R('b x lb (in2)'), R('fc-perp (psi)'), R('Cb'), R("Fc-perp' (psi)"), R('Use'), R('Uplift (lb)'), L('Result')],
       checks.bearing.map((b) => [String(b.point ?? b.node), b.members.join(', '), b.combo, n0(b.reaction), nd(b.thickness * b.length, 2), n0(b.stress), nd(b.Cb, 3), n0(b.allowable), pct(b.ratio), b.uplift > 0 ? n0(b.uplift) : '-', okText(b.ok)]),
       failStatus(checks.bearing.map((b) => b.ok)),
-      'fc-perp = R / (b lb) against Fc-perp\' = Fc-perp Cb (CD, CM and Ct do not apply). Cb = (lb + 0.375) / lb for lb under 6 in, only where the chord runs on through the support. A support that lifts needs a hold-down; uplift is not a bearing check.',
+      'fc-perp = R / (b lb) against Fc-perp\' = Fc-perp Cb (CD, CM and Ct do not apply). Cb = (lb + 0.375) / lb for lb under 6 in, only where the chord runs on through the support. A support that lifts needs a truss tie (see Connectors); uplift is not a bearing check.',
     ),
   );
 
@@ -1485,10 +1491,10 @@ function referencesSection(steel = false, steelWalls = false): ReportSection {
       {
         kind: 'list',
         items: [
-          'Wind and seismic loads, uplift and hold-downs, lateral bracing design, permanent bracing and web bracing.',
+          'Torsional wind load cases, the seismic design of the roof diaphragm chords and collectors, permanent bracing and web bracing, and wind and seismic on steel trusses beyond the vertical cases.',
           'The 30% heel panel point increase (TPI 1 7.3.3.6), out-of-plane bending, tapered heel shear, wet service, elevated temperature, fire treatment, creep and long-term deflection.',
           'Plate placement details of a real truss design drawing (dimensioned plate positions, plate orientation, tooth patterns); plate checks use a rectangle centred on each joint and a Hankinson interpolation between the table values.',
-          'Handling, installation and erection stresses; connections of the truss to the wall (toe-nails, straps); the wall below beyond the checks in the Walls & Beams section.',
+          'Handling, installation and erection stresses; the wall below beyond the checks in the Walls & Beams, Lateral system, Connectors and Foundation sections.',
           'Support settlement, dynamic loads, snow drift and sliding snow, rain on snow, and ponding.',
         ],
       },
@@ -1540,7 +1546,16 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     ...(joints ? { bolted: joints } : {}),
     ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}),
   });
-  const walls = designWall(run, truss, input.walls ?? defaultWallInput());
+  // The wall design carries the wind bending of the studs and posts; the building design (lateral system, connectors, foundation) follows from it.
+  const buildingInput: BuildingDesignInput = { templateId: input.templateId, params, loads: input.loads, ...(input.walls ? { walls: input.walls } : {}), ...(input.lateral ? { lateral: input.lateral } : {}), ...(input.foundation ? { foundation: input.foundation } : {}) };
+  const windPsf = windPressureOf(truss, buildingInput);
+  const walls = designWall(run, truss, input.walls ?? defaultWallInput(), windPsf ? { windPressurePsf: windPsf } : {});
+  let building: BuildingDesign | null;
+  try {
+    building = designBuilding(truss, run, walls, buildingInput);
+  } catch {
+    building = null;
+  }
   const calcs = memberCalcs(run, truss, checks.members);
 
   const when = input.generatedAt ?? new Date();
@@ -1608,6 +1623,11 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
         ...(steel ? [{ label: 'Steel weight (tube + doublers)', value: `${nd(steel.totalWeightLb, 0)} lb` }] : []),
         { label: 'Highest member stress index', value: checks.summary.worstMember ? `${checks.summary.worstMember.name}: ${ratio(checks.summary.worstMember.ratio)}` : 'n/a' },
         { label: 'Walls & Beams', value: `${walls.ok ? 'OK' : 'FAILS'}: ${walls.summary}` },
+        ...(building ? [
+          { label: 'Lateral system', value: building.lateralOn ? `${building.lateral.ok ? 'OK' : 'FAILS'}: ${building.lateral.summary}` : 'Wind and seismic are off (Loads tab)' },
+          { label: 'Connectors', value: `${building.connectors.ok ? 'OK' : 'FAILS'}: ${building.connectors.details.rows.length} connectors chosen` },
+          { label: 'Foundation', value: `${building.foundation.ok ? 'OK' : 'FAILS'}: ${building.foundation.totals.footings} footings, ${nd(building.foundation.totals.concreteCuYd, 1)} cu yd of concrete` },
+        ] : []),
       ] },
       para(DISCLAIMER, 'note'),
     ],
@@ -1639,6 +1659,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     checksSec,
     calcsSec,
     wallsSection(walls),
+    ...buildingSections(building),
   ];
   sections.push(failureSection({ run, truss, progressive }));
   sections.push(referencesSection(steel !== null, walls.steelPostBeam !== null));
@@ -1648,10 +1669,28 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     params,
     summary: { ok: checks.summary.ok, headline: checks.summary.headline },
     sections,
-    drawings,
-    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, woodSplices, progressive, walls, cutList, autoLumber: out.auto ?? null },
+    drawings: { ...drawings, ...(building ? { foundation: foundationDrawing(building.foundation, building.resolved.geometry.span, building.resolved.geometry.length) } : {}) },
+    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, woodSplices, progressive, walls, cutList, autoLumber: out.auto ?? null, building },
   };
   return { ok: true, report };
+}
+
+/** The lateral system, connectors and foundation sections (the lateral one only when wind or seismic is on). */
+function buildingSections(b: BuildingDesign | null): ReportSection[] {
+  if (!b) return [];
+  const out: ReportSection[] = [];
+  if (b.lateralOn) out.push({ id: 'lateral', title: 'Lateral system', blocks: lateralReportBlocks(b.lateral) });
+  // The block builders start with a heading of their own: the section title replaces it.
+  out.push({ id: 'connectors', title: 'Connectors to the foundation', blocks: connectorReportBlocks(b.connectors).slice(1) });
+  out.push({
+    id: 'foundation',
+    title: 'Foundation',
+    blocks: [
+      ...foundationReportBlocks(b.foundation).slice(1),
+      { kind: 'drawing', id: 'foundation', title: 'Foundation plan', caption: 'Footings to scale (concrete grey, a failing footing red); strip and grade beam centre lines dashed; sizes in inches. The front gable end (y = 0) is at the bottom.' },
+    ],
+  });
+  return out;
 }
 
 /** File name of a report download: truss-report-fink-2026-12-04.pdf */

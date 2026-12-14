@@ -58,7 +58,7 @@ The section shows what it computed: the mean roof height h, the velocity pressur
 
 **Wind on the truss.** The truss gets the main wind force resisting system roof pressures of the envelope procedure, normal to the top chord: the windward slope at zone 2 and the leeward slope at zone 3, with the internal pressure that adds suction (case W, uplift) and, where some roof pressure turns positive, with the internal pressure of the other sign (a downward case). A truss that is not symmetric also gets the wind from the right. The pressure acts over the truss spacing. The horizontal wall pressures do not load the truss: they go through the walls to the roof diaphragm.
 
-**Combinations** (ASCE 7-22 section 2.4.1, allowable stress): D + 0.6W, D + 0.75L + 0.75(0.6W) + 0.75(Lr or S), and 0.6D + 0.6W. The load duration factor is 1.6. A reaction that turns negative is **uplift**; it shows in red in the Results tab, and the Walls & Beams tab reports the uplift of one truss at each support. Tie it down: the truss to wall connection is a hold-down matter that this app lists but does not design.
+**Combinations** (ASCE 7-22 section 2.4.1, allowable stress): D + 0.6W, D + 0.75L + 0.75(0.6W) + 0.75(Lr or S), and 0.6D + 0.6W. The load duration factor is 1.6. A reaction that turns negative is **uplift**; it shows in red in the Results tab, and the Walls & Beams tab reports the uplift of one truss at each support. Tie it down: the truss ties, hold-downs and post bases are chosen from the Simpson Strong-Tie catalog in the Foundation tab.
 
 ## Seismic (ASCE 7-22)
 

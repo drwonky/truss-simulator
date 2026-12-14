@@ -261,11 +261,11 @@ function designNotes(input: PostBeamInput): string[] {
     );
   } else if (input.connection === 'saddle') {
     notes.push(
-      'With a saddle cut the plies bear on notch shoulders cut in the post. The net section left between the notches is checked as a short column carrying the whole load (conservative; the load enters at the shoulders). The bolts only hold the plies in place and are sized for a nominal lateral force (' + input.lateralPercent + '% of the post load, a stand-in until wind loads exist).',
+      'With a saddle cut the plies bear on notch shoulders cut in the post. The net section left between the notches is checked as a short column carrying the whole load (conservative; the load enters at the shoulders). The bolts only hold the plies in place and are sized for a nominal lateral force (' + input.lateralPercent + '% of the post load, a nominal value; the wind and seismic forces on the posts are in the Lateral tab).',
     );
   } else {
     notes.push(
-      'On top of the post the beam bears on the post end grain. The steel T-caps and bolts restrain the beam against a nominal lateral force (' + input.lateralPercent + '% of the post load, a stand-in until wind loads exist). Uplift is not calculated because the app has no wind load yet.',
+      'On top of the post the beam bears on the post end grain. The steel T-caps and bolts restrain the beam against a nominal lateral force (' + input.lateralPercent + '% of the post load, a nominal value; the wind and seismic forces on the posts are in the Lateral tab). Uplift at the post bases and the truss ties is designed with the connectors (Foundation tab), not here.',
     );
   }
   return notes;

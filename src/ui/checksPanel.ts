@@ -307,7 +307,7 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
       );
       body.append(tr);
     }
-    const hint = c.bearing.some((b) => b.uplift > 0) ? 'A support that lifts needs a hold-down (uplift is not a bearing check).' : `Bearing length ${trimNumber(c.options.bearingWidth, 2)} in (the template's Bearing (wall plate) width), compression perpendicular to grain (NDS 3.10).`;
+    const hint = c.bearing.some((b) => b.uplift > 0) ? 'A support that lifts needs a truss tie (uplift is not a bearing check; the tie is chosen in the Foundation tab).' : `Bearing length ${trimNumber(c.options.bearingWidth, 2)} in (the template's Bearing (wall plate) width), compression perpendicular to grain (NDS 3.10).`;
     return [el('h4', { class: 'ui-heading' }, 'Supports (bearing)'), wrap, el('p', { class: 'ui-hint' }, hint)];
   }
 

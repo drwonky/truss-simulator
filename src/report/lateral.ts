@@ -28,7 +28,7 @@ export function lateralBlocks(input: LateralDesignInput, truss: TrussModel): Rep
   blocks.push({
     kind: 'paragraph',
     style: 'note',
-    text: 'On the truss, wind acts as the MWFRS roof pressures normal to the top chord and seismic as the vertical effect Ev = 0.2 SDS D; the base shear, diaphragm force and the horizontal seismic force go to the lateral force-resisting system of the building (shear walls or braced frames), which this report does not design. Several table values are marked UNVERIFIED in the reference (docs/reference/wind-seismic.md); check them against ASCE 7-22.',
+    text: 'On the truss, wind acts as the MWFRS roof pressures normal to the top chord and seismic as the vertical effect Ev = 0.2 SDS D; the base shear, diaphragm force and the horizontal seismic force go to the lateral force-resisting system of the building (shear walls or braced frames), designed in the Lateral system section. Several table values are marked UNVERIFIED in the reference (docs/reference/wind-seismic.md); check them against ASCE 7-22.',
   });
   return blocks;
 }

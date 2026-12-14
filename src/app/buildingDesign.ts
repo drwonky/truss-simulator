@@ -1,0 +1,170 @@
+/**
+ * The building-level design of one design input, in the order the app works through it:
+ *
+ *   loads (wind, seismic) -> wall design (with the wind pressure on the studs and posts) -> lateral system
+ *   -> connectors -> foundation
+ *
+ * Pure. The app (main.ts) and the report both call `designBuilding`, so the Lateral and Foundation tabs, the 3D view, the
+ * PDF and the JSON show the same numbers. With wind and seismic both off the lateral design carries gravity only (D, S, Lr
+ * reactions of the posts and wall lines), so the connectors and the foundation are still designed for the gravity loads.
+ */
+import type { AnalysisRun } from '@/analysis/types';
+import type { BuildingExtras } from '@/render3d/sceneModel';
+import type { BuildingGeometry, LoadVector, LoadsByType } from '@/building/contract';
+import { designConnectors, type ConnectorDesign, type ConnectorOptions, type TrussBearing, type WoodSpecies } from '@/building/connectors';
+import { designFoundation, normalizeFoundationInput, type FoundationInput, type FoundationResult } from '@/building/foundation';
+import { designLateralSystem, type LateralDesign } from '@/building/lateral';
+import { postSections } from '@/design/walls/posts';
+import { steelPostCandidates } from '@/design/walls/steelPostBeam';
+import { defaultWallInput, wallLoads, type WallDesign, type WallInput } from '@/design/walls';
+import { defaultLateralInput, type LateralInput } from '@/loads';
+import type { TrussModel } from '@/model/types';
+import { resolveLateral, type LateralDesignInput, type LateralResolved } from './lateralDesign';
+
+export interface BuildingDesignInput {
+  templateId: string;
+  params: LateralDesignInput['params'];
+  loads: LateralDesignInput['loads'];
+  walls?: WallInput;
+  /** Wind and seismic (Loads tab); absent or off: gravity only. */
+  lateral?: LateralInput;
+  /** Foundation tab; absent: the defaults (gravel, 3000 psi, strip and spread footings). */
+  foundation?: Partial<FoundationInput>;
+}
+
+export interface BuildingDesign {
+  resolved: LateralResolved;
+  /** True when wind or seismic is on. */
+  lateralOn: boolean;
+  lateral: LateralDesign;
+  /** The truss bearing reactions (uplift and lateral of one truss at each wall) the truss ties are designed for. */
+  bearings: TrussBearing[];
+  connectors: ConnectorDesign;
+  foundation: FoundationResult;
+  foundationInput: FoundationInput;
+  /** Everything the 3D view draws of the building design. */
+  extras: BuildingExtras;
+  /** Roof seismic response for the shake animation; null when seismic is off. */
+  response: { periodS: number; driftIn: { transverse: number; longitudinal: number } } | null;
+}
+
+/** The nominal wind pressure on the wall (psf) for the studs and posts, or null when wind is off. Needs the geometry only, not the wall design. */
+export function windPressureOf(truss: TrussModel, input: BuildingDesignInput): number | null {
+  const r = resolveBuilding(truss, input);
+  return r?.demand.wind?.wallPressurePsf ?? null;
+}
+
+function resolveBuilding(truss: TrussModel, input: BuildingDesignInput): LateralResolved | null {
+  return resolveLateral(truss, { ...input, lateral: input.lateral ?? defaultLateralInput() });
+}
+
+/** DF-SP or SPF-HF connector table column of a lumber id of the wall design. */
+export function speciesOf(lumberId: string): WoodSpecies {
+  return /^(spf|hem)/i.test(lumberId) ? 'SPF-HF' : 'DF-SP';
+}
+
+const vec = (fx: number, fy: number, fz: number): LoadVector => ({ fx: Math.abs(fx) < 1e-6 ? 0 : fx, fy, fz: Math.abs(fz) < 1e-6 ? 0 : fz });
+
+/**
+ * Truss bearing reactions of ONE truss per ASCE 7 load type, from the combinations of the analysis (the reactions are
+ * linear in the cases): D from 'D', S from 'D + S' less D, Lr from 'D + Lr' less D, L likewise, and W from the 0.6D + 0.6W
+ * combination (the wind variant with the largest uplift). Forces on the wall, fz positive up (uplift positive). The vertical
+ * seismic effect Ev is carried in the D factor of the connector combinations, so there is no E here.
+ */
+export function trussBearingsOf(run: AnalysisRun, truss: TrussModel, geometry: BuildingGeometry): TrussBearing[] {
+  const loads = wallLoads(run, truss);
+  if (loads.length === 0) return [];
+  const find = (labels: string[]) => run.combos.find((c) => c.outcome.ok && labels.includes(c.combo.label));
+  const dCombo = find(['D']);
+  const diff = (a: ReturnType<typeof find>, node: string): LoadVector => {
+    const ra = a?.reactions.find((r) => r.node === node);
+    const rd = dCombo?.reactions.find((r) => r.node === node);
+    return ra ? vec(0, 0, -(ra.ry - (rd?.ry ?? 0))) : vec(0, 0, 0);
+  };
+  const winds = run.combos.filter((c) => c.outcome.ok && c.combo.terms.length === 2 && c.combo.terms[0]?.type === 'D' && c.combo.terms[0].factor === 0.6 && c.combo.terms[1]?.type === 'W');
+  const out: TrussBearing[] = [];
+  const first = loads[0]!;
+  const last = loads[loads.length - 1]!;
+  const wallSpan = last.x - first.x;
+  loads.forEach((w, i) => {
+    const kind = loads.length === 1 ? 'wall' : i === 0 ? 'left' : i === loads.length - 1 ? 'right' : `interior-${i}`;
+    const rd = dCombo?.reactions.find((r) => r.node === w.node);
+    const set: LoadsByType = {};
+    // Only wind carries a horizontal reaction to the ties: the thrust of the gravity cases is a truss support matter, not a tie load.
+    if (rd) set.D = vec(0, 0, -rd.ry);
+    const L = find(['D + L']);
+    if (L) set.L = diff(L, w.node);
+    const Lr = find(['D + Lr']);
+    if (Lr) set.Lr = diff(Lr, w.node);
+    const S = find(['D + S']);
+    if (S) set.S = diff(S, w.node);
+    // Wind: the variant with the largest uplift at this bearing; W = (R - 0.6 D) / 0.6 with the 0.6D + 0.6W reaction R.
+    let best: LoadVector | null = null;
+    for (const c of winds) {
+      const r = c.reactions.find((q) => q.node === w.node);
+      if (!r) continue;
+      const wz = -(r.ry - 0.6 * (rd?.ry ?? 0)) / 0.6;
+      const wx = -(r.rx - 0.6 * (rd?.rx ?? 0)) / 0.6;
+      if (!best || wz > best.fz) best = vec(wx, 0, wz);
+    }
+    if (best) set.W = best;
+    // Plan position: the wall centre line near the face, over the first truss.
+    const x = wallSpan > 0 ? ((w.x - first.x) / wallSpan) * (geometry.span - 3.5) + 1.75 : geometry.span / 2;
+    out.push({ id: `truss-${kind}`, x, y: 1, loads: set, wallAlong: 'y' });
+  });
+  return out;
+}
+
+/** Connector options from the inputs and the designs. */
+function connectorOptions(walls: WallInput, resolved: LateralResolved, lateral: LateralDesign, wd: WallDesign | null, fdn: FoundationInput): ConnectorOptions {
+  const seismic = resolved.demand.seismic;
+  const stud = walls.option === 'stud';
+  const material = resolved.geometry.wallMaterial;
+  const opts: ConnectorOptions = {
+    fc: fdn.fc,
+    material,
+    species: speciesOf(stud ? walls.stud.lumber : walls.postBeam.postSpecies),
+    sdc: seismic?.sdc ?? 'B',
+    ...(seismic ? { sds: seismic.SDS } : {}),
+  };
+  if (!stud && material === 'wood') {
+    const post = postSections(walls.postBeam.postSpecies).find((p) => p.label === lateral.framePost) ?? wd?.postBeam?.recommended?.assembly.post;
+    if (post) opts.postNominal = post.nominal;
+  }
+  if (material === 'steel') {
+    const chosen = steelPostCandidates(walls.postBeam.steel.grade).find((p) => p.label === lateral.framePost) ?? wd?.steelPostBeam?.recommended?.assembly.post;
+    if (chosen) opts.steelPost = { H: chosen.sec.H, B: chosen.sec.B, tNom: chosen.sec.tNom, gradeId: chosen.gradeId };
+  }
+  return opts;
+}
+
+/** The design of the lateral system, the connectors and the foundation. `wd` is the wall design made with the wind pressure of `windPressureOf`. */
+export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesign | null, input: BuildingDesignInput): BuildingDesign | null {
+  const resolved = resolveBuilding(truss, input);
+  if (!resolved) return null;
+  const walls = input.walls ?? defaultWallInput();
+  const fdnInput = normalizeFoundationInput(input.foundation);
+  const lateralOn = !!(resolved.demand.wind || resolved.demand.seismic);
+
+  // The post and beam eave height includes the designed beam depth (the demand above used the plain post height: the difference is a few inches).
+  const beamDepth = walls.option === 'postBeam' ? (wd?.postBeam?.recommended?.assembly.beam.d ?? wd?.steelPostBeam?.recommended?.assembly.beam.d ?? 0) : 0;
+  const geometry: BuildingGeometry = beamDepth > 0 ? { ...resolved.geometry, eaveHeight: resolved.geometry.eaveHeight + beamDepth, ridgeHeight: resolved.geometry.ridgeHeight + beamDepth } : resolved.geometry;
+
+  const lateral = designLateralSystem({ geometry, demand: resolved.demand, walls, wallDesign: wd });
+  const bearings = trussBearingsOf(run, truss, geometry);
+  const opts = connectorOptions(walls, { ...resolved, geometry }, lateral, wd, fdnInput);
+  const connectors = designConnectors(lateral.baseReactions, bearings, opts);
+  const seismic = resolved.demand.seismic;
+  const foundation = designFoundation(fdnInput, lateral.baseReactions, connectors.connectors, geometry, { sdc: seismic?.sdc ?? 'B', SDS: seismic?.SDS ?? 0 });
+
+  // Truss ties have no base reaction: give the 3D view a point for each bearing so it can place them.
+  const tiePoints = bearings.map((b) => ({ id: b.id, x: b.x, y: b.y, kind: 'post' as const, loads: {} }));
+  const extras: BuildingExtras = {
+    footings: foundation.shapes,
+    bracing: lateral.bracing,
+    connectors: connectors.connectors,
+    reactions: { points: [...lateral.baseReactions.points, ...tiePoints], lines: lateral.baseReactions.lines },
+  };
+  const response = seismic ? { periodS: lateral.response.periodS, driftIn: lateral.response.driftIn } : null;
+  return { resolved: { ...resolved, geometry }, lateralOn, lateral, bearings, connectors, foundation, foundationInput: fdnInput, extras, response };
+}

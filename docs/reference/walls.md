@@ -4,7 +4,7 @@ Formulas, factors and simplifications of the Walls & Beams tab (`src/design/wall
 
 ## Wall loads (`loads.ts`)
 
-R = downward reaction of one truss at the support, per combination (ASCE 7 ASD set of the Loads tab). Line load w = R / (spacing/12) plf. Dead = combination D; snow = D + S minus D; roof live = D + Lr minus D. The governing combination maximizes R/CD. Totals over the wall length use the largest reaction. A support that only lifts has no wall load; uplift is reported, not designed.
+R = downward reaction of one truss at the support, per combination (ASCE 7 ASD set of the Loads tab). Line load w = R / (spacing/12) plf. Dead = combination D; snow = D + S minus D; roof live = D + Lr minus D. The governing combination maximizes R/CD. Totals over the wall length use the largest reaction. A support that only lifts has no wall load; uplift is reported here and designed with the connectors (truss ties, hold-downs and post bases: see the connectors reference).
 
 ## Stud wall (`studWall.ts`)
 
@@ -32,7 +32,7 @@ Default 28 ft Fink, P = 1,560 lb (D + S, CD 1.15), 2x4 SPF No. 2 (Fb 875, CF 1.5
 
 So a double 2x4 plate fails in shear at 16, 19.2 and 24 in o.c. and passes at 12 in (92%), while IRC Table R602.3(5) allows 2x4 studs at 16 and 24 in. The calculation treats the plate as an isolated simple beam under the full heel reaction a few inches from a stud, with no help from the sheathing, the continuity of the plate over several studs or the stiffness of the wall below; the table rests on conventional practice rather than on this calculation. The result is kept as calculated. A 2x6 wall (two 2x6 plates) passes at every spacing (59% to 76%).
 
-Simplifications: no wind, no Stud-grade values (the lumber picker grade is used), the two plates are taken as acting together in bending (the bending stress would double without nail transfer; shear is the same either way), no continuity of the plate over studs, the stud load takes a whole truss reaction even when the truss bears 5 in from the stud. The IRC wording is that of the 2018 edition as reproduced in the 2018 Seattle Residential Code; check the edition your jurisdiction adopts.
+Simplifications: wind bending of the studs is checked only when wind is on (Loads tab; components and cladding pressure on the wall), no Stud-grade values (the lumber picker grade is used), the two plates are taken as acting together in bending (the bending stress would double without nail transfer; shear is the same either way), no continuity of the plate over studs, the stud load takes a whole truss reaction even when the truss bears 5 in from the stud. The IRC wording is that of the 2018 edition as reproduced in the 2018 Seattle Residential Code; check the edition your jurisdiction adopts.
 
 ## Beam (`postBeam.ts`, `beams.ts`, `span.ts`)
 
@@ -53,7 +53,7 @@ Dimension lumber: CF from the lumber data (4A); Cr = 1 for built-up beams. LVL: 
 
 **Saddle.** The plies bear on shoulders cut in both faces of the post (default 1-1/2 in deep each). Checks: ply Fc,perp x Cb on min(notch, ply thickness) x post width, post end grain Fc CD CF (no CP) on the same area, the net section (post thickness - 2 notches) as a short column of the notch height carrying the whole load (conservative: the load enters at the shoulders), and holding bolts (wood-wood double shear through the tongue) for a nominal lateral force along the beam, at least 2.
 
-**Top with T-caps.** Beam Fc,perp x Cb (no Cb for LVL) over min(beam width, post thickness) x post width; post end grain in Fc; steel plates (1/4 in, A36, Fes 87,000 psi) on both faces, bolts through the beam (parallel to grain, group action for a row) and through the post (perpendicular), at least 2 each, for the nominal lateral force. The post needs 8D width (4D loaded edge distance each way). Uplift is not calculated: the app has no wind load.
+**Top with T-caps.** Beam Fc,perp x Cb (no Cb for LVL) over min(beam width, post thickness) x post width; post end grain in Fc; steel plates (1/4 in, A36, Fes 87,000 psi) on both faces, bolts through the beam (parallel to grain, group action for a row) and through the post (perpendicular), at least 2 each, for the nominal lateral force. The post needs 8D width (4D loaded edge distance each way). Uplift is not checked in this tab: the post base and truss ties are designed with the connectors.
 
 The nominal lateral force is 5% of the post's gravity load (illustrative, editable in the form and in `wall-design.json`); it stands in for wind and sway.
 
@@ -75,4 +75,4 @@ The steel option (HSS and W-shape beams on square HSS posts, AISC 360-22 ASD, ca
 
 ## Not done
 
-Wind, seismic, uplift and overturning; continuous beams; creep; lateral-torsional stability beyond CL = 1; end splits and the NDS 3.4.4 shear check at connections; moisture and temperature factors; footing and post base design; the beam splice; fasteners between plies.
+The wind and seismic design of the walls as a lateral system (shear walls, knee braces: the Lateral tab), uplift and overturning (hold-downs: the connectors); continuous beams; creep; lateral-torsional stability beyond CL = 1; end splits and the NDS 3.4.4 shear check at connections; moisture and temperature factors; the beam splice; fasteners between plies.

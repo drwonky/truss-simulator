@@ -156,7 +156,7 @@ export function assemblyFactLines(a: Assembly, d: WallDesign): string[] {
     out.push(`Holding bolts: ${c.bolts.n} x ${inchesText(c.bolts.D)} in per post, sized for a nominal lateral force of ${n0(c.bolts.force)} lb.`);
   } else {
     out.push(`Bearing: the beam bears on ${inchesText(c.contactWidth)} x ${inchesText(c.bearingLength)} in of post end grain.`);
-    out.push(`T-caps: ${inchesText(c.plate)} in steel plates with ${c.beamBolts.n} x ${inchesText(c.beamBolts.D)} in bolts into the beam and ${c.postBolts.n} into the post, for a nominal lateral force of ${n0(c.beamBolts.force)} lb. No uplift calculation (no wind load yet).`);
+    out.push(`T-caps: ${inchesText(c.plate)} in steel plates with ${c.beamBolts.n} x ${inchesText(c.beamBolts.D)} in bolts into the beam and ${c.postBolts.n} into the post, for a nominal lateral force of ${n0(c.beamBolts.force)} lb. Uplift at the post base is designed with the connectors (Foundation tab).`);
   }
   return out;
 }
@@ -179,7 +179,7 @@ export function wallLoadNotes(d: WallDesign): { line: string | null; thrust: str
   let line: string | null = null;
   if (s) {
     const trusses = Math.floor(d.wallLength / s.spacing + 1e-9) + 1;
-    line = `Line load = truss reaction / truss spacing (${inchesText(s.spacing)} in): ${n0(s.max.reaction)} lb / ${trimNumber(s.spacing / 12, 2)} ft = ${n0(s.max.plf)} plf. A ${trimNumber(d.wallLength / 12, 1)} ft wall carries ${trusses} trusses. Design wall: ${s.name}${s.uplift > 0 ? `; this support lifts by up to ${n0(s.uplift)} lb under some loads (a hold-down matter, not checked)` : ''}.`;
+    line = `Line load = truss reaction / truss spacing (${inchesText(s.spacing)} in): ${n0(s.max.reaction)} lb / ${trimNumber(s.spacing / 12, 2)} ft = ${n0(s.max.plf)} plf. A ${trimNumber(d.wallLength / 12, 1)} ft wall carries ${trusses} trusses. Design wall: ${s.name}${s.uplift > 0 ? `; this support lifts by up to ${n0(s.uplift)} lb under some loads (the truss tie is designed with the connectors, Foundation tab)` : ''}.`;
   }
   const thrust = d.walls.reduce((m, w) => Math.max(m, w.thrust), 0);
   return {

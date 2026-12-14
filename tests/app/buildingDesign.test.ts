@@ -1,0 +1,293 @@
+import { describe, expect, it } from 'vitest';
+import { designBuilding, normalizeInput, runPipeline, speciesOf, windPressureOf, type BuildingDesign, type BuildingDesignInput, type DesignInput } from '@/app';
+import type { BaseReactions, LoadsByType } from '@/building/contract';
+import { DEFAULT_FOUNDATION_INPUT } from '@/building/foundation';
+import { DEFAULT_BOLT_SPEC } from '@/design/types';
+import { defaultWallInput, designWall, type WallInput } from '@/design/walls';
+import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
+import { defaultLateralInput, defaultLoadInputs, type LateralInput } from '@/loads';
+import { buildReport, type ReportInput } from '@/report/data';
+import { reportToObject } from '@/report/json';
+import { buildPdf } from '@/report/pdf';
+import { buildSceneModel, type SceneInput } from '@/render3d/sceneModel';
+import { sceneInputFromDesign } from '@/render3d/adapter';
+import { getTemplate, defaultParams } from '@/templates';
+
+/** 115 mph, exposure C (the defaults) and SDS 1.0, SD1 0.6. */
+function windAndSeismic(): LateralInput {
+  const l = defaultLateralInput();
+  l.wind.enabled = true;
+  l.wind.V = 115;
+  l.wind.exposure = 'C';
+  l.seismic.enabled = true;
+  l.seismic.SDS = 1.0;
+  l.seismic.SD1 = 0.6;
+  return l;
+}
+
+function wallsOf(kind: 'stud' | 'steel-open' | 'wood-open'): WallInput {
+  const w = defaultWallInput();
+  if (kind !== 'stud') w.option = 'postBeam';
+  if (kind === 'steel-open') w.postBeam.system = 'steel';
+  return w;
+}
+
+/** The full chain of main.ts and the report: truss, wall design with the wind pressure, building design. */
+function design(walls: WallInput, lateral: LateralInput | undefined, foundation?: BuildingDesignInput['foundation']): { b: BuildingDesign; input: BuildingDesignInput } {
+  const input: BuildingDesignInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}) };
+  const out = runPipeline({ ...input, ...(lateral ? { lateral } : {}) });
+  if (!out.ok) throw new Error(out.error);
+  const wp = windPressureOf(out.truss, input);
+  const wd = designWall(out.run, out.truss, walls, wp ? { windPressurePsf: wp } : {});
+  const b = designBuilding(out.truss, out.run, wd, input);
+  if (!b) throw new Error('no building design');
+  return { b, input };
+}
+
+/** Sum of a load type over the points and (times the length) the lines. */
+function total(r: BaseReactions, type: keyof LoadsByType, k: 'fx' | 'fy' | 'fz'): number {
+  let s = 0;
+  for (const p of r.points) s += p.loads[type]?.[k] ?? 0;
+  for (const l of r.lines) s += ((l.loadsPlf[type]?.[k] ?? 0) * Math.hypot(l.x1 - l.x0, l.y1 - l.y0)) / 12;
+  return s;
+}
+
+function expectCovered(b: BuildingDesign): void {
+  const at = new Set(b.connectors.details.rows.map((r) => r.at));
+  for (const p of b.lateral.baseReactions.points) expect(at.has(p.id), `connector at ${p.id}`).toBe(true);
+  for (const l of b.lateral.baseReactions.lines) expect(at.has(l.id), `connector at ${l.id}`).toBe(true);
+  const carried = new Set(b.foundation.footings.flatMap((f) => f.carries));
+  for (const p of b.lateral.baseReactions.points) expect(carried.has(p.id), `footing carries ${p.id}`).toBe(true);
+  for (const l of b.lateral.baseReactions.lines) expect(carried.has(l.id), `footing carries ${l.id}`).toBe(true);
+}
+
+describe('building design: default Fink with stud walls, wind 115 mph C and SDS 1.0 / SD1 0.6', () => {
+  const { b } = design(wallsOf('stud'), windAndSeismic());
+
+  it('has a shear wall system with R, and every check of the three designs passes', () => {
+    expect(b.lateralOn).toBe(true);
+    expect(b.lateral.kind).toBe('shear-walls');
+    expect(b.lateral.system?.R).toBeGreaterThan(0);
+    expect(b.lateral.ok).toBe(true);
+    expect(b.connectors.ok).toBe(true);
+    expect(b.foundation.ok).toBe(true);
+  });
+
+  it('base reactions sum to the applied loads: seismic and wind shear, and the gravity of the walls and the roof', () => {
+    const f = b.lateral.forces;
+    expect(total(b.lateral.reactionsByDirection.transverse, 'E', 'fx')).toBeCloseTo(f.transverse.V, 3);
+    expect(total(b.lateral.reactionsByDirection.longitudinal, 'E', 'fy')).toBeCloseTo(f.longitudinal.V, 3);
+    expect(total(b.lateral.reactionsByDirection.transverse, 'W', 'fx')).toBeCloseTo(f.transverse.windBase, 3);
+    expect(total(b.lateral.reactionsByDirection.longitudinal, 'W', 'fy')).toBeCloseTo(f.longitudinal.windBase, 3);
+    // Gravity: the truss dead reaction over the wall lengths plus the wall weight.
+    const g = b.resolved.geometry;
+    const out = runPipeline({ templateId: 'fink', params: {}, loads: defaultLoadInputs() });
+    if (!out.ok) throw new Error(out.error);
+    const walls = wallsOf('stud');
+    const wd = designWall(out.run, out.truss, walls);
+    const roof = wd.walls.reduce((s, w) => s + (w.deadPlf * g.length) / 12, 0);
+    const wallWeight = ((walls.stud.wallWeightPsf * walls.stud.height) / 12) * (2 * g.length + 2 * g.span) / 12;
+    expect(-total(b.lateral.baseReactions, 'D', 'fz')).toBeCloseTo(roof + wallWeight, 0);
+    expect(b.foundation.equilibrium.maxError).toBeLessThan(1e-3);
+  });
+
+  it('has a connector for every hold-down, wall line and truss bearing, and footings under every wall line', () => {
+    expect(b.lateral.holdDowns.length).toBe(8);
+    expect(b.lateral.baseReactions.points.filter((p) => p.kind === 'holddown')).toHaveLength(4);
+    expectCovered(b);
+    expect(b.connectors.details.rows.filter((r) => r.role.includes('Hold-down')).length).toBeGreaterThanOrEqual(4);
+    expect(b.bearings).toHaveLength(2);
+    expect(b.connectors.details.rows.some((r) => r.role === 'Truss tie')).toBe(true);
+    expect(b.foundation.shapes).toHaveLength(4);
+    expect(b.foundation.shapes.every((s) => s.kind === 'strip')).toBe(true);
+  });
+
+  it('gives the 3D view the real footings, bracing and connectors, and a positive period and drift for the shake', () => {
+    expect(b.extras.footings).toBe(b.foundation.shapes);
+    expect(b.extras.bracing!.some((e) => e.kind === 'sheathing')).toBe(true);
+    expect(b.extras.connectors!.length).toBeGreaterThan(0);
+    expect(b.response!.periodS).toBeGreaterThan(0);
+    expect(b.response!.driftIn.transverse).toBeGreaterThan(0);
+    expect(b.response!.driftIn.longitudinal).toBeGreaterThan(0);
+  });
+
+  it('the wall design bends the studs for the wind pressure', () => {
+    const out = runPipeline({ templateId: 'fink', params: {}, loads: defaultLoadInputs() });
+    if (!out.ok) throw new Error(out.error);
+    const walls = wallsOf('stud');
+    const withWind = designWall(out.run, out.truss, walls, { windPressurePsf: b.resolved.demand.wind!.wallPressurePsf });
+    const without = designWall(out.run, out.truss, walls);
+    expect(withWind.stud!.notes.join(' ')).toContain('Wind:');
+    expect(without.stud!.notes.join(' ')).not.toContain('Wind:');
+  });
+});
+
+describe('building design: open steel post and beam', () => {
+  const { b } = design(wallsOf('steel-open'), windAndSeismic());
+
+  it('is knee-braced frames on steel posts with base plates, one at every post', () => {
+    expect(b.lateral.kind).toBe('knee-braced-frames');
+    expect(b.lateral.baseReactions.points).toHaveLength(18);
+    expect(b.lateral.baseReactions.points.every((p) => p.kind === 'post')).toBe(true);
+    expect(b.connectors.details.basePlates).toHaveLength(18);
+    expect(b.connectors.connectors.filter((c) => c.kind === 'base-plate')).toHaveLength(18);
+    expectCovered(b);
+    expect(b.foundation.shapes).toHaveLength(18);
+    expect(b.foundation.shapes.every((s) => s.kind === 'spread')).toBe(true);
+    expect(b.foundation.ok).toBe(true);
+    expect(b.connectors.ok).toBe(true);
+  });
+
+  it('base reactions sum to the lateral forces and the shake gets a positive period and drift', () => {
+    expect(total(b.lateral.reactionsByDirection.transverse, 'E', 'fx')).toBeCloseTo(b.lateral.forces.transverse.V, 3);
+    expect(total(b.lateral.reactionsByDirection.longitudinal, 'W', 'fy')).toBeCloseTo(b.lateral.forces.longitudinal.windBase, 3);
+    expect(b.response!.periodS).toBeGreaterThan(0);
+    expect(b.response!.driftIn.longitudinal).toBeGreaterThan(0);
+  });
+
+  it('uses the designed beam depth in the eave height', () => {
+    const plain = design(wallsOf('steel-open'), undefined).b.resolved.geometry;
+    const walls = wallsOf('steel-open');
+    expect(b.resolved.geometry.eaveHeight).toBeGreaterThan(walls.postBeam.postHeight);
+    expect(b.resolved.geometry.eaveHeight).toBe(plain.eaveHeight);
+  });
+});
+
+describe('building design: wood post and beam species and posts', () => {
+  it('chooses the connector table column from the lumber', () => {
+    expect(speciesOf('spf-no2')).toBe('SPF-HF');
+    expect(speciesOf('hem-fir-no2')).toBe('SPF-HF');
+    expect(speciesOf('dfl-no2')).toBe('DF-SP');
+    expect(speciesOf('sp-no2')).toBe('DF-SP');
+  });
+  it('wood posts get post bases', () => {
+    const { b } = design(wallsOf('wood-open'), windAndSeismic());
+    expect(b.connectors.details.rows.some((r) => r.role.startsWith('Post'))).toBe(true);
+    expect(b.connectors.details.options.species).toBe('DF-SP');
+    expectCovered(b);
+  });
+});
+
+describe('building design with wind and seismic off: gravity only', () => {
+  it.each(['stud', 'steel-open', 'wood-open'] as const)('%s: the connectors and the footings are designed for D, S and Lr', (kind) => {
+    const { b } = design(wallsOf(kind), undefined);
+    expect(b.lateralOn).toBe(false);
+    expect(b.response).toBeNull();
+    expect(b.lateral.holdDowns).toHaveLength(0);
+    expect(b.lateral.shearWalls).toHaveLength(0);
+    expect(total(b.lateral.baseReactions, 'D', 'fz')).toBeLessThan(0);
+    expect(total(b.lateral.baseReactions, 'S', 'fz')).toBeLessThan(0);
+    expect(total(b.lateral.baseReactions, 'W', 'fx')).toBe(0);
+    expect(total(b.lateral.baseReactions, 'E', 'fx')).toBe(0);
+    expect(b.foundation.footings.length).toBeGreaterThan(0);
+    expect(b.foundation.ok).toBe(true);
+    expect(b.connectors.ok).toBe(true);
+    expect(b.foundation.sdc).toBe('B');
+    expectCovered(b);
+  });
+  it('the foundation inputs change the result: 5000 psi concrete is not larger than 3000 psi', () => {
+    const lo = design(wallsOf('steel-open'), undefined, { ...DEFAULT_FOUNDATION_INPUT, fc: 3000 }).b.foundation;
+    const hi = design(wallsOf('steel-open'), undefined, { ...DEFAULT_FOUNDATION_INPUT, fc: 5000 }).b.foundation;
+    expect(hi.input.fc).toBe(5000);
+    expect(hi.totals.concreteCuYd).toBeLessThanOrEqual(lo.totals.concreteCuYd + 1e-9);
+    expect(JSON.stringify(hi.footings.map((f) => f.checks))).not.toBe(JSON.stringify(lo.footings.map((f) => f.checks)));
+  });
+});
+
+describe('3D scene: the real shear wall panels replace the generic sheathing', () => {
+  function scene(walls: WallInput, extras: boolean): SceneInput {
+    const t = getTemplate('fink')!;
+    const params = t.normalize({ ...defaultParams(t.paramSchema) });
+    const truss = t.build(params);
+    const base = sceneInputFromDesign({ truss, params, walls, wallDesign: null });
+    if (!extras) return base;
+    const { b } = design(walls, windAndSeismic());
+    return { ...base, extras: b.extras };
+  }
+  it('stud walls: no generic sheathing boxes once the panels are supplied, and the panels are on the sheathing layer', () => {
+    const generic = buildSceneModel(scene(wallsOf('stud'), false));
+    expect(generic.items.some((i) => i.id === 'sheathing:long')).toBe(true);
+    const real = buildSceneModel(scene(wallsOf('stud'), true));
+    expect(real.items.some((i) => i.id.startsWith('sheathing:'))).toBe(false);
+    const panels = real.items.filter((i) => i.id.startsWith('bracing:sheathing-'));
+    expect(panels.length).toBe(4);
+    expect(panels.every((i) => i.layer === 'wallSheathing')).toBe(true);
+    expect(real.counts.footings).toBe(4);
+    expect(real.counts.connectors).toBeGreaterThan(0);
+    expect(real.counts.connectorsSkipped).toBe(0);
+  });
+  it('open steel post and beam: braces, gussets and one footing under each of the 18 posts', () => {
+    const m = buildSceneModel(scene(wallsOf('steel-open'), true));
+    expect(m.counts.footings).toBe(18);
+    expect(m.items.filter((i) => i.layer === 'bracing').length).toBeGreaterThan(18);
+    expect(m.counts.connectorsSkipped).toBe(0);
+  });
+});
+
+describe('report and saved design with the foundation and lateral inputs', () => {
+  const base: ReportInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), generatedAt: new Date('2026-03-05T12:00:00') };
+  function build(input: ReportInput) {
+    const r = buildReport(input);
+    if (!r.ok) throw new Error(r.error);
+    return r.report;
+  }
+
+  it('wind and seismic on: lateral, connectors and foundation sections after the walls, a plan drawing, and the JSON', () => {
+    const rin: ReportInput = { ...base, lateral: windAndSeismic(), foundation: { ...DEFAULT_FOUNDATION_INPUT, fc: 4000 } };
+    const r = build(rin);
+    const ids = r.sections.map((s) => s.id);
+    expect(ids.slice(ids.indexOf('walls'), ids.indexOf('walls') + 4)).toEqual(['walls', 'lateral', 'connectors', 'foundation']);
+    const fdn = r.sections.find((s) => s.id === 'foundation')!;
+    expect(fdn.blocks.some((x) => x.kind === 'drawing' && x.id === 'foundation')).toBe(true);
+    expect(r.drawings.foundation!.commands.length).toBeGreaterThan(10);
+    const obj = reportToObject(r, rin) as { input: { foundation: { fc: number } }; building: { lateralOn: boolean; lateral: { system: { R: number } }; connectors: { connectors: unknown[] }; foundation: { shapes: unknown[]; input: { fc: number } } } };
+    expect(obj.input.foundation.fc).toBe(4000);
+    expect(obj.building.lateralOn).toBe(true);
+    expect(obj.building.lateral.system.R).toBeGreaterThan(0);
+    expect(obj.building.connectors.connectors.length).toBeGreaterThan(0);
+    expect(obj.building.foundation.shapes).toHaveLength(4);
+    expect(obj.building.foundation.input.fc).toBe(4000);
+    expect(() => JSON.stringify(obj)).not.toThrow();
+  });
+
+  it('wind and seismic off: no lateral section, but the foundation and connectors are there for the gravity loads', () => {
+    const r = build(base);
+    const ids = r.sections.map((s) => s.id);
+    expect(ids).not.toContain('lateral');
+    expect(ids).toContain('connectors');
+    expect(ids).toContain('foundation');
+    const obj = reportToObject(r, base) as { input: { foundation: unknown }; building: { lateralOn: boolean } };
+    expect(obj.input.foundation).toBeNull();
+    expect(obj.building.lateralOn).toBe(false);
+  });
+
+  it('the PDF has the lateral, connectors and foundation text', async () => {
+    const r = build({ ...base, lateral: windAndSeismic() });
+    const pdf = Buffer.from(await buildPdf(r, { compress: false })).toString('latin1').replace(/\\([()])/g, '$1');
+    for (const t of ['Lateral system', 'Connectors to the foundation', 'Foundation plan', 'Foundation', 'Shear walls (SDPWS 2021)']) expect(pdf.includes(t), t).toBe(true);
+  }, 60_000);
+
+  it('the summary lists the lateral system, connectors and foundation', () => {
+    const r = build({ ...base, lateral: windAndSeismic() });
+    const kv = r.sections[0]!.blocks.flatMap((x) => (x.kind === 'keyvalue' ? x.items : []));
+    expect(kv.map((i) => i.label)).toEqual(expect.arrayContaining(['Lateral system', 'Connectors', 'Foundation']));
+  });
+
+  function designInput(over: Partial<DesignInput> = {}): DesignInput {
+    return { templateId: 'fink', params: {}, loads: defaultLoadInputs(), heelFixity: 'pinned', heelStiffness: DEFAULT_HEEL_ROTATIONAL_STIFFNESS, connection: 'plate', bolt: { ...DEFAULT_BOLT_SPEC }, checks: {}, walls: defaultWallInput(), ...over };
+  }
+  it('round trip: foundation and lateral survive normalizeInput, absent foundation means the defaults, bad values are clamped', () => {
+    const fdn = { ...DEFAULT_FOUNDATION_INPUT, fc: 5000 as const, soilClass: 'clay' as const, soilBearing: 1500, frostDepth: 36 };
+    const lat = windAndSeismic();
+    const { input } = normalizeInput(JSON.parse(JSON.stringify(designInput({ foundation: fdn, lateral: lat }))));
+    expect(input.foundation).toEqual(fdn);
+    expect(input.lateral).toEqual(lat);
+    const old = normalizeInput(JSON.parse(JSON.stringify(designInput())));
+    expect(old.input.foundation).toBeUndefined();
+    const bad = normalizeInput({ ...JSON.parse(JSON.stringify(designInput())), foundation: { fc: 7000, soilBearing: -5, frostDepth: 'deep', bogus: 1 } });
+    expect(bad.input.foundation!.fc).toBe(DEFAULT_FOUNDATION_INPUT.fc);
+    expect(bad.input.foundation!.soilBearing).toBe(500);
+    expect(bad.input.foundation!.frostDepth).toBe(DEFAULT_FOUNDATION_INPUT.frostDepth);
+    expect(bad.notices.some((n) => n.includes('foundation.bogus'))).toBe(true);
+  });
+});

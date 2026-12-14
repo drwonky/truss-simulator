@@ -357,6 +357,9 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   });
 
   /* Walls. */
+  const ex = input.extras ?? {};
+  // The lateral design supplies the real shear wall panels (only the full-height segments, with the openings left out): the generic sheathing would draw them twice.
+  const realPanels = (ex.bracing ?? []).some((e) => e.kind === 'sheathing');
   const xs = [wt / 2, b.span - wt / 2];
   if (lay.stud) {
     const { thickness: t, depth: w } = lay.stud;
@@ -375,7 +378,7 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     const innerLen = b.span - 2 * wt;
     if (innerLen > 0) items.push(box('plates:end', 'walls', 'wall', [innerLen, w, PLATE], [wt / 2, b.length - wt / 2].flatMap((y) => plateZs.map((z) => at(b.span / 2, y, z)))));
     // Sheathing on the outside faces.
-    items.push(
+    if (!realPanels) items.push(
       box('sheathing:long', 'wallSheathing', 'sheathing', [SHEATHING_THICKNESS, b.length, eave], [at(-SHEATHING_THICKNESS / 2, b.length / 2, eave / 2), at(b.span + SHEATHING_THICKNESS / 2, b.length / 2, eave / 2)], { translucent: true, edges: false }),
       box('sheathing:end', 'wallSheathing', 'sheathing', [b.span, SHEATHING_THICKNESS, eave], [at(b.span / 2, -SHEATHING_THICKNESS / 2, eave / 2), at(b.span / 2, b.length + SHEATHING_THICKNESS / 2, eave / 2)], { translucent: true, edges: false }),
     );
@@ -387,7 +390,7 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     items.push(box('posts', 'walls', postColor, [pb.postT, pb.postW, postH], posts));
     counts.posts = posts.length;
     items.push(box('beams', 'walls', pb.steel ? 'steel' : 'beam', [pb.beamB, b.length, pb.beamD], xs.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
-    if (b.wallSystem === 'post-beam-sheathed') {
+    if (b.wallSystem === 'post-beam-sheathed' && !realPanels) {
       // Sheathing between the posts, bay by bay, on the long walls and across each gable end wall.
       const long: SceneInstance[] = [];
       const bays: { len: number; y: number }[] = [];
@@ -410,7 +413,6 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   }
 
   /* Foundation: supplied footings, else the placeholders. */
-  const ex = input.extras ?? {};
   const footings = ex.footings ?? placeholderFootings(input);
   counts.footings = footings.length;
   for (const f of footings) {
@@ -434,7 +436,7 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     } else {
       const pts = e.points.map((p): Vec3 => [p.x, p.y, p.z]);
       it = e.kind === 'sheathing'
-        ? plateItem(`bracing:${e.id}`, 'bracing', 'sheathing', pts, e.thickness, { translucent: true, edges: false })
+        ? plateItem(`bracing:${e.id}`, 'wallSheathing', 'sheathing', pts, e.thickness, { translucent: true, edges: false })
         : plateItem(`bracing:${e.id}`, 'bracing', e.material === 'steel' ? 'steel' : 'brace', pts, e.thickness);
     }
     if (it) items.push(it);

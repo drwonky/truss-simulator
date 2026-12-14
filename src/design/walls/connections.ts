@@ -17,7 +17,7 @@
  *            over (contact width x post width), and the post end grain in Fc. Steel T / cap plates
  *            on both faces, bolted through the beam and the post, restrain it against a nominal
  *            lateral force along the beam (steel side plates, NDS 12.3 double shear). Uplift is not
- *            calculated: there is no wind load in the app yet.
+ *            checked here: the post bases and truss ties are designed with the connectors.
  */
 import { getBoltData, getWallDesignData } from '@/data';
 import { groupActionFactor, singleBoltZ, woodBoltZ, type SingleBoltResult } from '@/design/bolted';

@@ -2,7 +2,9 @@ import Phaser from 'phaser';
 import { MainScene } from '@/render/MainScene';
 import type { FitInsets, FrameInfo, SceneView } from '@/render/MainScene';
 import type { VizSettings } from '@/viz';
-import { runPipeline, resolveLateral, browserStorage, DesignStore, MemoryStorage, type DesignInput } from '@/app';
+import { runPipeline, resolveLateral, designBuilding, windPressureOf, browserStorage, DesignStore, MemoryStorage, type BuildingDesign, type DesignInput } from '@/app';
+import { DEFAULT_FOUNDATION_INPUT, normalizeFoundationInput, renderFoundation, type FoundationInput } from '@/building/foundation';
+import { renderConnectors } from '@/building/connectors';
 import type { LoadInput } from '@/analysis/types';
 import type { AutoLumberResult } from '@/app/autoLumber';
 import { getSnowRegions } from '@/data';
@@ -10,11 +12,12 @@ import { defaultLateralInput, defaultLoadInputs, lateralActive, roofSides, roofW
 import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
-import type { HeelFixity } from '@/model/types';
+import type { HeelFixity, TrussModel } from '@/model/types';
+import type { AnalysisRun } from '@/analysis/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { runChecks, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
 import { PLATE_GRADES } from '@/steel';
-import { renderAutoLumber, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { renderAutoLumber, renderLateralDesign, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import { createView3D, type View3DHandle } from '@/render3d';
 import '@/ui/ui.css';
 
@@ -24,6 +27,8 @@ const TABS = [
   'Webs',
   'Supports',
   'Walls & Beams',
+  'Lateral',
+  'Foundation',
   'Material & Connections',
   'Loads',
   'Results',
@@ -50,6 +55,9 @@ function setupTabs(): Record<TabName, HTMLElement> {
     TABS.forEach((name, j) => {
       panels[name].hidden = i !== j;
     });
+    content.scrollTop = 0;
+    // Panels that draw lazily (the building design tabs) redraw when they come into view.
+    panels[TABS[i]!].dispatchEvent(new Event('tabshown'));
   };
   TABS.forEach((name, i) => {
     const b = document.createElement('button');
@@ -90,7 +98,12 @@ interface AppState {
   steelJoint: SteelJointSpec;
   /** Wind and seismic (Loads tab); both off by default. */
   lateral: LateralInput;
+  /** Foundation tab inputs (concrete, soil, frost depth, type). */
+  foundation: FoundationInput;
 }
+
+/** Pause before the building-level designs (lateral system, connectors, foundation) run after the last change, so a slider drag stays smooth. */
+const BUILDING_DEBOUNCE_MS = 150;
 
 /** Partial update of what the canvas shows; `selected` goes into the viz settings. */
 type ViewPatch = Partial<Omit<SceneView, 'settings'>> & { selected?: string | null };
@@ -122,6 +135,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     bolt: { ...DEFAULT_BOLT_SPEC },
     steelJoint: structuredClone(DEFAULT_STEEL_JOINT_SPEC),
     lateral: defaultLateralInput(),
+    foundation: { ...DEFAULT_FOUNDATION_INPUT },
   };
   const status = document.createElement('p');
   status.className = 'app-status';
@@ -138,7 +152,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     onSettings: () => recompute(),
   });
   // The wall height and length set the building for wind and seismic: recompute when they are on.
-  const wallsPanel = createWallsPanel(panels['Walls & Beams'], { onChange: () => { if (lateralActive(state.lateral)) recompute(); } });
+  const wallsPanel = createWallsPanel(panels['Walls & Beams'], { onChange: () => { if (lateralActive(state.lateral)) recompute(); else scheduleBuilding(); } });
   /** Every input of the working design (what a saved design holds). */
   const currentInput = (): DesignInput => ({
     templateId: state.templateId,
@@ -153,6 +167,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     walls: wallsPanel.getInput(),
     // Absent in a design that never touched wind or seismic (older designs open with both off).
     ...(JSON.stringify(state.lateral) !== JSON.stringify(defaultLateralInput()) ? { lateral: state.lateral } : {}),
+    // Absent in a design that never touched the foundation (older designs open with the defaults).
+    ...(JSON.stringify(normalizeFoundationInput(state.foundation)) !== JSON.stringify(normalizeFoundationInput(DEFAULT_FOUNDATION_INPUT)) ? { foundation: state.foundation } : {}),
   });
   // Report downloads (PDF and JSON): built from the same inputs the panels hold.
   createReportButtons(reportBox, {
@@ -176,6 +192,71 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     table.select(id);
   });
 
+  type BuildingInputOf = Parameters<typeof designBuilding>[3];
+  let lastOut: { truss: TrussModel; run: AnalysisRun } | null = null;
+  let building: BuildingDesign | null = null;
+  let buildingError: string | null = null;
+  let buildingTimer: ReturnType<typeof setTimeout> | undefined;
+  const lateralBox = document.createElement('div');
+  const lateralHint = document.createElement('p');
+  lateralHint.className = 'ui-hint ui-lateral-hint';
+  lateralHint.textContent = 'Wind and seismic are off. Switch them on in the Loads tab to design the lateral system (shear walls or knee-braced frames), the hold-downs and the base shear path. The Foundation tab already designs the footings and connectors for the gravity loads.';
+  const lateralView = document.createElement('div');
+  lateralBox.append(lateralHint, lateralView);
+  panels.Lateral.append(lateralBox);
+  const foundationView = document.createElement('div');
+  const connectorsView = document.createElement('div');
+  connectorsView.className = 'ui-connectors';
+  panels.Foundation.append(foundationView, connectorsView);
+  const shown = (name: TabName): boolean => !panels[name].hidden;
+
+  /** Draw the lateral and foundation tabs from the current building design (only the ones in view; the others redraw when shown). */
+  const drawBuilding = (): void => {
+    if (shown('Lateral')) {
+      const on = building?.lateralOn === true;
+      lateralHint.hidden = on;
+      lateralView.hidden = !on && buildingError === null;
+      if (buildingError) lateralView.replaceChildren(Object.assign(document.createElement('p'), { className: 'ui-empty', textContent: `Cannot design the lateral system: ${buildingError}` }));
+      else if (on) renderLateralDesign(lateralView, building!.lateral);
+      else lateralView.replaceChildren();
+    }
+    if (shown('Foundation')) {
+      renderFoundation(foundationView, building?.foundation ?? null, state.foundation, (next) => {
+        state.foundation = normalizeFoundationInput(next);
+        designNow();
+        designsPanel?.notifyChanged();
+        scheduleAutosave();
+      });
+      if (building) renderConnectors(connectorsView, building.connectors);
+      else connectorsView.replaceChildren();
+      if (buildingError) foundationView.append(Object.assign(document.createElement('p'), { className: 'ui-empty', textContent: `Cannot design the foundation: ${buildingError}` }));
+    }
+  };
+  panels.Lateral.addEventListener('tabshown', drawBuilding);
+  panels.Foundation.addEventListener('tabshown', drawBuilding);
+
+  /** The building designs from the last analysis: lateral system, connectors, foundation; then the tabs and the 3D view. */
+  const designNow = (): void => {
+    clearTimeout(buildingTimer);
+    buildingTimer = undefined;
+    building = null;
+    buildingError = null;
+    if (lastOut) {
+      try {
+        building = designBuilding(lastOut.truss, lastOut.run, wallsPanel.getDesign(), { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, foundation: state.foundation });
+      } catch (e) {
+        buildingError = (e as Error).message;
+      }
+    }
+    view3d.setBuildingExtras(building?.extras ?? null);
+    view3d.setSeismicResponse(building?.response ?? null);
+    drawBuilding();
+  };
+  const scheduleBuilding = (): void => {
+    clearTimeout(buildingTimer);
+    buildingTimer = setTimeout(designNow, BUILDING_DEBOUNCE_MS);
+  };
+
   const recompute = (): void => {
     const lateralOn = lateralActive(state.lateral);
     const out = runPipeline({ ...state, checks: checksPanel.getSettings(), ...(lateralOn ? { walls: wallsPanel.getInput() } : {}), lateral: state.lateral });
@@ -190,7 +271,12 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       out.auto,
     );
     showAuto(out.auto);
+    // The wind pressure on the walls bends the studs and posts: set before the walls panel redraws, so it redraws once.
+    const buildingInput = (): BuildingInputOf => ({ templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, foundation: state.foundation });
+    wallsPanel.setWindPressure(out.ok && lateralOn ? windPressureOf(out.truss, buildingInput()) : null, false);
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
+    lastOut = out.ok ? { truss: out.truss, run: out.run } : null;
+    scheduleBuilding();
     if (out.truss) view3d.update({ truss: out.truss, params: state.params, walls: wallsPanel.getInput(), wallDesign: wallsPanel.getDesign() });
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
     loadsPanel.setLateralDemand(out.ok && lateralOn ? (resolveLateral(out.truss, { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral })?.demand ?? null) : null);
@@ -427,6 +513,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     loadsPanel.setInputs(state.loads);
     state.lateral = structuredClone(input.lateral ?? defaultLateralInput());
     loadsPanel.setLateral(state.lateral);
+    state.foundation = normalizeFoundationInput(input.foundation);
     state.heelFixity = input.heelFixity;
     state.heelStiffness = input.heelStiffness;
     state.connection = input.connection;

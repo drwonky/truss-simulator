@@ -4,6 +4,7 @@
  * about pages, fonts or jsPDF.
  */
 import type { AutoLumberResult } from '@/app/autoLumber';
+import type { BuildingDesign } from '@/app/buildingDesign';
 import type { AnalysisRun } from '@/analysis/types';
 import type { Checks } from '@/design';
 import type { ProgressiveResults } from '@/design/progressive';
@@ -129,7 +130,7 @@ export type ReportBlock =
       note?: string;
     }
   | { kind: 'calcs'; title?: string; cards: { title: string; lines: string[]; ok: boolean }[] }
-  | { kind: 'drawing'; id: 'sketch' | 'engineering'; title: string; caption?: string };
+  | { kind: 'drawing'; id: 'sketch' | 'engineering' | 'foundation'; title: string; caption?: string };
 
 export interface ReportSection {
   id: string;
@@ -176,6 +177,8 @@ export interface ReportData {
   cutList: CutPiece[];
   /** Automatic lumber selection (target, pool, what was chosen and why); null when the lumber was chosen by hand. */
   autoLumber: AutoLumberResult | null;
+  /** The lateral system, connectors and foundation (src/app/buildingDesign.ts); null when they could not be designed. */
+  building: BuildingDesign | null;
 }
 
 export interface Report {
@@ -185,6 +188,6 @@ export interface Report {
   params: TemplateParams;
   summary: { ok: boolean; headline: string };
   sections: ReportSection[];
-  drawings: { sketch: ReportDrawing; engineering: ReportDrawing };
+  drawings: { sketch: ReportDrawing; engineering: ReportDrawing; /** Plan of the footings (only when the foundation was designed). */ foundation?: ReportDrawing };
   data: ReportData;
 }

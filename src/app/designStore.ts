@@ -19,6 +19,8 @@ import { PLATE_GRADES } from '@/steel/grades';
 import { defaultWallInput, type WallInput } from '@/design/walls';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import { defaultLateralInput, defaultLoadInputs, type LateralInput } from '@/loads';
+import { DEFAULT_FOUNDATION_INPUT, type FoundationInput } from '@/building/foundation/types';
+import { normalizeFoundationInput } from '@/building/foundation/design';
 import { getTemplate, migrateParams, resolveParams, type TemplateParams } from '@/templates';
 import { formatLength } from '@/units';
 
@@ -56,6 +58,8 @@ export interface DesignInput {
   walls: WallInput;
   /** Wind and seismic (ASCE 7-22, the Loads tab). Absent in older designs: both off. */
   lateral?: LateralInput;
+  /** Foundation tab inputs (concrete, soil, frost depth, type). Absent in older designs: the defaults. */
+  foundation?: FoundationInput;
 }
 
 export interface Profile {
@@ -182,7 +186,10 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
   // Wind and seismic: absent means off (older designs); present values are merged over the defaults.
   const lateral = isObj(raw.lateral) ? normalizeLateral(raw.lateral, notices) : undefined;
 
-  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}) }, notices };
+  // Foundation: absent means the defaults (older designs); present values are merged over the defaults and clamped.
+  const foundation = isObj(raw.foundation) ? normalizeFoundationInput(mergeKnown({ ...DEFAULT_FOUNDATION_INPUT }, raw.foundation, 'foundation.', notices)) : undefined;
+
+  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}) }, notices };
 }
 
 /** The `lateral` input of a saved design: defaults for what is missing, a notice for what is dropped, sane ranges. */

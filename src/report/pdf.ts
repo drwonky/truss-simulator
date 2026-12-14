@@ -432,6 +432,7 @@ export function drawCommandsPdf(doc: jsPDF, d: ReportDrawing, box: { x: number; 
 function drawDrawingBlock(L: Layout, b: Extract<ReportBlock, { kind: 'drawing' }>, report: Report, maxFrac: number): void {
   const { doc } = L;
   const d = report.drawings[b.id];
+  if (!d) return;
   L.ensure(260);
   drawHeading(L, b.title, 10.5);
   const capH = b.caption ? 32 : 0;

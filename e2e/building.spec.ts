@@ -1,0 +1,175 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { inflateSync } from 'node:zlib';
+
+const targets = {
+  'file:// (opened from disk)': pathToFileURL(resolve('dist/index.html')).href,
+  'http (vite preview)': 'http://localhost:4319/',
+};
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()}`));
+  return errors;
+}
+
+const panel = (page: Page) => page.locator('.tab-panel:not([hidden])');
+
+async function open(page: Page, name: string): Promise<void> {
+  await page.getByRole('tab', { name, exact: true }).click();
+}
+
+/** Wind and seismic on in the Loads tab (115 mph exposure C and the seismic defaults). */
+async function windAndSeismicOn(page: Page): Promise<void> {
+  await open(page, 'Loads');
+  await panel(page).locator('[data-lateral="wind-enabled"]').check();
+  await panel(page).locator('[data-lateral="seismic-enabled"]').check();
+}
+
+/** The text of every Flate stream of a PDF (the page content), so the words of the report can be searched. */
+function pdfText(bytes: Buffer): string {
+  const raw = bytes.toString('latin1');
+  const out: string[] = [raw];
+  let at = 0;
+  for (;;) {
+    const s = raw.indexOf('stream', at);
+    if (s < 0) break;
+    const e = raw.indexOf('endstream', s + 6);
+    if (e < 0) break;
+    let start = s + 6;
+    if (raw[start] === '\r') start++;
+    if (raw[start] === '\n') start++;
+    try {
+      out.push(inflateSync(bytes.subarray(start, e)).toString('latin1'));
+    } catch {
+      /* not a Flate stream (fonts, images): skip */
+    }
+    at = e + 9;
+  }
+  return out.join('\n').replace(/\\([()])/g, '$1');
+}
+
+for (const [targetName, url] of Object.entries(targets)) {
+  test.describe(targetName, () => {
+    test('Lateral and Foundation tabs: hint with wind and seismic off, the system with R once on, fc changes the foundation result', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+
+      // Off: the Lateral tab says where to switch the loads on; the Foundation tab already designs for gravity.
+      await open(page, 'Lateral');
+      await expect(panel(page).locator('.ui-lateral-hint')).toContainText('Loads tab');
+      await expect(panel(page).locator('.ui-lateral')).toHaveCount(0);
+      await open(page, 'Foundation');
+      await expect(panel(page).locator('.ui-verdict')).toContainText('footings pass');
+      await expect(panel(page).locator('.connectors-view')).toContainText('Connectors to the foundation');
+
+      // On: a seismic system with R, and the shear walls.
+      await windAndSeismicOn(page);
+      await open(page, 'Lateral');
+      await expect(panel(page).locator('.ui-lateral-hint')).toBeHidden();
+      await expect(panel(page).locator('.ui-checks-banner')).toContainText('OK');
+      const system = panel(page).locator('table[aria-label="Seismic force-resisting system"]');
+      await expect(system).toContainText('A.15');
+      await expect(system.locator('tbody tr td').nth(2)).toHaveText('6.5');
+      await expect(panel(page).locator('table[aria-label="Shear wall lines"]')).toBeVisible();
+      await expect(panel(page).locator('table[aria-label="Hold-downs"]')).toBeVisible();
+
+      // The foundation follows the strength of the concrete.
+      await open(page, 'Foundation');
+      await expect(panel(page).locator('.ui-foundation')).toContainText("f'c 3000 psi");
+      const before = await panel(page).innerText();
+      await panel(page).getByLabel('Concrete strength').selectOption('5000');
+      await expect(panel(page).locator('.ui-foundation')).toContainText("f'c 5000 psi");
+      expect(await panel(page).innerText()).not.toBe(before);
+      await expect(panel(page).locator('.connectors-view')).toContainText("f'c = 5000 psi");
+      await expect(panel(page).locator('table[aria-label="Footings"]')).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+
+    test('a steel post and beam building: base plates and a spread footing at every post, and the anchors follow fc', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await windAndSeismicOn(page);
+      await open(page, 'Walls & Beams');
+      await panel(page).getByLabel('Wall type', { exact: true }).first().selectOption('postBeam');
+      await panel(page).getByLabel('Post and beam construction', { exact: true }).first().selectOption('steel');
+      await open(page, 'Lateral');
+      await expect(panel(page).locator('.ui-lateral h4', { hasText: 'Knee-braced frames' })).toBeVisible();
+      await open(page, 'Foundation');
+      await expect(panel(page).locator('.baseplate-detail').first()).toBeVisible();
+      await expect(panel(page).locator('table[aria-label="Footings"] tbody tr')).toHaveCount(19); // 18 posts and the total row
+      // Soil bearing sizes the pads, so the concrete strength shows in the anchors and base plates (ACI 318 Chapter 17) and in the notes.
+      const connectors = panel(page).locator('.connectors-view');
+      const before = await connectors.innerText();
+      await panel(page).getByLabel('Concrete strength').selectOption('5000');
+      await expect.poll(async () => connectors.innerText()).not.toBe(before);
+      expect(errors).toEqual([]);
+    });
+
+    test('3D: the footings and bracing are drawn, the Shake button is enabled with seismic on and toggles', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await page.getByRole('button', { name: '3D', exact: true }).click();
+      const up = page.locator('.v3-canvas');
+      const note = page.locator('.v3-note');
+      await expect.poll(async () => (await up.isVisible()) || (await note.isVisible())).toBe(true);
+      if (await note.isVisible()) return; // no WebGL here: the app says so and stays in 2D (covered in view3d.spec.ts)
+      const shake = page.getByRole('button', { name: 'Shake' });
+      await expect(shake).toBeDisabled();
+      await windAndSeismicOn(page);
+      await expect(shake).toBeEnabled();
+      await expect(page.locator('.v3-hint')).toBeHidden();
+      await shake.click();
+      await expect(shake).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.v3-hud')).toContainText(/Period 0\.\d\d s, roof drift \d+\.\d\d in/);
+      await shake.click();
+      await expect(shake).toHaveAttribute('aria-pressed', 'false');
+      // Turning the seismic load off again disables it.
+      await open(page, 'Loads');
+      await panel(page).locator('[data-lateral="seismic-enabled"]').uncheck();
+      await expect(shake).toBeDisabled();
+      expect(errors).toEqual([]);
+    });
+
+    test('the foundation inputs are part of the saved session: a reload keeps the concrete strength', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await open(page, 'Foundation');
+      await panel(page).getByLabel('Concrete strength').selectOption('4000');
+      await expect(panel(page).locator('.ui-foundation')).toContainText("f'c 4000 psi");
+      await page.waitForTimeout(900); // the autosave waits 400 ms
+      await page.reload();
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await open(page, 'Foundation');
+      await expect(panel(page).getByLabel('Concrete strength')).toHaveValue('4000');
+      await expect(panel(page).locator('.ui-foundation')).toContainText("f'c 4000 psi");
+      expect(errors).toEqual([]);
+    });
+
+    test('the PDF report has the lateral system, the connectors and the foundation', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await windAndSeismicOn(page);
+      await open(page, 'Results');
+      const button = page.getByRole('button', { name: 'Download report (PDF)' });
+      await expect(button).toBeVisible();
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 90_000 }), button.click()]);
+      const bytes = readFileSync(await dl.path());
+      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      const text = pdfText(bytes);
+      for (const word of ['Foundation', 'Lateral system', 'Connectors to the foundation', 'Foundation plan']) expect(text, word).toContain(word);
+      expect(errors).toEqual([]);
+    });
+  });
+}

@@ -33,6 +33,27 @@ const type = (label: string, value: string): void => {
 };
 const banner = (): string => host.querySelector('.ui-checks-banner')!.textContent ?? '';
 
+describe('walls panel: wind pressure', () => {
+  it('bends the studs once the pressure is set; an unchanged pressure does nothing; rerender false waits for update()', () => {
+    const p = createWallsPanel(host);
+    const { run, truss } = analysis();
+    p.update(run, truss);
+    const rows = (): number => host.querySelectorAll('table[aria-label="Stud wall checks"] tbody tr').length;
+    const gravityRows = rows();
+    p.setWindPressure(25);
+    expect(host.textContent).toContain('Wind: 25');
+    expect(p.getDesign()!.stud!.notes.join(' ')).toContain('Wind:');
+    const html = host.innerHTML;
+    p.setWindPressure(25); // unchanged
+    expect(host.innerHTML).toBe(html);
+    p.setWindPressure(null, false); // deferred: the old drawing stays
+    expect(host.innerHTML).toBe(html);
+    p.update(run, truss);
+    expect(host.textContent).not.toContain('Wind: 25');
+    expect(rows()).toBe(gravityRows);
+  });
+});
+
 describe('walls panel', () => {
   it('shows an empty state, then the stud wall verdict and the loads per wall', () => {
     const p = createWallsPanel(host);

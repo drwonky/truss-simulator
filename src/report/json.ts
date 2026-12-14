@@ -14,7 +14,7 @@ export const JSON_SCHEMA_ID = 'truss-simulator-design/1';
 
 /** The data of a report as a plain object, ready for JSON.stringify. */
 export function reportToObject(report: Report, input: ReportInput): Record<string, unknown> {
-  const { run, truss, checks, joints, steelJoints, steel, progressive, walls, cutList, autoLumber } = report.data;
+  const { run, truss, checks, joints, steelJoints, steel, progressive, walls, cutList, autoLumber, building } = report.data;
   return {
     schema: JSON_SCHEMA_ID,
     meta: report.meta,
@@ -31,6 +31,7 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
       checks: input.checks ?? {},
       walls: input.walls ?? null,
       lateral: input.lateral ?? null,
+      foundation: input.foundation ?? null,
     },
     // Automatic lumber selection: settings (target CSI, pool, species), the choice per role and why each stopped there.
     autoLumber,
@@ -79,6 +80,18 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
       deflection: checks.deflection,
     },
     walls,
+    // The building-level designs (lateral system, connectors, foundation); null when they could not be designed.
+    building: building
+      ? {
+          lateralOn: building.lateralOn,
+          geometry: building.resolved.geometry,
+          demand: building.resolved.demand,
+          lateral: building.lateral,
+          trussBearings: building.bearings,
+          connectors: building.connectors,
+          foundation: building.foundation,
+        }
+      : null,
     progressive,
     report: report.sections,
   };

@@ -30,8 +30,8 @@ export interface WallsPanel {
   /** Replace the inputs (does not fire onChange) and recompute. */
   setInput(next: WallInput): void;
   getDesign(): WallDesign | null;
-  /** Wind wall pressure, psf, from the lateral loads (null: no wind; the studs and posts carry no bending). */
-  setWindPressure(psf: number | null): void;
+  /** Wind wall pressure, psf, from the lateral loads (null: no wind; the studs and posts carry no bending). Does nothing when unchanged; `rerender` false defers the redraw to the next update(). */
+  setWindPressure(psf: number | null, rerender?: boolean): void;
   destroy(): void;
 }
 
@@ -627,9 +627,11 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       render();
     },
     getDesign: () => design,
-    setWindPressure(psf) {
-      windPressure = psf && psf > 0 ? psf : null;
-      render();
+    setWindPressure(psf, rerender = true) {
+      const next = psf && psf > 0 ? psf : null;
+      if (next === windPressure) return;
+      windPressure = next;
+      if (rerender) render();
     },
     destroy() {
       for (const f of forms) f.destroy();
