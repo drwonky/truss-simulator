@@ -50,6 +50,12 @@ export interface BeamSection {
   Fv: number;
   FcPerp: number;
   E: number;
+  /** Compression and tension parallel to grain and the stability modulus Emin, psi (the gable end beam carries the axial force of its knee braces), with the size factors on Fc and Ft. */
+  Fc: number;
+  Ft: number;
+  Emin: number;
+  CFc: number;
+  CFt: number;
   /** Specific gravity for bolts. */
   G: number;
   /** Fb factor for a span in feet: size factor CF, LVL depth adjustment, or glulam volume factor CV. */
@@ -70,7 +76,8 @@ export function dimensionBeam(lumber: string, nominal: string, plies: number): B
   const width = Number(nominal.split('x')[1]);
   const v = getLumberValues(lumber, width);
   const rec = getLumber(lumber);
-  const cf = getLumberSizeFactor(lumber, width)?.Fb ?? 1;
+  const csf = getLumberSizeFactor(lumber, width);
+  const cf = csf?.Fb ?? 1;
   const b = plies * sec.b;
   const pcf = getWallDesignData().postBeam.dimensionBeam.unitWeightPcf;
   return {
@@ -88,6 +95,11 @@ export function dimensionBeam(lumber: string, nominal: string, plies: number): B
     Fv: v.Fv ?? 0,
     FcPerp: v.Fc_perp ?? 0,
     E: v.E ?? 0,
+    Fc: v.Fc ?? 0,
+    Ft: v.Ft ?? 0,
+    Emin: v.Emin ?? 0,
+    CFc: csf?.Fc ?? 1,
+    CFt: csf?.Ft ?? 1,
     G: rec.G ?? 0.42,
     sizeFactor: () => cf,
     sizeFactorText: () => `CF ${cf}`,
@@ -117,6 +129,11 @@ export function lvlBeam(product: EngineeredProduct, plies: number, d: number): B
     Fv: product.values.Fv,
     FcPerp: product.values.FcPerp,
     E: product.values.E,
+    Fc: product.values.Fc,
+    Ft: product.values.Ft,
+    Emin: product.values.Emin,
+    CFc: 1,
+    CFt: 1,
     G: product.values.G,
     sizeFactor: () => f,
     sizeFactorText: () => `(${adj.referenceDepthIn}/d)^${adj.exponent} ${f.toFixed(3)}`,
@@ -145,6 +162,11 @@ export function glulamBeam(product: EngineeredProduct, b: number, d: number): Be
     Fv: product.values.Fv,
     FcPerp: product.values.FcPerp,
     E: product.values.E,
+    Fc: product.values.Fc,
+    Ft: product.values.Ft,
+    Emin: product.values.Emin,
+    CFc: 1,
+    CFt: 1,
     G: product.values.G,
     sizeFactor: cv,
     sizeFactorText: (spanFt) => `CV ${cv(spanFt).toFixed(3)}`,

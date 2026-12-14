@@ -114,6 +114,41 @@ for (const [targetName, url] of Object.entries(targets)) {
       expect(errors).toEqual([]);
     });
 
+    test('gable end wall posts: "None" leaves corner posts only, the Lateral tab shows the gable end beam, and the 3D scene has no other posts on the gable walls', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await windAndSeismicOn(page);
+      await open(page, 'Walls & Beams');
+      await panel(page).getByLabel('Wall type', { exact: true }).first().selectOption('postBeam');
+      // The scene model of the current design (works without WebGL): the posts of the 3D view.
+      const posts = async (): Promise<{ total: number; gable: number }> =>
+        page.evaluate(async () => {
+          const v = (window as unknown as { __view3d: { sceneModel(): Promise<{ counts: { posts: number }; items: { id: string; instances: { position: number[] }[] }[] } | null> } }).__view3d;
+          const m = await v.sceneModel();
+          if (!m) return { total: -1, gable: -1 };
+          const p = m.items.find((i) => i.id === 'posts');
+          // The default building is 40 ft (480 in) long: the posts within 20 in of either end are on the gable walls.
+          const ends = (p?.instances ?? []).filter((i) => i.position[1]! < 20 || i.position[1]! > 460);
+          return { total: m.counts.posts, gable: ends.length };
+        });
+      await expect.poll(posts).toEqual({ total: 18, gable: 10 }); // the default: the long-wall spacing on the gable walls too
+      await panel(page).getByLabel('Gable end wall posts', { exact: true }).selectOption('none');
+      await expect.poll(posts).toEqual({ total: 12, gable: 4 }); // corner posts only
+      await open(page, 'Lateral');
+      await expect(panel(page).locator('.ui-lateral h4', { hasText: 'Gable end wall' })).toBeVisible();
+      await expect(panel(page).locator('table[aria-label="Gable end beam"]')).toContainText('Gable end beam');
+      await expect(panel(page).locator('.ui-gable-end')).toContainText('corner posts only');
+      // A spacing of its own: 10 ft on the 28 ft gable wall is 3 bays and 2 posts between the corners.
+      await open(page, 'Walls & Beams');
+      await panel(page).getByLabel('Gable end wall posts', { exact: true }).selectOption('spacing');
+      const spacing = panel(page).getByRole('textbox', { name: 'Gable end post spacing (largest bay)' });
+      await spacing.fill('10 ft');
+      await spacing.press('Tab');
+      await expect.poll(posts).toEqual({ total: 16, gable: 8 });
+      expect(errors).toEqual([]);
+    });
+
     test('3D: the footings and bracing are drawn, the Shake button is enabled with seismic on and toggles', async ({ page }) => {
       const errors = watchErrors(page);
       await page.goto(url);

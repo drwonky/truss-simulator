@@ -26,8 +26,8 @@
  *                designed; the post is loaded concentrically (a nominal lateral force check is not made).
  */
 import { getSteelGrade, STEEL_E, hssSection, steelLabel, steelSectionId, STEEL_SIZES, wallsForSize, W_SHAPES, W_SHAPE_FU, W_SHAPE_FY, wShapeDerived, type HssSection, type WShape } from '@/steel';
-import { compressionStrength, flexureStrength, interaction, shearStrength } from '@/design/steel/member';
-import type { PostWind } from './postBeam';
+import { compressionStrength, flexuralBucklingStress, flexureStrength, interaction, shearStrength, tensionStrength } from '@/design/steel/member';
+import type { GableEndPosts, PostWind } from './postBeam';
 import { spanDeflection, spanEnvelope, supportLoad } from './span';
 import { itemOk, worstItem, type CheckItem, type WallLoad } from './types';
 
@@ -57,6 +57,11 @@ export interface SteelBeam {
   /** Allowable strengths (lb, in-lb, lb) and the limit state that governs the bending strength. */
   flexure(Lb: number): { Mc: number; limit: string };
   Vc: number;
+  /** Allowable axial strengths (lb) for the gable end beam, which carries the axial force of its knee braces: compression with KL about the strong and weak axes (in), and tension. */
+  compression(KLx: number, KLy: number): number;
+  tension: number;
+  /** Allowable moment about the weak axis, in-lb, with the unbraced length Lb (in). */
+  weakFlexure(Lb: number): number;
   /** Concentrated force on the web: allowable load (lb) for a bearing length N, interior or at the end. */
   web(N: number, end: boolean): { yielding: number; crippling: number };
   Fy: number;
@@ -111,6 +116,10 @@ export function hssBeam(H: number, B: number, tNom: number, gradeId: string): St
       return { Mc: f.Mc * 1000, limit: f.limit };
     },
     Vc: shear.Vc * 1000,
+    compression: (KLx, KLy) => compressionStrength(sec, grade, KLx, KLy).Pc * 1000,
+    tension: tensionStrength(sec, grade).Pc * 1000,
+    // Weak axis: the same F7 strength of the section turned through 90 degrees.
+    weakFlexure: (Lb) => flexureStrength(hssSection(B, H, tNom, grade.tdesFactor), grade, Lb).Mc * 1000,
     web: (N, end) => webStrength(grade.Fy, sec.t, sec.t, H, 2, N, end),
     Fy: grade.Fy,
   };
@@ -166,6 +175,29 @@ export function wShear(s: WShape): number {
   return (0.6 * Fy * Aw * Cv1) / 1.67;
 }
 
+/** E3 flexural buckling strength of a W-shape (nonslender flanges and web: the light shapes of the table), allowable, kips. KLx, KLy in. */
+export function wCompression(s: WShape, KLx: number, KLy: number): number {
+  const rx = Math.sqrt(s.Ix / s.A);
+  const KLr = Math.max(KLx / rx, KLy / s.ry);
+  const Fe = KLr > 0 ? (Math.PI ** 2 * E) / KLr ** 2 : Infinity;
+  const Fcr = Number.isFinite(Fe) ? flexuralBucklingStress(W_SHAPE_FY, Fe) : W_SHAPE_FY;
+  return (Fcr * s.A) / 1.67;
+}
+
+/** F6 weak-axis flexure of an I-shape, allowable, kip-in: Mp = Fy Zy limited to 1.6 Fy Sy, with F6.2 flange local buckling when noncompact. */
+export function wWeakFlexure(s: WShape): number {
+  const Fy = W_SHAPE_FY;
+  const Sy = s.Iy / (s.bf / 2);
+  const Zy = (s.tf * s.bf * s.bf) / 2 + ((s.d - 2 * s.tf) * s.tw * s.tw) / 4;
+  const Mp = Math.min(Fy * Zy, 1.6 * Fy * Sy);
+  const lam = s.bf / (2 * s.tf);
+  const lamP = 0.38 * Math.sqrt(E / Fy);
+  const lamR = 1.0 * Math.sqrt(E / Fy);
+  let Mn = Mp;
+  if (lam > lamP) Mn = lam >= lamR ? (0.69 * E * Sy) / (lam * lam) : Mp - (Mp - 0.7 * Fy * Sy) * ((lam - lamP) / (lamR - lamP));
+  return Math.min(Mn, Mp) / 1.67;
+}
+
 export function wBeam(s: WShape): SteelBeam {
   return {
     id: s.id,
@@ -181,6 +213,9 @@ export function wBeam(s: WShape): SteelBeam {
       return { Mc: f.Mc * 1000, limit: f.limit };
     },
     Vc: wShear(s) * 1000,
+    compression: (KLx, KLy) => wCompression(s, KLx, KLy) * 1000,
+    tension: (Math.min(W_SHAPE_FY * s.A / 1.67, (W_SHAPE_FU * s.A) / 2.0)) * 1000,
+    weakFlexure: () => wWeakFlexure(s) * 1000,
     web: (N, end) => webStrength(W_SHAPE_FY, s.tw, s.tf, s.d, 1, N, end),
     Fy: W_SHAPE_FY,
   };
@@ -221,6 +256,8 @@ export interface SteelPostBeamInput {
   postHeight: number;
   liveLimit: number;
   totalLimit: number;
+  /** Gable end wall posts (carried for the report; the long-wall design does not use it). */
+  gableEnd?: GableEndPosts;
 }
 
 export interface SteelAssembly {
@@ -318,6 +355,24 @@ function evaluateBeam(beam: SteelBeam, load: WallLoad, input: SteelPostBeamInput
   return { items, postCombos, reaction, windLoads: { dead: supportLoad(L, s, load.dead, w), extra: supportLoad(L, s, load.dead + 0.75 * Math.max(load.snow, load.roofLive), w) } };
 }
 
+/** H1: the steel post spans its height under the wall pressure. `loads` are the post loads of D and of D + 0.75 (S or Lr), lb. Shared with the gable end posts. */
+export function steelPostWindItem(post: SteelPost, postHeight: number, loads: { dead: number; extra: number }, wind: PostWind): CheckItem {
+  const grade = getSteelGrade(post.gradeId);
+  const Pc = compressionStrength(post.sec, grade, postHeight, postHeight).Pc * 1000;
+  const Mc = flexureStrength(post.sec, grade, postHeight).Mc * 1000;
+  let ww = { r: 0, c: '', text: '' };
+  for (const c of [
+    { label: 'D + 0.6W', P: loads.dead, k: 0.6 },
+    { label: 'D + 0.45W + 0.75(S or Lr)', P: loads.extra, k: 0.45 },
+  ]) {
+    const q = (c.k * wind.pressurePsf * (wind.tributary / 12)) / 12;
+    const M = (q * postHeight ** 2) / 8;
+    const h1 = interaction(c.P, Pc, M, Mc);
+    if (h1.value > ww.r) ww = { r: h1.value, c: c.label, text: `Pr ${lb(c.P)} against Pc ${lb(Pc)}; Mr ${ftlb(M)} (${wind.pressurePsf} psf) against Mc ${ftlb(Mc)}; ${h1.equation}` };
+  }
+  return { id: 'post-wind', label: 'Post axial and bending under wind (H1)', ratio: ww.r, combo: ww.c, detail: ww.text };
+}
+
 /** The checks of one post under one beam, added to the beam's. */
 function evaluateAssemblyWith(beam: SteelBeam, post: SteelPost, base: BeamBase, input: SteelPostBeamInput, wind?: PostWind): SteelAssembly {
   const grade = getSteelGrade(post.gradeId);
@@ -345,21 +400,7 @@ function evaluateAssemblyWith(beam: SteelBeam, post: SteelPost, base: BeamBase, 
     { id: 'post-web', label: 'Web yielding and crippling at the post (J10)', ratio: end.r, combo: end.c, detail: end.text },
     { id: 'cap-bearing', label: 'Beam bearing on the cap plate (J7)', ratio: cap.r, combo: cap.c, detail: cap.text },
   ];
-  if (wind && wind.pressurePsf > 0) {
-    // H1: the post spans its height under the wall pressure.
-    const Mc = flexureStrength(post.sec, grade, input.postHeight).Mc * 1000;
-    let ww = { r: 0, c: '', text: '' };
-    for (const c of [
-      { label: 'D + 0.6W', P: base.windLoads.dead, k: 0.6 },
-      { label: 'D + 0.45W + 0.75(S or Lr)', P: base.windLoads.extra, k: 0.45 },
-    ]) {
-      const q = (c.k * wind.pressurePsf * (wind.tributary / 12)) / 12;
-      const M = (q * input.postHeight ** 2) / 8;
-      const h1 = interaction(c.P, Pc, M, Mc);
-      if (h1.value > ww.r) ww = { r: h1.value, c: c.label, text: `Pr ${lb(c.P)} against Pc ${lb(Pc)}; Mr ${ftlb(M)} (${wind.pressurePsf} psf) against Mc ${ftlb(Mc)}; ${h1.equation}` };
-    }
-    items.push({ id: 'post-wind', label: 'Post axial and bending under wind (H1)', ratio: ww.r, combo: ww.c, detail: ww.text });
-  }
+  if (wind && wind.pressurePsf > 0) items.push(steelPostWindItem(post, input.postHeight, base.windLoads, wind));
   const governing = worstItem(items);
   const top = base.postCombos.reduce((a, c) => (c.load > a.load ? c : a), base.postCombos[0] ?? { label: '', load: 0 });
   return {

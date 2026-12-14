@@ -41,6 +41,20 @@ describe('lateral view', () => {
     expect(host.textContent).toContain('Values not verified');
   });
 
+  it('post and beam: the gable end wall section names the gable end beam; with corner posts only a failure says to add posts or sheathe', () => {
+    const w = wallsOf('post-open');
+    w.postBeam.gableEnd = { mode: 'none', spacing: 96 };
+    const { design } = lateral({ seismic: seismicDemand(), wind: windDemand() }, w);
+    renderLateralDesign(host, design);
+    expect(host.textContent).toContain('Gable end wall');
+    expect(host.querySelector('table[aria-label="Gable end beam"] tbody tr')!.textContent).toContain('Gable end beam');
+    expect(host.querySelector('.ui-gable-end')!.textContent).toContain('corner posts only');
+    if (!design.gableEnd!.ok) expect(host.querySelector('.ui-checks-banner[role="alert"]')!.textContent).toContain('sheathe');
+    const stud = lateral({ seismic: seismicDemand(), wind: windDemand() }, wallsOf('stud'));
+    renderLateralDesign(host, stud.design);
+    expect(host.textContent).not.toContain('Gable end wall');
+  });
+
   it('knee-braced frames: brace and gusset results', () => {
     const { design } = lateral({ seismic: seismicDemand(), wind: windDemand() }, wallsOf('post-open'));
     renderLateralDesign(host, design);

@@ -159,7 +159,9 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
 
   // Truss ties have no base reaction: give the 3D view a point for each bearing so it can place them.
   const tiePoints = bearings.map((b) => ({ id: b.id, x: b.x, y: b.y, kind: 'post' as const, loads: {} }));
+  const eb = lateral.gableEnd?.beam;
   const extras: BuildingExtras = {
+    ...(eb ? { endBeam: { width: eb.b, depth: eb.d, steel: eb.kind === 'steel' } } : {}),
     footings: foundation.shapes,
     bracing: lateral.bracing,
     connectors: connectors.connectors,

@@ -214,6 +214,8 @@ export interface FrameAnalysis {
   postAxial: number;
   /** Largest beam moment at a brace, per lb. */
   beamMoment: number;
+  /** Largest beam axial force (the line force carried along the beam to the braces), per lb. */
+  beamAxial: number;
   /** Top displacement per lb, in / lb. */
   driftPerLb: number;
   /** Base reactions per lb of line force at each post: horizontal (along the line) and vertical (up on the footing). */
@@ -234,6 +236,66 @@ export interface FrameLine {
   drift: { deltaXe: number; deltaX: number; allowable: number } | null;
   windDrift: number;
   ok: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Gable end wall (post and beam)                                      */
+/* ------------------------------------------------------------------ */
+
+export interface GableEndBeam {
+  /** 'single 2x10 ...', 'HSS 6x4x1/4 A500C'. */
+  label: string;
+  kind: 'wood' | 'steel';
+  /** Width across the wall and depth, in (for the 3D view). */
+  b: number;
+  d: number;
+  weightPlf: number;
+  /** Span between posts, in (the full building width with corner posts only). */
+  span: number;
+  items: CheckItem[];
+  /** Highest utilization of its items. */
+  ratio: number;
+  governing: CheckItem;
+  ok: boolean;
+  /** Candidates of the long-wall beam list that were checked, and how many of them were lighter than the chosen one. */
+  tried: number;
+}
+
+export interface GablePosts {
+  /** Posts between the corner posts of one gable wall. */
+  count: number;
+  /** The post section used (the frame post, or the wall design's post for a sheathed wall) and the lightest section that passes the gable loads alone ('' when none passes). */
+  installed: string;
+  minimum: string;
+  /** Load on an intermediate post, lb (dead: the gable wall and the end beam over its bay), and the wind pressure used, psf (0: none, or no cladding). */
+  loadLb: number;
+  windPsf: number;
+  items: CheckItem[];
+  ok: boolean;
+}
+
+export interface GableEnd {
+  /** The Walls & Beams choice: the long-wall spacing, a spacing of its own, or corner posts only. */
+  mode: 'same' | 'spacing' | 'none';
+  /** The largest bay allowed, in (null: corner posts only). */
+  spacing: number | null;
+  /** Bays between the corner posts of a gable wall, their width, in, and the posts between the corner posts. */
+  bays: number;
+  bayWidth: number;
+  intermediatePosts: number;
+  /** Gable wall over the end beam: rise of the roof above the eave, in; triangle area, sq ft; wall weight, psf; weight, lb. */
+  gable: { rise: number; areaSqFt: number; wallPsf: number; weightLb: number };
+  /** Nominal C&C wall pressure used on the gable wall, psf (0 without wind), and the wall height above and below the end beam the beam takes it from, ft. */
+  wind: { pressurePsf: number; tributaryFt: number };
+  beam: GableEndBeam | null;
+  posts: GablePosts | null;
+  /** Whether the gable end knee-braced frames (or shear walls) pass. */
+  framesOk: boolean;
+  ok: boolean;
+  /** What to do when something fails; empty when everything passes. */
+  advice: string[];
+  /** One-line plain description: 'Gable end walls: 2 posts between the corner posts, 3 bays of 9 ft 4 in; end beam ...'. */
+  text: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -285,6 +347,8 @@ export interface LateralDesign {
   demand: LineDemand[];
   shearWalls: ShearWallLine[];
   frames: FrameLine[];
+  /** The gable end walls of a post and beam building (posts, the end beam); null for stud walls. */
+  gableEnd: GableEnd | null;
   diaphragm: DiaphragmCheck[];
   /** Knee-braced frames: the post used (the gravity post, or a larger one when racking needs it). */
   framePost: string | null;

@@ -84,6 +84,27 @@ export function lateralReportBlocks(d: LateralDesign): ReportBlock[] {
       if (f.gusset.length) blocks.push({ kind: 'list', items: f.gusset.map((g) => `Gusset: ${g}`) });
     }
   }
+  const ge = d.gableEnd;
+  if (ge) {
+    blocks.push({ kind: 'paragraph', style: ge.ok ? undefined : 'fail', text: ge.text });
+    for (const a of ge.advice) blocks.push({ kind: 'paragraph', style: 'fail', text: a });
+    if (ge.beam) {
+      const b = ge.beam;
+      blocks.push({
+        kind: 'table',
+        id: 'lateral-gable-beam',
+        title: 'Gable end beam',
+        columns: [{ label: 'Member' }, { label: 'Section' }, { label: 'Span', align: 'right' }, { label: 'Weight', align: 'right' }, { label: 'Use', align: 'right' }, { label: 'Result', align: 'center' }],
+        rows: [['Gable end beam', b.label, ft(b.span), `${trimNumber(b.weightPlf, 1)} plf`, pct(b.ratio), okText(b.ok)]],
+        status: [b.ok ? undefined : 'fail'],
+      });
+      blocks.push(checksTable('lateral-gable-beam-checks', 'Gable end beam: checks', b.items));
+    }
+    if (ge.posts) {
+      blocks.push({ kind: 'paragraph', text: `Gable end posts (${ge.posts.count} between the corner posts): ${lb(ge.posts.loadLb)} on a post; section used ${ge.posts.installed}; lightest section that passes the gable loads alone ${ge.posts.minimum || 'none in the list'}.` });
+      blocks.push(checksTable('lateral-gable-posts-checks', 'Gable end posts: checks', ge.posts.items));
+    }
+  }
   if (d.holdDowns.length) {
     blocks.push({
       kind: 'table',

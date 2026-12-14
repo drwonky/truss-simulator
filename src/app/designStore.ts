@@ -16,7 +16,7 @@ import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design/steel/joints';
 import { PLATE_GRADES } from '@/steel/grades';
-import { defaultWallInput, type WallInput } from '@/design/walls';
+import { DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, defaultWallInput, type WallInput } from '@/design/walls';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import { defaultLateralInput, defaultLoadInputs, type LateralInput } from '@/loads';
 import { DEFAULT_FOUNDATION_INPUT, type FoundationInput } from '@/building/foundation/types';
@@ -182,6 +182,17 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
     }
   }
   const walls = mergeKnown(defaultWallInput(), raw.walls ?? undefined, 'walls.', notices);
+  // Gable end posts (absent in older designs: the same spacing as the long walls): a known mode and a spacing in range.
+  const gable = walls.postBeam.gableEnd ?? { ...DEFAULT_GABLE_END };
+  if (!(['same', 'spacing', 'none'] as string[]).includes(gable.mode)) {
+    notices.push(`Ignored "walls.postBeam.gableEnd.mode": ${JSON.stringify(gable.mode)} is not a gable end post choice; the long-wall spacing is used.`);
+    gable.mode = DEFAULT_GABLE_END.mode;
+  }
+  if (!(gable.spacing >= GABLE_SPACING_MIN && gable.spacing <= GABLE_SPACING_MAX)) {
+    if (gable.mode === 'spacing') notices.push('The gable end post spacing is out of range; it was limited to 3 to 30 ft.');
+    gable.spacing = Math.min(GABLE_SPACING_MAX, Math.max(GABLE_SPACING_MIN, Number.isFinite(gable.spacing) ? gable.spacing : DEFAULT_GABLE_END.spacing));
+  }
+  walls.postBeam.gableEnd = gable;
 
   // Wind and seismic: absent means off (older designs); present values are merged over the defaults.
   const lateral = isObj(raw.lateral) ? normalizeLateral(raw.lateral, notices) : undefined;

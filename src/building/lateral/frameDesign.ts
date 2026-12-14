@@ -161,6 +161,8 @@ export interface WoodFrameInput {
   /** Beam (wood): S, Fb with size factor, and the gravity bending ratio of the wall design. */
   /** gravityPerLb: gravity bending use of the beam per lb of gravity load on a post, at CD 1.6 (0 on lines without trusses). */
   beam: { S: number; Fb: number; label: string; gravityPerLb: number; G: number; E: number; A: number } | null;
+  /** False: the beam is checked elsewhere (the gable end beam): only its width, G, E and A are used (gusset bolts). */
+  beamCheck?: boolean;
   braceSize: string;
   braces: WoodBrace[];
   boltDiameter: number;
@@ -250,7 +252,7 @@ export function designWoodFrame(inp: WoodFrameInput): WoodFrameResult {
     const fb = M / S;
     const ratio = col.tooSlender || colIn.tooSlender || fc >= FcE1 ? Infinity : (fc / col.Fcp) ** 2 + fb / (Fb1 * (1 - fc / FcE1));
     if (ratio > pw.r) pw = { r: ratio, c: c.label, text: `fc ${psi(fc)} (${lb(P)}) against Fc' ${psi(col.Fcp)}; fb ${psi(fb)} (M ${ftlb(M)} at the knee) against Fb' ${psi(Fb1)}; FcE1 ${psi(FcE1)} with le1 = ${KE_SWAY_WOOD} x (h - a) = ${trimNumber(le1, 0)} in` };
-    if (beam) {
+    if (beam && inp.beamCheck !== false) {
       const fbB = (fa.beamMoment * c.F) / beam.S;
       const rg = beam.gravityPerLb * c.P;
       const rb = fbB / (beam.Fb * CD_LATERAL) + rg;
@@ -258,7 +260,7 @@ export function designWoodFrame(inp: WoodFrameInput): WoodFrameResult {
     }
   }
   items.push({ id: 'post-combined', label: 'Post, bending and compression (NDS 3.9.2)', ratio: pw.r, combo: pw.c, detail: pw.text });
-  if (beam) items.push({ id: 'beam-frame', label: `Beam ${beam.label}, frame moment plus gravity bending`, ratio: bw.r, combo: bw.c, detail: bw.text });
+  if (beam && inp.beamCheck !== false) items.push({ id: 'beam-frame', label: `Beam ${beam.label}, frame moment plus gravity bending`, ratio: bw.r, combo: bw.c, detail: bw.text });
   const end = braceEnd ?? { n: 0, Z: 0, Cg: 1, capacity: 0 };
   const plateLen = 7 * D + (Math.max(end.n, 1) - 1) * 4 * D + 1.5 * D;
   const gusset = [

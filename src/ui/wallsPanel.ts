@@ -9,7 +9,7 @@
 import type { AnalysisRun } from '@/analysis/types';
 import { getPostsFile, getWallDesignData, listLumber } from '@/data';
 import { STEEL_GRADES } from '@/steel/grades';
-import { assemblyFactLines, beamName, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
+import { assemblyFactLines, beamName, DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, gableEndOf, type GableEndMode, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
 import type { TrussModel } from '@/model/types';
 import type { ParamSchema, TemplateParams } from '@/templates/types';
 import { trimNumber, withThousands } from '@/units';
@@ -165,7 +165,7 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
 }
 
 /** Post-and-beam sheathing, and the lateral system (shear walls, knee braces, roof diaphragm). */
-function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema } {
+function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema; gable: ParamSchema } {
   const def = defaultLateralInput();
   const braceIds = ['2x4', '2x6', ...getPostsFile().sizes.map((s) => s.id)];
   const postSheathing: ParamSchema = {
@@ -179,6 +179,20 @@ function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema } 
         enumLabels: ['Open (knee-braced frames)', 'Sheathed (shear walls)'],
         default: 'open',
       },
+    },
+  };
+  const gable: ParamSchema = {
+    type: 'object',
+    properties: {
+      mode: {
+        type: 'string',
+        title: 'Gable end wall posts',
+        description: 'The posts of the gable end walls are the transverse braced frames and hold up the gable wall. They are spaced evenly between the corner posts and the count is rounded up so that no bay is wider than the spacing (a 28 ft wall at 10 ft: 3 bays of 9 ft 4 in, 2 posts between the corners). None: corner posts only, one long bay, a heavier end beam and often more brace force.',
+        enum: ['same', 'spacing', 'none'],
+        enumLabels: ['Same spacing as the long walls', 'Spacing of their own', 'None (corner posts only)'],
+        default: 'same',
+      },
+      spacing: { type: 'number', title: 'Gable end post spacing (largest bay)', description: 'Center to center, at most. The posts are spaced evenly between the corner posts, the count rounded up.', unit: 'length', default: DEFAULT_GABLE_END.spacing, minimum: GABLE_SPACING_MIN, maximum: GABLE_SPACING_MAX, step: 12, visibleWhen: { param: 'mode', equals: 'spacing' } },
     },
   };
   const lateral: ParamSchema = {
@@ -220,7 +234,7 @@ function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema } 
       },
     },
   };
-  return { postSheathing, lateral };
+  return { postSheathing, lateral, gable };
 }
 
 export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions = {}): WallsPanel {
@@ -231,9 +245,10 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   let truss: TrussModel | null = null;
   let design: WallDesign | null = null;
   const { common, stud, post, postSystem, postSteel, postShared } = schemas();
-  const { postSheathing, lateral } = lateralSchemas();
+  const { postSheathing, lateral, gable } = lateralSchemas();
   input.lateral = { ...defaultLateralInput(), ...input.lateral };
   input.postBeam.sheathing ??= 'open';
+  input.postBeam.gableEnd = gableEndOf(input.postBeam);
   let windPressure: number | null = null;
 
   const formHost = el('div', { class: 'ui-walls-forms' });
@@ -248,10 +263,11 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   const woodHost = el('div');
   const steelHost = el('div');
   const sharedHost = el('div');
+  const gableHost = el('div');
   const sheathingHost = el('div');
   const lateralHost = el('details', { class: 'ui-walls-lateral' });
   lateralHost.append(el('summary', {}, 'Lateral system: shear walls, knee braces, roof diaphragm'));
-  postHost.append(systemHost, woodHost, steelHost, sharedHost, sheathingHost);
+  postHost.append(systemHost, woodHost, steelHost, sharedHost, gableHost, sheathingHost);
   formHost.append(commonHost, wallPick, studHost, postHost, lateralHost);
   const results = el('div', { class: 'ui-walls-results' });
   root.append(formHost, results);
@@ -339,7 +355,17 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   );
   const lat = (): LateralWallInput => (input.lateral ??= defaultLateralInput());
   const lateralValues = (l: LateralWallInput): TemplateParams => ({ sheathing: l.sheathing, nailSpacing: l.nailSpacing, openingPercent: l.openingPercent, diaphragm: l.diaphragm, braceLeg: l.braceLeg, braceSize: l.braceSize });
+  const gableForm: SchemaForm = createSchemaForm(gableHost, gable, { ...gableEndOf(input.postBeam) }, (v) => {
+    const prev = gableEndOf(input.postBeam);
+    const mode = v.mode as GableEndMode;
+    // Switching to a spacing of its own starts from the long-wall spacing.
+    const spacing = mode === 'spacing' && prev.mode !== 'spacing' ? input.postBeam.postSpacing : (v.spacing as number);
+    input.postBeam.gableEnd = { mode, spacing };
+    if (spacing !== v.spacing) gableForm.setValues({ mode, spacing });
+    changed();
+  });
   forms.push(
+    gableForm,
     createSchemaForm(sheathingHost, postSheathing, { sheathing: input.postBeam.sheathing ?? 'open' }, (v) => {
       input.postBeam.sheathing = v.sheathing as 'open' | 'sheathed';
       changed();
@@ -605,6 +631,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       Object.assign(input.stud, n.stud);
       Object.assign(input.postBeam, n.postBeam);
       input.postBeam.steel = { ...n.postBeam.steel };
+      input.postBeam.gableEnd = gableEndOf(n.postBeam);
       forms[0]?.setValues({ option: n.option, wallLength: n.wallLength, lumber: n.stud.lumber });
       forms[1]?.setValues({ studSize: n.stud.size, studSpacing: String(n.stud.spacing), wallHeight: n.stud.height, wallWeight: n.stud.wallWeightPsf });
       const p = n.postBeam;
@@ -621,8 +648,9 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       forms[5]?.setValues({ postSpacing: p.postSpacing, postHeight: p.postHeight, liveLimit: p.liveLimit, totalLimit: p.totalLimit });
       input.postBeam.sheathing = p.sheathing ?? 'open';
       input.lateral = { ...defaultLateralInput(), ...n.lateral };
-      forms[6]?.setValues({ sheathing: input.postBeam.sheathing });
-      forms[7]?.setValues(lateralValues(input.lateral));
+      forms[6]?.setValues({ ...gableEndOf(input.postBeam) });
+      forms[7]?.setValues({ sheathing: input.postBeam.sheathing });
+      forms[8]?.setValues(lateralValues(input.lateral));
       sync();
       render();
     },

@@ -54,6 +54,26 @@ describe('walls panel: wind pressure', () => {
   });
 });
 
+describe('walls panel: gable end wall posts', () => {
+  it('post and beam only: the same spacing by default, a spacing field when chosen (starting from the long-wall spacing), none for corner posts', () => {
+    const p = createWallsPanel(host);
+    const { run, truss } = analysis();
+    p.update(run, truss);
+    choose('Wall type', 'postBeam');
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'same', spacing: 96 });
+    const spacingField = (): HTMLElement | null => Array.from(host.querySelectorAll('label')).find((x) => x.textContent === 'Gable end post spacing (largest bay)') ?? null;
+    expect(spacingField()?.closest('.ui-field')?.hasAttribute('hidden') ?? true).toBe(true);
+    choose('Gable end wall posts', 'spacing');
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 96 });
+    type('Gable end post spacing (largest bay)', '10 ft');
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 120 });
+    choose('Gable end wall posts', 'none');
+    expect(p.getInput().postBeam.gableEnd!.mode).toBe('none');
+    p.setInput({ ...p.getInput(), postBeam: { ...p.getInput().postBeam, gableEnd: { mode: 'same', spacing: 96 } } });
+    expect((field('Gable end wall posts') as HTMLSelectElement).value).toBe('same');
+  });
+});
+
 describe('walls panel', () => {
   it('shows an empty state, then the stud wall verdict and the loads per wall', () => {
     const p = createWallsPanel(host);

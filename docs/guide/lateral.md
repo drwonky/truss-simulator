@@ -32,7 +32,8 @@ The lateral view shows the following:
 - **The seismic system** and its factors R, Omega0 and Cd from ASCE 7-22 Table 12.2-1. It also says whether that system is permitted for your Seismic Design Category and height.
 - **The load on each wall line**, wind against seismic, and which one governs.
 - **Shear walls**: unit shear against the allowable value, the nailing, hold-down forces at the ends of each segment, the sill anchor bolt load, and the story drift.
-- **Knee-braced frames**: brace force and checks, the gusset plates and their bolts or welds, the post (bending and compression together), the beam, and the drift.
+- **Knee-braced frames**: brace force and checks, the gusset plates and their bolts or welds, the post (bending and compression together), the long wall beam, and the drift.
+- **The gable end wall**: the posts between the corners, the gable end beam and its checks, and the gable end posts (see below).
 - **The roof diaphragm**: unit shear against the table value, and its length to width ratio.
 - **Notes**, and a list of **values not verified** against the code text.
 
@@ -46,8 +47,28 @@ Knee-braced timber frames resist earthquakes by bending of the posts, which is n
 In Seismic Design Categories A to C, steel frames use "steel systems not specifically detailed for seismic resistance" (R = 3). In D to F, an ordinary moment frame (R = 3.5) is permitted only for one story, up to 65 ft, with a roof dead load of 20 psf or less (ASCE 7-22 12.2.5.6). The seismic detailing of AISC 341 is not checked.
 :::
 
-::: tip End wall beams in the 3D view
-The gable end walls of a post and beam building are framed like the long walls: posts at the same spacing, a beam at the eave and knee braces. The lateral design does not size a separate end wall beam, so the 3D view draws the end beams with the same section as the long wall beam, between the long beams, and the end braces frame into them.
-:::
+## Gable end walls
+
+The posts of the gable end walls are the **transverse braced frames**: they resist the push across the building that the roof diaphragm delivers to the end walls, and they hold up the gable wall and the end beam. In **Walls & Beams** (post and beam) the **Gable end wall posts** setting chooses how they are spaced:
+
+- **Same spacing as the long walls** (the default, and what older designs use).
+- **Spacing of their own**: the largest bay you allow.
+- **None (corner posts only)**: the gable wall is one bay from corner post to corner post.
+
+The posts are spaced evenly between the corner posts, and the number of bays is rounded up so that no bay is wider than the spacing. On a 28 ft gable wall, a spacing of 10 ft gives 3 bays of 9 ft 4 in with 2 posts between the corners; 8 ft gives 4 bays of 7 ft with 3 posts.
+
+The top member of the end frame is the **gable end beam**. It is designed on its own, as the lightest section of the same candidate list as the long wall beam (wood or steel to match the walls), and it is shown in the lateral view and the report as "Gable end beam". It carries:
+
+- its own weight and the gable wall over it: the wall weight of the Walls & Beams tab (default 8 psf) times the gable triangle above the eave (span times rise over 2), spread along the beam;
+- the moment, shear and axial force that the knee braces put into it (from the frame analysis, with this beam's own stiffness);
+- out-of-plane wind on the gable wall as a girt (eave strut), using the components and cladding wall pressure when wind is on: for a sheathed wall half the post height below the beam and a quarter of the gable rise above it, for an open wall the quarter of the rise only. The roof diaphragm is not credited with bracing it.
+
+Gable end posts between the corners are checked on their own for the gable wall and the end beam over one bay, and, for a sheathed wall, for wind over one bay (an open wall has no cladding to load the posts), with the same post checks as the long wall. The lateral view reports the lightest section that passes those loads alone and the section installed (the frame post).
+
+**What "None" means.** The end frame becomes one long bay: the end beam spans the full building width with a knee brace at each corner, so the beam is usually much heavier, the brace force is often larger (the transverse braced line is one bay, which in Seismic Design Categories D to F also raises the redundancy factor to 1.3). Expect the end frame to fail in many cases.
+
+**If the gable end fails.** The lateral view says so in a red box under "Gable end wall" and in the verdict, and suggests closer gable end posts (a spacing is suggested) or sheathing the walls between the posts. The tool never changes your choice for you.
+
+The 3D view draws a post under every post reaction point (with None, only the four corner posts), and the designed end beam over the full width between the long beams, with its underside on the post tops (a deeper end beam than the long beams rises above the eave line by the difference).
 
 See the [engineering reference](/reference/lateral-checks) for the formulas.

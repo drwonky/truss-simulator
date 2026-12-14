@@ -10,3 +10,4 @@ export * from './frameAnalysis';
 export * from './frameDesign';
 export * from './reactions';
 export * from './design';
+export * from './gableEnd';

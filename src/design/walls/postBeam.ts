@@ -25,6 +25,19 @@ import { inchesText, itemOk, worstItem, type CheckItem, type WallLoad } from './
 
 export type ConnectionStyle = 'sandwich' | 'saddle' | 'top';
 
+/** How the gable end walls are posted: the long-wall spacing, a spacing of their own, or corner posts only. */
+export type GableEndMode = 'same' | 'spacing' | 'none';
+
+export interface GableEndPosts {
+  mode: GableEndMode;
+  /** The largest bay between gable end posts, in (used when mode is 'spacing'); the posts are spaced evenly between the corner posts, the count rounded up so no bay is wider. */
+  spacing: number;
+}
+
+export const DEFAULT_GABLE_END: GableEndPosts = { mode: 'same', spacing: 96 };
+export const GABLE_SPACING_MIN = 36;
+export const GABLE_SPACING_MAX = 360;
+
 export interface PostBeamInput {
   /** Wood (default) or steel (steelPostBeam.ts: HSS or W-shape beam on HSS posts, AISC 360). */
   system: 'wood' | 'steel';
@@ -50,6 +63,27 @@ export interface PostBeamInput {
   totalLimit: number;
   /** Sheathing between the posts: 'sheathed' (the sheathing is a shear wall) or 'open' (racking resisted by knee braces with gussets). Older designs have none: open. */
   sheathing?: 'sheathed' | 'open';
+  /** Posts on the gable end walls. Older designs have none: the same spacing as the long walls. */
+  gableEnd?: GableEndPosts;
+}
+
+/** The gable end post setting of an input, with the default for older designs. */
+export function gableEndOf(pb: Pick<PostBeamInput, 'gableEnd'>): GableEndPosts {
+  const g = pb.gableEnd;
+  return g && (g.mode === 'same' || g.mode === 'spacing' || g.mode === 'none') ? { mode: g.mode, spacing: Number.isFinite(g.spacing) && g.spacing > 0 ? g.spacing : DEFAULT_GABLE_END.spacing } : { ...DEFAULT_GABLE_END };
+}
+
+/** Plain words for the gable end post setting: 'same spacing as the long walls (8 ft)', 'at most 10 ft apart', 'none (corner posts only)'. */
+export function gableEndText(pb: Pick<PostBeamInput, 'postSpacing' | 'gableEnd'>): string {
+  const ft = (inches: number): string => `${Math.round((inches / 12) * 100) / 100} ft`;
+  const g = gableEndOf(pb);
+  return g.mode === 'none' ? 'none (corner posts only)' : g.mode === 'spacing' ? `at most ${ft(g.spacing)} apart, evenly between the corner posts` : `same spacing as the long walls (${ft(pb.postSpacing)})`;
+}
+
+/** The largest bay between posts on the gable end walls, in: the long-wall spacing, the chosen one, or null for corner posts only. */
+export function gableEndSpacing(pb: Pick<PostBeamInput, 'postSpacing' | 'gableEnd'>): number | null {
+  const g = gableEndOf(pb);
+  return g.mode === 'none' ? null : g.mode === 'spacing' ? g.spacing : pb.postSpacing;
 }
 
 /** Wind on a sheathed post-and-beam wall (absent: no wind). */
@@ -99,6 +133,44 @@ const psiText = (v: number): string => `${Math.round(v).toLocaleString('en-US')}
 const ftlb = (inlb: number): string => `${Math.round(inlb / 12).toLocaleString('en-US')} ft-lb`;
 const lb = (v: number): string => `${Math.round(v).toLocaleString('en-US')} lb`;
 
+/** The post as a column (NDS 3.7) under every combination: le = the post height on both axes. Shared with the gable end posts. */
+export function postColumnItem(post: PostSection, postHeight: number, postCombos: PostCombo[]): CheckItem {
+  let col = { r: -1, c: '', text: '' };
+  for (const pc of postCombos) {
+    const r = columnRatio(pc.load, { Fc: post.Fc, Emin: post.Emin, CD: pc.CD, CF: post.CFc, le: postHeight, d: Math.min(post.t, post.w), A: post.A });
+    if (r.ratio > col.r) {
+      col = {
+        r: r.ratio,
+        c: pc.label,
+        text: `${psiText(pc.load / post.A)} against Fc' ${psiText(r.result.Fcp)} (CP ${r.result.CP.toFixed(2)}, le/d ${r.result.slenderness.toFixed(1)}, CD ${pc.CD}); load ${lb(pc.load)}`,
+      };
+    }
+  }
+  return { id: 'post-column', label: 'Post as a column (NDS 3.7)', ratio: Math.max(col.r, 0), combo: col.c, detail: col.text };
+}
+
+/** NDS 3.9.2: the post spans its height under the wall pressure (bending about the axis across the wall), CD 1.6. `dead` and `extra` are the post loads of D and of D + 0.75 (S or Lr), lb. Shared with the gable end posts. */
+export function postWindItem(post: PostSection, postHeight: number, loads: { dead: number; extra: number }, wind: PostWind): CheckItem {
+  const d1 = post.t;
+  const S = (post.w * d1 * d1) / 6;
+  const colIn = columnCapacity({ Fc: post.Fc, Emin: post.Emin, CD: 1.6, CF: post.CFc, le: postHeight, d: Math.min(post.t, post.w), A: post.A });
+  const FcE1 = columnCapacity({ Fc: post.Fc, Emin: post.Emin, CD: 1.6, CF: post.CFc, le: postHeight, d: d1, A: post.A }).FcE;
+  const Fb1 = post.Fb * 1.6 * post.CFb;
+  let ww = { r: -1, c: '', text: '' };
+  for (const c of [
+    { label: 'D + 0.6W', P: loads.dead, k: 0.6 },
+    { label: 'D + 0.45W + 0.75(S or Lr)', P: loads.extra, k: 0.45 },
+  ]) {
+    const q = (c.k * wind.pressurePsf * (wind.tributary / 12)) / 12;
+    const M = (q * postHeight ** 2) / 8;
+    const fb = M / S;
+    const fc = c.P / post.A;
+    const r = colIn.tooSlender || fc >= FcE1 ? Infinity : (fc / colIn.Fcp) ** 2 + fb / (Fb1 * (1 - fc / FcE1));
+    if (r > ww.r) ww = { r, c: c.label, text: `fb ${psiText(fb)} (${wind.pressurePsf} psf over ${inchesText(wind.tributary)} in, M ${ftlb(M)}) against Fb' ${psiText(Fb1)} (CD 1.6); fc ${psiText(fc)} against Fc' ${psiText(colIn.Fcp)}` };
+  }
+  return { id: 'post-wind', label: 'Post bending and compression under wind (NDS 3.9.2)', ratio: Math.max(ww.r, 0), combo: ww.c, detail: ww.text };
+}
+
 /** Check one beam on one post. */
 export function evaluateAssembly(beam: BeamSection, post: PostSection, load: WallLoad, input: PostBeamInput, wind?: PostWind): Assembly {
   const L = input.postSpacing;
@@ -143,40 +215,11 @@ export function evaluateAssembly(beam: BeamSection, post: PostSection, load: Wal
   items.push(defl('Deflection, total load', 'deflection-total', dt, input.totalLimit));
 
   // Post as a column: le = the post height on both axes, so the smaller dimension governs.
-  let col = { r: -1, c: '', text: '' };
-  for (const pc of postCombos) {
-    const r = columnRatio(pc.load, { Fc: post.Fc, Emin: post.Emin, CD: pc.CD, CF: post.CFc, le: input.postHeight, d: Math.min(post.t, post.w), A: post.A });
-    if (r.ratio > col.r) {
-      col = {
-        r: r.ratio,
-        c: pc.label,
-        text: `${psiText(pc.load / post.A)} against Fc' ${psiText(r.result.Fcp)} (CP ${r.result.CP.toFixed(2)}, le/d ${r.result.slenderness.toFixed(1)}, CD ${pc.CD}); load ${lb(pc.load)}`,
-      };
-    }
-  }
-  items.push({ id: 'post-column', label: 'Post as a column (NDS 3.7)', ratio: Math.max(col.r, 0), combo: col.c, detail: col.text });
+  items.push(postColumnItem(post, input.postHeight, postCombos));
   if (wind && wind.pressurePsf > 0) {
-    // NDS 3.9.2: the post spans its height under the wall pressure (bending about the axis across the wall), CD 1.6.
     const dead = supportLoad(L, s, load.dead, w);
     const extra = supportLoad(L, s, load.dead + 0.75 * Math.max(load.snow, load.roofLive), w);
-    const d1 = post.t;
-    const S = (post.w * d1 * d1) / 6;
-    const colIn = columnCapacity({ Fc: post.Fc, Emin: post.Emin, CD: 1.6, CF: post.CFc, le: input.postHeight, d: Math.min(post.t, post.w), A: post.A });
-    const FcE1 = columnCapacity({ Fc: post.Fc, Emin: post.Emin, CD: 1.6, CF: post.CFc, le: input.postHeight, d: d1, A: post.A }).FcE;
-    const Fb1 = post.Fb * 1.6 * post.CFb;
-    let ww = { r: -1, c: '', text: '' };
-    for (const c of [
-      { label: 'D + 0.6W', P: dead, k: 0.6 },
-      { label: 'D + 0.45W + 0.75(S or Lr)', P: extra, k: 0.45 },
-    ]) {
-      const q = (c.k * wind.pressurePsf * (wind.tributary / 12)) / 12;
-      const M = (q * input.postHeight ** 2) / 8;
-      const fb = M / S;
-      const fc = c.P / post.A;
-      const r = colIn.tooSlender || fc >= FcE1 ? Infinity : (fc / colIn.Fcp) ** 2 + fb / (Fb1 * (1 - fc / FcE1));
-      if (r > ww.r) ww = { r, c: c.label, text: `fb ${psiText(fb)} (${wind.pressurePsf} psf over ${inchesText(wind.tributary)} in, M ${ftlb(M)}) against Fb' ${psiText(Fb1)} (CD 1.6); fc ${psiText(fc)} against Fc' ${psiText(colIn.Fcp)}` };
-    }
-    items.push({ id: 'post-wind', label: 'Post bending and compression under wind (NDS 3.9.2)', ratio: Math.max(ww.r, 0), combo: ww.c, detail: ww.text });
+    items.push(postWindItem(post, input.postHeight, { dead, extra }, wind));
   }
 
   const conn = checkConnection(input.connection, input.boltDiameter, post, beam, postCombos, {

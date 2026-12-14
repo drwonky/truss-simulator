@@ -89,6 +89,7 @@ export function analyzeFrame(spec: FrameSpec): FrameAnalysis {
   let postShear = 0;
   let postAxial = 0;
   let beamMoment = 0;
+  let beamAxial = 0;
   for (const r of out.elements) {
     if (r.element.startsWith('b') && (r.element.startsWith('bl') || r.element.startsWith('br'))) {
       braceForce = Math.max(braceForce, Math.abs(r.axial));
@@ -100,6 +101,7 @@ export function analyzeFrame(spec: FrameSpec): FrameAnalysis {
       }
     } else if (r.element.startsWith('beam')) {
       beamMoment = Math.max(beamMoment, Math.abs(r.momentI), Math.abs(r.momentJ));
+      beamAxial = Math.max(beamAxial, Math.abs(r.axial));
     }
   }
   const disp = new Map(out.displacements.map((d) => [d.node, d]));
@@ -110,5 +112,5 @@ export function analyzeFrame(spec: FrameSpec): FrameAnalysis {
     // Force the structure applies to the footing = minus the support reaction on the structure.
     return { s: x, h: -(r?.rx ?? 0), v: -(r?.ry ?? 0) };
   });
-  return { method: 'fem', bays, bayWidth: w, height: h, leg: a, braceForce, postMoment, postShear, postAxial, beamMoment, driftPerLb, base };
+  return { method: 'fem', bays, bayWidth: w, height: h, leg: a, braceForce, postMoment, postShear, postAxial, beamMoment, beamAxial, driftPerLb, base };
 }

@@ -54,7 +54,7 @@ SDPWS 2021 Table 4.3A, Sheathing grade, nominal unit shear v (plf) at 6 / 4 / 3 
 
 The results per lb (brace force, post moment at the knee, beam moment at the brace, overturning axial force, base reactions and drift) are scaled by each load case. The portal method is shown as a hand check: brace force = sqrt(2) F h / (2 n a). The two agree exactly for one bay. For several bays the solver gives larger forces in the end braces.
 
-**Layout.** Every post-to-beam corner of every wall line has a knee brace (one each side of an interior post). The gable end walls are framed like the long walls: posts at the same spacing, a beam at the eave and knee braces. They take the transverse load from the roof diaphragm. If the gravity post is too light for racking, a larger post is used and reported.
+**Layout.** Every post-to-beam corner of every wall line has a knee brace (one each side of an interior post). The gable end walls are framed like the long walls, with their own post spacing (the long-wall spacing, a chosen one, or corner posts only: `gableEnd` of the post and beam input, `postPositions`) and their own designed end beam (below). They take the transverse load from the roof diaphragm. If the gravity post is too light for racking, a larger post is used and reported.
 
 **Wood** (NDS 2024, CD = 1.6):
 
@@ -113,3 +113,19 @@ Reactions are unfactored, per ASCE 7 load type (D, Lr, S, W, E), in plan coordin
 - The ASCE 7-22 Table 12.2-1 values were checked against ASCE 7-05 and 7-16 copies; the timber frame row G is not confirmed for 7-22.
 - The SDPWS 2021 table values were taken from the 2015 tables (a single nominal v equals the 2015 vw) and a transcription of the 2021 tables; the 10d factor 0.92 is from a secondary source.
 - The IBC 2308.3.1 6 ft anchor bolt spacing, and the 0.01 W minimum in SDC A (ASCE 7 1.4.2), are recalled.
+
+## Gable end wall (`gableEnd.ts`)
+
+Posts: n = ceil(length / spacing) bays, evenly spaced between the corner posts (n = 1 for corner posts only).
+
+Gable end beam, the lightest passing section of the long-wall beam candidates (wood `beamCandidates`, steel `steelBeamCandidates`), simple span over one bay L, ASD:
+
+- uniform load w = beam weight + wall weight (walls input psf) x gable triangle area (span x rise / 2, rise = ridge height less eave height of the building geometry) / span;
+- frame: moment M_f = (beam moment per lb) F, axial N = (beam axial per lb) F and the vertical part of the brace force / sqrt(2) added to the shear, from the frame analysis with this beam's stiffness; every case of `frameCases` (seismic and wind), both signs;
+- wood: bending and axial together, NDS 3.9.1 (tension) and 3.9.2 (compression: in-plane over L, out of plane over the truss spacing), CD 0.9 for D and 1.6 for the lateral cases, shear 1.5 V / A, deflection under D against L / total limit;
+- steel: AISC 360-22 H1 with B1 (Appendix 8), strong axis Mc with Lb = truss spacing, compression E3, tension D2, shear G2 / G4, deflection under D;
+- out-of-plane wind (wind on): q = 0.6 p t, M_y = q L^2 / 8 about the weak axis with D on the strong axis (biaxial); p = the components and cladding wall pressure of the demand, t = (post height / 2 for a sheathed wall) + rise / 4. The beam is not credited with bracing by the roof diaphragm.
+
+Gable end posts: the long-wall post functions (`postColumnItem`, `postWindItem`, `steelPostWindItem`, E3) with the dead load of the wall and the beam over one bay; wind over one bay for sheathed walls only.
+
+Not designed: the beam-to-post connection and splice, gable studs above the beam. The gable wall and beam weight are added to the dead load of the gable posts in the base reactions. The wall pressure is the one computed for the long-wall post spacing (conservative for wider bays).

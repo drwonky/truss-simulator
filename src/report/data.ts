@@ -1275,6 +1275,7 @@ function wallsSection(d: WallDesign): ReportSection {
       { label: 'Beam connection', value: wallsLib.connectionName(pb.connection) },
       { label: 'Beam material', value: pb.material === 'any' ? 'any (smallest of each)' : pb.material },
       { label: 'Post spacing, post height', value: `${ftIn(pb.postSpacing)}, ${ftIn(pb.postHeight)}` },
+      { label: 'Gable end wall posts', value: wallsLib.gableEndText(pb) },
       { label: 'Beam plies lumber', value: lumberLabel(pb.lumber) },
       { label: 'Bolts', value: `${wallInches(pb.boltDiameter)} in A307` },
       { label: 'Deflection limits', value: `live L/${pb.liveLimit}, total L/${pb.totalLimit}` },
@@ -1287,6 +1288,7 @@ function wallsSection(d: WallDesign): ReportSection {
       { label: 'Beam shapes tried', value: sb.steel.beamShape === 'any' ? 'rectangular HSS and W-shapes' : sb.steel.beamShape === 'hss' ? 'rectangular HSS' : 'W-shapes' },
       { label: 'HSS grade', value: getSteelGrade(sb.steel.grade).label },
       { label: 'Post spacing, post height', value: `${ftIn(sb.postSpacing)}, ${ftIn(sb.postHeight)}` },
+      { label: 'Gable end wall posts', value: wallsLib.gableEndText(sb) },
       { label: 'Deflection limits', value: `live L/${sb.liveLimit}, total L/${sb.totalLimit}` },
     );
   }

@@ -125,6 +125,38 @@ function frameSection(d: LateralDesign): HTMLElement[] {
   return out;
 }
 
+function gableEndSection(d: LateralDesign): HTMLElement[] {
+  const ge = d.gableEnd;
+  if (!ge) return [];
+  const out: HTMLElement[] = [heading('Gable end wall'), el('p', { class: 'ui-gable-end' }, ge.text)];
+  if (ge.advice.length) {
+    const box = el('div', { class: 'ui-checks-banner fails', role: 'alert' });
+    box.append(el('span', { class: 'ui-checks-verdict' }, 'FAILS'), el('span', { class: 'ui-checks-headline' }, ge.advice.join(' ')));
+    out.push(box);
+  }
+  out.push(el('p', { class: 'ui-hint' }, `Gable wall over the end beam: ${trimNumber(ge.gable.wallPsf, 1)} psf x ${trimNumber(ge.gable.areaSqFt, 1)} sq ft = ${lb(ge.gable.weightLb)}${ge.wind.pressurePsf > 0 ? `; wind ${trimNumber(ge.wind.pressurePsf, 1)} psf over ${trimNumber(ge.wind.tributaryFt, 1)} ft of wall on the beam` : ''}.`));
+  if (ge.beam) {
+    const b = ge.beam;
+    const t = table('Gable end beam', ['Member', 'Section', 'Span', 'Weight', 'Use', 'Result'], [2, 3, 4]);
+    row(t.body, ['Gable end beam', b.label, ft(b.span), `${trimNumber(b.weightPlf, 1)} plf`, pct(b.ratio), verdict(b.ok)], [2, 3, 4], b.ok ? '' : 'fails');
+    out.push(t.wrap);
+    const det = el('details', { class: 'ui-checks-help' });
+    det.append(el('summary', {}, `Gable end beam ${b.label}: ${verdict(b.ok)}`), itemsTable(b.items, 'Gable end beam checks'));
+    out.push(det);
+  }
+  if (ge.posts) {
+    const p = ge.posts;
+    const det = el('details', { class: 'ui-checks-help' });
+    det.append(
+      el('summary', {}, `Gable end posts (${p.count} between the corner posts): ${verdict(p.ok)}`),
+      el('p', {}, `${lb(p.loadLb)} on a post (the gable wall and the end beam over one bay)${p.windPsf > 0 ? `, wind ${trimNumber(p.windPsf, 1)} psf over one bay` : ''}. Section used: ${p.installed}. Lightest section that passes the gable loads alone: ${p.minimum || 'none in the list'}.`),
+      itemsTable(p.items, 'Gable end post checks'),
+    );
+    out.push(det);
+  }
+  return out;
+}
+
 function holdDownSection(d: LateralDesign): HTMLElement[] {
   if (!d.holdDowns.length) return [];
   const t = table('Hold-downs', ['Hold-down', 'Position (x, y)', 'Tension T (ASD)', 'Overturning', 'Dead load credit', 'Combination'], [2, 3, 4]);
@@ -156,7 +188,7 @@ export function renderLateralDesign(container: HTMLElement, design: LateralDesig
   root.append(banner, ...systemSection(design), ...forcesSection(design));
   if (design.kind === 'shear-walls') root.append(...shearWallSection(design));
   else root.append(...frameSection(design));
-  root.append(...holdDownSection(design), ...diaphragmSection(design));
+  root.append(...gableEndSection(design), ...holdDownSection(design), ...diaphragmSection(design));
   const r = design.response;
   root.append(heading('Response'), el('p', {}, `Period ${trimNumber(r.periodS, 3)} s (Ta); roof drift ${inch(r.driftIn.transverse)} transverse, ${inch(r.driftIn.longitudinal)} longitudinal (${r.source}).`));
   const notes = el('details', { class: 'ui-checks-help' });

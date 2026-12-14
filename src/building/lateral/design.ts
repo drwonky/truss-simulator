@@ -15,17 +15,19 @@ import type { WallDesign, WallInput } from '@/design/walls';
 import type { Assembly } from '@/design/walls/postBeam';
 import { postSections, type PostSection } from '@/design/walls/posts';
 import { steelPostCandidates, type SteelAssembly } from '@/design/walls/steelPostBeam';
-import { itemOk, type WallLoad } from '@/design/walls/types';
+import { gableEndOf, gableEndSpacing } from '@/design/walls/postBeam';
+import { itemOk, type CheckItem, type WallLoad } from '@/design/walls/types';
 import { STEEL_E } from '@/steel/grades';
 import { trimNumber, withThousands } from '@/units';
 import { analyzeFrame, portalBraceForce, type FrameMember } from './frameAnalysis';
 import { designSteelFrame, designWoodFrame, frameCases, woodBraceCandidates, type Gravity } from './frameDesign';
+import { bayCount, endBeamCandidates, gableEndBeam, gableLoads, gablePostItems, gablePosts, gableText, minimumGablePost, selectEndBeam, type EndBeamChoice } from './gableEnd';
 import { DIRECTIONS, directionForces, lineDemands, linesOf, redundancy, wallLines } from './forces';
 import { baseReactions, frameBracing, sheathingPanel, type LateralPoint, type LineGravity, type LineLateral } from './reactions';
 import { ASD_SEISMIC, ASD_WIND, DIAPHRAGM_ASPECT, DIAPHRAGM_NAILING, getSheathing, specificGravityFactor } from './sdpws';
 import { designShearWallLine, postBaySegments, studSegments } from './shearWalls';
 import { allowableDrift, selectSeismicSystem } from './systems';
-import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, type DiaphragmCheck, type DirectionForces, type FrameLine, type LateralDesign, type LateralWallInput, type ShearWallLine, type ShearWallSegment, type WallLineId } from './types';
+import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, type DiaphragmCheck, type DirectionForces, type FrameAnalysis, type FrameLine, type GableEnd, type LateralDesign, type LateralWallInput, type ShearWallLine, type ShearWallSegment, type WallLineId } from './types';
 
 export interface LateralDesignInput {
   geometry: BuildingGeometry;
@@ -105,9 +107,9 @@ function frameMembers(walls: WallInput, wd: WallDesign | null): Frames | null {
   };
 }
 
-/** Even post positions along a line: n = ceil(length / spacing) bays. */
+/** Even post positions along a line: n = ceil(length / spacing) bays (an infinite spacing: one bay, corner posts only). */
 export function postPositions(length: number, spacing: number): number[] {
-  const n = Math.max(1, Math.ceil(length / spacing - 1e-9));
+  const n = bayCount(length, spacing);
   return Array.from({ length: n + 1 }, (_, i) => (i * length) / n);
 }
 
@@ -154,12 +156,49 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
   const h = stud ? g.eaveHeight : walls.postBeam.postHeight;
   const swHeight = g.eaveHeight;
   const postSpacing = walls.postBeam.postSpacing;
+  // The gable end walls (the transverse lines) have their own post spacing: the long-wall spacing, a spacing of their own, or corner posts only.
+  const gableSpacing = stud ? null : gableEndSpacing(walls.postBeam);
+  const spacingOf = (l: { direction: LateralDirection }): number => (l.direction === 'transverse' ? (gableSpacing ?? Infinity) : postSpacing);
   const segments: Partial<Record<WallLineId, ShearWallSegment[]>> = {};
   const postPos: Record<WallLineId, number[]> | null = stud ? null : { left: [], right: [], front: [], back: [] };
   for (const l of lines) {
-    if (postPos) postPos[l.id] = postPositions(l.length, postSpacing);
-    if (!frames) segments[l.id] = stud ? studSegments(l.length, lat.openingPercent, swHeight) : postBaySegments(l.length, postSpacing, lat.openingPercent, swHeight);
+    if (postPos) postPos[l.id] = postPositions(l.length, spacingOf(l));
+    if (!frames) segments[l.id] = stud ? studSegments(l.length, lat.openingPercent, swHeight) : postBaySegments(l.length, spacingOf(l), lat.openingPercent, swHeight);
   }
+  // The gable end wall: the wall over the end beam, the wind on it, and the end beam candidates (the long-wall beam lists).
+  const sheathedWalls = walls.postBeam.sheathing === 'sheathed';
+  const gl = stud ? null : gableLoads(g, walls, wind ? Math.max(0, wind.wallPressurePsf) : 0, sheathedWalls);
+  const gableBays = postPos ? postPos.front.length - 1 : 1;
+  const gableBay = g.span / gableBays;
+  const endCands = stud ? [] : endBeamCandidates(walls, material === 'steel');
+  const endBase = gl ? { bay: gableBay, wallPlf: gl.wallPlf, windPsf: gl.windPsf, tributaryFt: gl.tributaryFt, trussSpacing: g.trussSpacing, totalLimit: walls.postBeam.totalLimit } : null;
+  let gableEnd: GableEnd | null = null;
+  const buildGableEnd = (sel: EndBeamChoice | null, postItems: CheckItem[] | null, installed: string, framesOk: boolean): GableEnd | null => {
+    if (!gl) return null;
+    const beam = sel ? gableEndBeam(sel, gableBay) : null;
+    const dead = gl.wallPlf + (beam?.weightPlf ?? 0);
+    const load = (dead * gableBay) / 12;
+    const postWind = sheathedWalls ? gl.windPsf : 0;
+    const count = gableBays - 1;
+    const hPost = walls.postBeam.postHeight;
+    const posts = count > 0 && postItems ? gablePosts(count, installed, minimumGablePost(walls, material === 'steel', hPost, load, gableBay, postWind), postItems, load, postWind) : null;
+    const t = gableText({ mode: gableEndOf(walls.postBeam).mode, spacing: gableSpacing, length: g.span, bays: gableBays, sheathed: sheathedWalls, beam, posts, framesOk });
+    return {
+      mode: gableEndOf(walls.postBeam).mode,
+      spacing: gableSpacing,
+      bays: gableBays,
+      bayWidth: gableBay,
+      intermediatePosts: count,
+      gable: { rise: gl.rise, areaSqFt: gl.areaSqFt, wallPsf: gl.wallPsf, weightLb: gl.weightLb },
+      wind: { pressurePsf: gl.windPsf, tributaryFt: gl.tributaryFt },
+      beam,
+      posts,
+      framesOk,
+      ok: t.ok,
+      advice: t.advice,
+      text: t.text,
+    };
+  };
   const rhoOf = (dir: LateralDirection): { rho: number; reason: string } => {
     const ls = linesOf(lines, dir);
     if (frames) return redundancy(seismic?.sdc ?? 'A', ls.map((l) => (postPos?.[l.id]?.length ?? 1) - 1), 'frames');
@@ -177,6 +216,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
   const hasLateral = !!(seismic || wind);
 
   if (!frames) {
+    let gablePost: PostSection | null = null;
     const studLumber = walls.stud.lumber;
     let chordE: number;
     let chordA: number;
@@ -193,6 +233,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       chordE = post.E;
       chordA = post.A;
       framingG = post.G;
+      gablePost = post;
     }
     for (const l of lines) {
       const segs = segments[l.id]!;
@@ -234,6 +275,12 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       lateral[l.direction].push({ line: l, E: d.E, W: d.W, points: pts, sillAsLine: stud });
       segs.forEach((s, i) => bracing.push(sheathingPanel(l, s.s0, s.s1, swHeight, sheathing.thickness, i)));
     }
+    if (endBase && gl) {
+      const sel = selectEndBeam(endCands, endBase, null);
+      const P = ((gl.wallPlf + (sel?.beam.weightPlf ?? 0)) * gableBay) / 12;
+      const items = gableBays > 1 && gablePost ? gablePostItems({ wood: gablePost }, h, P, gableBay, sheathedWalls ? gl.windPsf : 0) : null;
+      gableEnd = buildGableEnd(sel, items, gablePost?.label ?? '', shearWalls.filter((x) => x.line === 'front' || x.line === 'back').every((x) => x.ok));
+    }
     notes.push(
       `Shear walls: ${sheathing.label} (${sheathing.grade}, SDPWS 2021 Table 4.3A), blocked, on ${stud ? `${walls.stud.size} studs` : 'the posts and blocking between them'}; framing specific gravity ${framingG.toFixed(2)} (factor ${specificGravityFactor(framingG).toFixed(2)}).`,
       stud
@@ -258,9 +305,13 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
         frameLines: FrameLine[];
         lateral: LineLateral[];
         bracing: LateralDesign['bracing'];
+        /** The end beam chosen for the gable end frame, and the checks of a post between the corner posts under the gable wall. */
+        endBeam: EndBeamChoice | null;
+        gablePostItems: CheckItem[] | null;
       }
       const runWith = (fmu: Frames): FrameRun => {
-        const run: FrameRun = { frameLines: [], lateral: [], bracing: [] };
+        const run: FrameRun = { frameLines: [], lateral: [], bracing: [], endBeam: null, gablePostItems: null };
+        let gableDone = false;
         for (const l of lines) {
           const pos = postPos![l.id];
           const bays = pos.length - 1;
@@ -271,12 +322,27 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
             : { E: STEEL_E * 1000, A: fmu.post.steel!.sec.A, I: fmu.post.steel!.sec.Ix };
           const braceA = fmu.post.wood ? (braces.find((b) => b.id === lat.braceSize) ?? braces.find((b) => b.id === '4x4') ?? braces[0]!).A : fmu.post.steel!.sec.A;
           const braceE = fmu.post.wood ? fmu.post.wood.E : STEEL_E * 1000;
-          const analysis = analyzeFrame({ bays, bayWidth, height: h, leg: a, post: postMember, beam: fmu.beam, brace: { E: braceE, A: braceA } });
+          const analyzeWith = (beam: FrameMember): FrameAnalysis => analyzeFrame({ bays, bayWidth, height: h, leg: a, post: postMember, beam, brace: { E: braceE, A: braceA } });
           const d = demandOf(l.id);
           const long = l.direction === 'longitudinal';
           const gr = gravity[l.id];
-          const postG: Gravity = long ? { D: (gr.D * bayWidth) / 12, S: (gr.S * bayWidth) / 12, Lr: (gr.Lr * bayWidth) / 12 } : { D: 0, S: 0, Lr: 0 };
-          const lineG: Gravity = long ? { D: (gr.D * l.length) / 12, S: (gr.S * l.length) / 12, Lr: (gr.Lr * l.length) / 12 } : { D: 0, S: 0, Lr: 0 };
+          // The gable end frame: its top member is the end beam, chosen (lightest that passes) with the frame forces of this beam's own stiffness.
+          let endBeam: EndBeamChoice | null = null;
+          let gableDead = 0;
+          if (!long && endBase && gl) {
+            if (!gableDone) {
+              const unit: Gravity = { D: 1, S: 0, Lr: 0 };
+              run.endBeam = selectEndBeam(endCands, endBase, { analyze: analyzeWith, cases: frameCases(d.seismicAsd, d.windAsd, seismic?.SDS ?? 0, unit, unit) });
+              gableDone = true;
+              const dead = gl.wallPlf + (run.endBeam?.beam.weightPlf ?? 0);
+              if (bays > 1) run.gablePostItems = gablePostItems(fmu.post.wood ? { wood: fmu.post.wood } : { steel: fmu.post.steel! }, h, (dead * bayWidth) / 12, bayWidth, sheathedWalls ? gl.windPsf : 0);
+            }
+            endBeam = run.endBeam;
+            gableDead = gl.wallPlf + (endBeam?.beam.weightPlf ?? 0);
+          }
+          const analysis: FrameAnalysis = endBeam?.analysis ?? analyzeWith(endBeam ? endBeam.beam.member : fmu.beam);
+          const postG: Gravity = long ? { D: (gr.D * bayWidth) / 12, S: (gr.S * bayWidth) / 12, Lr: (gr.Lr * bayWidth) / 12 } : { D: (gableDead * bayWidth) / 12, S: 0, Lr: 0 };
+          const lineG: Gravity = long ? { D: (gr.D * l.length) / 12, S: (gr.S * l.length) / 12, Lr: (gr.Lr * l.length) / 12 } : { D: (gableDead * l.length) / 12, S: 0, Lr: 0 };
           const cases = frameCases(d.seismicAsd, d.windAsd, seismic?.SDS ?? 0, postG, lineG);
           let items: FrameLine['items'];
           let gusset: string[];
@@ -287,15 +353,18 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
           let gussetGeo: { thickness: number; length: number; width: number };
           if (fmu.post.wood) {
             const wb = fmu.woodBeam;
+            // The gable end beam is checked separately (gableEnd.ts): the frame only needs its width, specific gravity and stiffness for the gusset bolts.
+            const eb = endBeam?.beam.kind === 'wood' ? endBeam.beam : null;
             const r = designWoodFrame({
               analysis,
               cases,
               post: fmu.post.wood,
-              beam: wb ? { S: wb.S, Fb: wb.Fb * wb.sizeFactor(bayWidth / 12), label: wb.label, gravityPerLb: fmu.gravityPerLb, G: wb.G, E: wb.E, A: wb.A } : null,
+              beam: eb ? { S: 1, Fb: 1, label: eb.label, gravityPerLb: 0, G: eb.G, E: eb.member.E, A: eb.member.A } : wb ? { S: wb.S, Fb: wb.Fb * wb.sizeFactor(bayWidth / 12), label: wb.label, gravityPerLb: fmu.gravityPerLb, G: wb.G, E: wb.E, A: wb.A } : null,
+              beamCheck: !eb,
               braceSize: lat.braceSize,
               braces,
               boltDiameter: walls.postBeam.boltDiameter,
-              beamWidth: wb?.b ?? fmu.post.wood.t,
+              beamWidth: eb?.b ?? wb?.b ?? fmu.post.wood.t,
             });
             items = r.items;
             gusset = r.gusset;
@@ -311,7 +380,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
               analysis,
               cases,
               post: fmu.post.steel!,
-              beam: { label: sb.label, Mc: sb.flexure(Math.min(g.trussSpacing, bayWidth)).Mc, gravityPerLb: fmu.gravityPerLb },
+              beam: endBeam ? null : { label: sb.label, Mc: sb.flexure(Math.min(g.trussSpacing, bayWidth)).Mc, gravityPerLb: fmu.gravityPerLb },
               braceSize: lat.braceSize,
               gradeId: walls.postBeam.steel.grade,
             });
@@ -360,7 +429,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       let best: { fm: Frames; run: FrameRun; worst: number } | null = null;
       for (const cand of largerPosts(fm, walls)) {
         const run = runWith(cand);
-        const postItems = run.frameLines.flatMap((f) => f.items.filter((i) => i.id !== 'beam-frame'));
+        const postItems = [...run.frameLines.flatMap((f) => f.items.filter((i) => i.id !== 'beam-frame')), ...(run.gablePostItems ?? [])];
         const worst = Math.max(0, ...postItems.map((i) => i.ratio));
         if (postItems.every(itemOk)) {
           best = { fm: cand, run, worst };
@@ -370,15 +439,16 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       }
       const chosenRun = best!.run;
       frameLines.push(...chosenRun.frameLines);
+      framePost = best!.fm.post.wood?.label ?? best!.fm.post.steel?.label ?? '';
+      gableEnd = buildGableEnd(chosenRun.endBeam, chosenRun.gablePostItems, framePost, frameLines.filter((f) => f.line === 'front' || f.line === 'back').every((f) => f.ok));
       for (const x of chosenRun.lateral) lateral[x.line.direction].push(x);
       bracing.push(...chosenRun.bracing);
       const gravityPost = fm.post.wood?.label ?? fm.post.steel?.label ?? '';
-      framePost = best!.fm.post.wood?.label ?? best!.fm.post.steel?.label ?? '';
       if (framePost !== gravityPost) {
         notes.push(`Posts: the gravity design's ${gravityPost} posts are too light for racking; the frames use ${framePost} posts (${best!.worst > 1 ? 'the closest to passing: none in the list passes' : 'the lightest that passes'}).`);
       }
       notes.push(
-        'Knee-braced frames: every post-to-beam corner of every wall line has a 45 degree knee brace (one each side of an interior post). The long walls resist the longitudinal load; the gable end walls are framed the same way (posts at the same spacing, a beam at the eave, knee braces) and resist the transverse load, which the roof diaphragm brings to them. The interior trusses need no knee braces.',
+        'Knee-braced frames: every post-to-beam corner of every wall line has a 45 degree knee brace (one each side of an interior post). The long walls resist the longitudinal load; the gable end walls are framed the same way (posts at the spacing chosen for the gable end walls in Walls & Beams, or the corner posts only, a beam at the eave, knee braces) and resist the transverse load, which the roof diaphragm brings to them. The gable end beam is designed on its own (see the gable end notes). The interior trusses need no knee braces.',
         'Frame model (2D frame solver of this app, per wall line): posts pinned at the base and to the beam, a continuous beam, braces pinned at both ends. The portal method (each brace carries sqrt(2) F h / (2 n a)) is shown as a hand check; the solver gives larger forces in the end braces of multi-bay lines.',
         material === 'steel'
           ? 'Steel: square HSS braces slotted over A36 gusset plates welded to the post and the beam (AISC 360-22). The steel posts and beam are those of the Walls & Beams design.'
@@ -425,6 +495,21 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
     );
   }
 
+  // The gable wall and the end beam bear on the gable end posts: their weight is dead load of the gable lines (post tributary lengths).
+  if (gableEnd?.beam && gl) {
+    const plf = gl.wallPlf + gableEnd.beam.weightPlf;
+    for (const id of ['front', 'back'] as const) gravity[id] = { ...gravity[id], D: gravity[id].D + plf };
+  }
+
+  if (gableEnd && gl) {
+    notes.push(
+      `Gable end walls: ${gableEnd.text}`,
+      `Gable end posts are spaced evenly between the corner posts, the count rounded up so no bay is wider than the spacing. They carry the gable wall (${gl.wallPsf} psf, the walls input wall weight, over the ${trimNumber(gl.areaSqFt, 1)} sq ft triangle above the eave, rise ${trimNumber(gl.rise / 12, 1)} ft = ${lb(gl.weightLb)}) and the end beam; the end beam spans a bay as a simple span, with the knee brace moment, axial force and brace shear added for the frame, and out-of-plane wind as a girt${gl.windPsf > 0 ? ` (${gl.windPsf} psf, ${trimNumber(gl.tributaryFt, 1)} ft of wall, ${sheathedWalls ? 'half the post height below the beam and a quarter of the gable rise above it' : 'a quarter of the gable rise above it: the wall below is open'}; the C&C pressure is the one computed for the long-wall post spacing)` : ''}.`,
+      'The end beam is the lightest of the long-wall beam candidates (same material and connection) that passes; its underside is on the post tops. The connection of the end beam to the posts, the beam splice and any gable stud framing above the beam are not designed. The roof diaphragm is not credited with bracing the beam out of plane.',
+    );
+    if (gableEnd.mode === 'none' && !stud) notes.push(`Corner posts only: the gable end frame is one bay${seismic && ['D', 'E', 'F'].includes(seismic.sdc) ? ' (fewer than two bays of perimeter framing on a side: rho = 1.3 in SDC D to F, 12.3.4.2)' : ''}.`);
+  }
+
   // Wind base shear not delivered by the diaphragm goes into the walls facing the wind.
   const windRemainder = Object.fromEntries(DIRECTIONS.map((d) => [d, Math.max(0, forces[d].windBase - forces[d].windDiaphragm)])) as Record<LateralDirection, number>;
   const reactions = baseReactions({ g, lines, gravity, interior, upliftPlf, posts: postPos, lateral, windRemainder });
@@ -469,13 +554,14 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
     'SDPWS 2021 Table 4.3A nominal values and Ga were taken from the SDPWS 2015 table (Column B = the 2021 single nominal value) and cross-checked with a transcription of the 2021 table; the 2021 standard text was not available.',
   );
 
-  const allItems = [...shearWalls.flatMap((s) => s.items), ...frameLines.flatMap((f) => f.items), ...diaphragm.flatMap((d) => d.items)];
+  const gableItems = hasLateral && gableEnd ? [...(gableEnd.beam?.items ?? []), ...(gableEnd.posts?.items ?? [])] : [];
+  const allItems = [...shearWalls.flatMap((s) => s.items), ...frameLines.flatMap((f) => f.items), ...gableItems, ...diaphragm.flatMap((d) => d.items)];
   const checksOk = allItems.every(itemOk) && (frames ? !hasLateral || frameLines.length > 0 : true);
   const ok = checksOk && (system ? system.permitted : true);
   const holdDowns = shearWalls.flatMap((s) => s.holdDowns);
   const summary = !hasLateral
     ? 'No wind or seismic loads yet: nothing to check.'
-    : summaryText(ok, frames, shearWalls, frameLines, system, allItems);
+    : summaryText(ok, frames, shearWalls, frameLines, system, allItems, gableEnd?.advice ?? []);
   return {
     wallSystem: g.wallSystem,
     material,
@@ -486,6 +572,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
     demand: demands,
     shearWalls,
     frames: frameLines,
+    gableEnd,
     diaphragm,
     framePost: framePost || null,
     holdDowns,
@@ -500,7 +587,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
   };
 }
 
-function summaryText(ok: boolean, frames: boolean, sw: ShearWallLine[], fl: FrameLine[], system: LateralDesign['system'], items: { ratio: number; label: string }[]): string {
+function summaryText(ok: boolean, frames: boolean, sw: ShearWallLine[], fl: FrameLine[], system: LateralDesign['system'], items: { ratio: number; label: string }[], advice: string[]): string {
   const worst = items.reduce<{ ratio: number; label: string } | null>((a, b) => (!a || b.ratio > a.ratio ? b : a), null);
   const pct = worst ? `${Number.isFinite(worst.ratio) ? Math.round(worst.ratio * 100) : 'over 999'}%` : '';
   const sys = system ? ` ${system.row} R ${system.R}.` : '';
@@ -509,10 +596,10 @@ function summaryText(ok: boolean, frames: boolean, sw: ShearWallLine[], fl: Fram
     const b = fl[0];
     return ok
       ? `Knee-braced frames pass (${pct}, governed by: ${worst?.label ?? ''}); braces ${b?.brace.label ?? ''}.${sys}`
-      : `Knee-braced frames fail: ${worst?.label ?? ''} at ${pct}.${sys}`;
+      : `Knee-braced frames fail: ${worst?.label ?? ''} at ${pct}.${sys}${advice.length ? ` ${advice.join(' ')}` : ''}`;
   }
   const nail = Math.min(...sw.map((s) => s.nailSpacing));
   return ok
     ? `Shear walls pass with edge nails at ${nail} in (${pct}, governed by: ${worst?.label ?? ''}).${sys}`
-    : `Shear walls fail: ${worst?.label ?? ''} at ${pct}.${sw.some((s) => s.minimumNailSpacing === null) ? ' No nailing in the table passes; use thicker sheathing, longer walls or fewer openings.' : ''}${sys}`;
+    : `Shear walls fail: ${worst?.label ?? ''} at ${pct}.${sw.some((s) => s.minimumNailSpacing === null) ? ' No nailing in the table passes; use thicker sheathing, longer walls or fewer openings.' : ''}${sys}${advice.length ? ` ${advice.join(' ')}` : ''}`;
 }

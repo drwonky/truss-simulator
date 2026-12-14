@@ -9,7 +9,7 @@ import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design/service';
 import { beamName, type BeamStyle } from './beams';
 import { trimNumber, withThousands } from '@/units';
 import { mostLoadedWall, wallLoads } from './loads';
-import { describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
+import { DEFAULT_GABLE_END, describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
 import { CAP_PLATE_THICKNESS, DEFAULT_STEEL_WALL_INPUT, describeSteelAssembly, designSteelPostBeam, type SteelAssembly, type SteelPostBeamDesign } from './steelPostBeam';
 import { designStudWall, studSummary, type StudWallDesign, type StudWallInput } from './studWall';
 import { inchesText, itemShort, type WallLoad } from './types';
@@ -84,6 +84,7 @@ export function defaultWallInput(): WallInput {
       liveLimit: DEFAULT_LIVE_LIMIT,
       totalLimit: DEFAULT_TOTAL_LIMIT,
       sheathing: 'open',
+      gableEnd: { ...DEFAULT_GABLE_END },
     },
     lateral: defaultLateralInput(),
   };
@@ -130,7 +131,7 @@ export function designWall(run: AnalysisRun, truss: TrussModel, input: WallInput
   }
   if (input.postBeam.system === 'steel') {
     const pb = input.postBeam;
-    const steel = designSteelPostBeam(selected, { steel: pb.steel, postSpacing: pb.postSpacing, postHeight: pb.postHeight, liveLimit: pb.liveLimit, totalLimit: pb.totalLimit }, postWind);
+    const steel = designSteelPostBeam(selected, { steel: pb.steel, postSpacing: pb.postSpacing, postHeight: pb.postHeight, liveLimit: pb.liveLimit, totalLimit: pb.totalLimit, ...(pb.gableEnd ? { gableEnd: pb.gableEnd } : {}) }, postWind);
     return { ...base, stud: null, postBeam: null, steelPostBeam: steel, summary: steelSummary(steel), ok: steel.recommended !== null };
   }
   const pb = designPostBeam(selected, input.postBeam, postWind);

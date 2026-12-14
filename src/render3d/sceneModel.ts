@@ -118,7 +118,16 @@ export interface TrussSpec {
   origin: Vec2;
 }
 
+/** The designed gable end beam (the lateral design): width across the wall, depth, material. */
+export interface EndBeamSpec {
+  width: number;
+  depth: number;
+  steel: boolean;
+}
+
 export interface BuildingExtras {
+  /** The gable end beam (post and beam); absent: the long-wall beam section is used, and the beam is drawn only when the gable walls have posts. */
+  endBeam?: EndBeamSpec;
   footings?: FootingShape[];
   bracing?: BracingElement[];
   connectors?: FoundationConnector[];
@@ -402,10 +411,13 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     counts.posts = posts.length;
     const beamColor: ColorKey = pb.steel ? 'steel' : 'beam';
     items.push(box('beams', 'walls', beamColor, [pb.beamB, b.length, pb.beamD], xs.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
-    // A beam along each gable end at the same height, between the long beams, when the end walls have posts (the lateral design frames them the same way as the long walls, with the same beam).
+    // A beam along each gable end between the long beams: the designed end beam (its underside on the post tops), drawn even with corner posts only; without a design, the long-wall section when the gable walls have posts.
     const endBeamLen = b.span - 2 * wt;
-    if (endPosts.length && endBeamLen > 0) {
-      items.push(box('beams:end', 'walls', beamColor, [endBeamLen, pb.beamB, pb.beamD], [wt / 2, b.length - wt / 2].map((y) => at(b.span / 2, y, eave - pb.beamD / 2))));
+    const eb = ex.endBeam;
+    if ((eb || endPosts.length) && endBeamLen > 0) {
+      const ebB = eb?.width ?? pb.beamB;
+      const ebD = eb?.depth ?? pb.beamD;
+      items.push(box('beams:end', 'walls', eb ? (eb.steel ? 'steel' : 'beam') : beamColor, [endBeamLen, ebB, ebD], [wt / 2, b.length - wt / 2].map((y) => at(b.span / 2, y, postH + ebD / 2))));
     }
     if (b.wallSystem === 'post-beam-sheathed' && !realPanels) {
       // Sheathing between the posts, bay by bay, on the long walls and across each gable end wall.

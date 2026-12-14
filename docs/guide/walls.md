@@ -37,6 +37,8 @@ Connections:
 
 Materials: dimensional lumber (2x8 to 2x12; 2, 3 or 4 plies on top; one or two plies per side for the sandwiches), LVL (1-3/4 in plies, 7-1/4 to 18 in deep), glulam (24F-V4, beam on top only). Beams are checked in bending, shear and deflection (live L/240, total L/180 by default; you can change them).
 
+**Gable end wall posts.** The post spacing above is for the long walls. The setting **Gable end wall posts** chooses the posts of the two gable end walls: the *same spacing* as the long walls (default), a *spacing of their own*, or *None (corner posts only)*. The posts are spaced evenly between the corner posts and the count is rounded up so no bay is wider than the spacing (28 ft at 10 ft: 3 bays of 9 ft 4 in, 2 posts between the corners). The gable end posts are the transverse braced frames and hold up the gable wall, so they follow into the base reactions, connectors, footings and the 3D view. With *None* the end wall is one long bay: the end beam spans the full width and is much heavier, and the braces take more force. The Lateral tab designs the gable end beam and the gable end posts and says what to change if they fail (closer posts, or sheathing); see [lateral system](/guide/lateral).
+
 The summary reads like: "Use 3-ply 2x12 on 4x6 posts at 8 ft, on top of the post with steel T-caps (2 x 5/8 in bolts into the beam, 2 into the post)."
 
 ## Steel post and beam

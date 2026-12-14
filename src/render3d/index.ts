@@ -39,6 +39,8 @@ export interface View3DHandle {
   setBuildingExtras(extras: BuildingExtras | null): void;
   /** Seismic response for the shake animation (null: no seismic loads, the Shake button is disabled). */
   setSeismicResponse(resp: SeismicResponse | null): void;
+  /** The scene model of the current design and building extras as plain data (works without WebGL; a test hook). Null before the first design. */
+  sceneModel(): Promise<import('./sceneModel').SceneModel | null>;
   destroy(): void;
 }
 
@@ -198,6 +200,11 @@ export function createView3D(area: HTMLElement, hooks: ViewModeHooks): View3DHan
     setSeismicResponse(r) {
       response = r;
       view?.setSeismicResponse(r);
+    },
+    async sceneModel() {
+      if (!feed) return null;
+      const [adapter, scene] = await Promise.all([import('./adapter'), import('./sceneModel')]);
+      return scene.buildSceneModel({ ...adapter.sceneInputFromDesign(feed), ...(extras ? { extras } : {}) });
     },
     destroy() {
       clearTimeout(timer);
