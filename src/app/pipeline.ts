@@ -2,7 +2,9 @@ import { buildAnalysisContext, runAnalysis } from '@/analysis';
 import type { AnalysisRun, LoadInput } from '@/analysis/types';
 import { checkBoltedJoints, checkSteelJoints, DEFAULT_BOLT_SPEC, DEFAULT_STEEL_JOINT_SPEC, hasWeldedJoints, runProgressiveAll } from '@/design';
 import type { BoltSpec, ConnectionChoice, JointChecks, ProgressiveResults, SteelJointChecks, SteelJointSpec } from '@/design';
-import { asce7AsdComboSet, buildLoadCases, combineLoads } from '@/loads';
+import { asce7AsdComboSet, buildLoadCases, combineLoads, type LateralInput } from '@/loads';
+import type { WallInput } from '@/design/walls';
+import { withLateralCases } from './lateralDesign';
 import type { HeelFixity, TrussModel } from '@/model/types';
 import { getTemplate } from '@/templates';
 import { checkBearing, checkDeflection, checkMembers, checkPlates } from '@/design';
@@ -25,6 +27,10 @@ export interface PipelineInput {
   steelJoint?: SteelJointSpec;
   /** Check settings the automatic lumber selection must respect (the Checks tab values). */
   checks?: { liveLimit?: number; totalLimit?: number; bearingWidth?: number; Cq?: number };
+  /** Walls input (eave height and length of the building, for wind and seismic). Default: the Walls tab defaults. */
+  walls?: WallInput;
+  /** Wind and seismic (ASCE 7-22, the Loads tab). Absent or off: no W or E cases and no wind or seismic combinations. */
+  lateral?: LateralInput;
 }
 
 export type PipelineOutput =
@@ -92,9 +98,9 @@ function prepare(input: PipelineInput): { truss: TrussModel; bolted: boolean } |
   return { truss, bolted };
 }
 
-function analyse(truss: TrussModel, loads: LoadInput[]): AnalysisRun {
+function analyse(truss: TrussModel, input: PipelineInput): AnalysisRun {
   const ctx = buildAnalysisContext(truss);
-  const cases = buildLoadCases(loads, ctx);
+  const cases = withLateralCases(truss, ctx, buildLoadCases(input.loads, ctx), input);
   const combos = asce7AsdComboSet.expand(cases);
   return runAnalysis(ctx, cases, combos, combineLoads);
 }
@@ -104,7 +110,7 @@ function evaluateChoice(input: PipelineInput, target: number, choice: AutoChoice
   const prep = prepare({ ...input, params: withChoice(input.params, choice) });
   if ('error' in prep) return fail(prep.error);
   try {
-    const run = analyse(prep.truss, input.loads);
+    const run = analyse(prep.truss, input);
     const members = checkMembers(run, prep.truss);
     const c = input.checks ?? {};
     const roles = {} as Evaluation['roles'];
@@ -164,7 +170,7 @@ function autoSelect(input: PipelineInput): AutoLumberResult | null {
     delete params[ROLE_PARAM[r].section];
     delete params[ROLE_PARAM[r].lumber];
   }
-  const key = JSON.stringify([input.templateId, params, input.loads, input.heelFixity, input.heelStiffness, input.connection, input.checks]);
+  const key = JSON.stringify([input.templateId, params, input.loads, input.heelFixity, input.heelStiffness, input.connection, input.checks, input.lateral, input.lateral ? input.walls : undefined]);
   const hit = AUTO_CACHE.get(key);
   if (hit) return hit;
   const result = selectLumber(settings, (choice, plates) => evaluateChoice(input, settings.target, choice, plates));
@@ -187,7 +193,7 @@ function runFull(input: PipelineInput): PipelineOutput {
   if ('error' in prep) return { ok: false, error: prep.error };
   const { truss, bolted } = prep;
   try {
-    const run = analyse(truss, input.loads);
+    const run = analyse(truss, input);
     const spec = input.bolt ?? DEFAULT_BOLT_SPEC;
     const steelJoints = hasWeldedJoints(truss) ? checkSteelJoints(run, truss, input.steelJoint ?? DEFAULT_STEEL_JOINT_SPEC) : undefined;
     const progressive = runProgressiveAll(run, truss, bolted ? spec : undefined, steelJoints);

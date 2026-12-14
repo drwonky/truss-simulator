@@ -5,6 +5,8 @@ import { computeUnbalanced, resolveGroundSnow } from '@/loads/unbalanced';
 import { SNOW_EDITIONS, THERMAL_LABELS, computeSnowForSlopes, DEFAULT_SNOW_CALC, type SnowCalcInput } from '@/loads/snow';
 import { el, nextId } from './dom';
 import { createQuantityField } from './fields';
+import { createLateralSections, type LateralSections } from './lateralPanel';
+import type { LateralDemandDetail, LateralInput } from '@/loads';
 
 export interface SnowRegionOption {
   id: string;
@@ -21,6 +23,9 @@ export interface LoadsPanelOptions {
   roofWidthFt?: number;
   /** Eave-to-ridge distance W (ft) and mean slope (deg) of each roof side, for the unbalanced snow preview. */
   roofSides?: RoofSides;
+  /** Wind and seismic (ASCE 7-22) sections: the input (default: both off) and the change callback. Omitted: no sections. */
+  lateral?: LateralInput;
+  onLateralChange?(lateral: LateralInput): void;
 }
 
 export interface RoofSides {
@@ -34,6 +39,12 @@ export interface LoadsPanel {
   setInputs(inputs: LoadInput[]): void;
   /** New roof geometry for the snow calculator (does not fire onChange). */
   setRoof(slopesDeg: number[], widthFt: number, sides?: RoofSides): void;
+  /** The wind and seismic input (the default when the panel was made without sections). */
+  getLateral(): LateralInput | undefined;
+  /** Replace the wind and seismic input (does not fire onLateralChange). */
+  setLateral(lateral: LateralInput | undefined): void;
+  /** Show the computed wind and seismic outputs. */
+  setLateralDemand(d: LateralDemandDetail | null): void;
   destroy(): void;
 }
 
@@ -438,8 +449,23 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
 
   render();
 
+  // Wind and seismic sections below the load list.
+  let lateral: LateralSections | null = null;
+  if (opts.lateral) {
+    const host = el('div', { class: 'ui-lateral-host' });
+    root.after(host);
+    lateral = createLateralSections(host, opts.lateral, (l) => opts.onLateralChange?.(l));
+  }
+
   return {
     getInputs: () => inputs.map((l) => structuredClone(l)),
+    getLateral: () => lateral?.getInput(),
+    setLateral(next) {
+      if (next) lateral?.setInput(next);
+    },
+    setLateralDemand(d) {
+      lateral?.setDemand(d);
+    },
     setRoof(slopes, widthFt, sides) {
       roof.slopes = slopes;
       roof.widthFt = widthFt;
@@ -451,6 +477,7 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
       render();
     },
     destroy() {
+      lateral?.destroy();
       root.remove();
     },
   };

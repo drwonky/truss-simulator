@@ -18,7 +18,7 @@ import { DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from 
 import { PLATE_GRADES } from '@/steel/grades';
 import { defaultWallInput, type WallInput } from '@/design/walls';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
-import { defaultLoadInputs } from '@/loads';
+import { defaultLateralInput, defaultLoadInputs, type LateralInput } from '@/loads';
 import { getTemplate, migrateParams, resolveParams, type TemplateParams } from '@/templates';
 import { formatLength } from '@/units';
 
@@ -54,6 +54,8 @@ export interface DesignInput {
   steelJoint?: SteelJointSpec;
   checks: { liveLimit?: number; totalLimit?: number; bearingWidth?: number };
   walls: WallInput;
+  /** Wind and seismic (ASCE 7-22, the Loads tab). Absent in older designs: both off. */
+  lateral?: LateralInput;
 }
 
 export interface Profile {
@@ -177,7 +179,30 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
   }
   const walls = mergeKnown(defaultWallInput(), raw.walls ?? undefined, 'walls.', notices);
 
-  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls }, notices };
+  // Wind and seismic: absent means off (older designs); present values are merged over the defaults.
+  const lateral = isObj(raw.lateral) ? normalizeLateral(raw.lateral, notices) : undefined;
+
+  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}) }, notices };
+}
+
+/** The `lateral` input of a saved design: defaults for what is missing, a notice for what is dropped, sane ranges. */
+function normalizeLateral(raw: Record<string, unknown>, notices: string[]): LateralInput {
+  const out = mergeKnown(defaultLateralInput(), raw, 'lateral.', notices);
+  const d = defaultLateralInput();
+  const w = out.wind;
+  if (!(['I', 'II', 'III', 'IV'] as string[]).includes(w.riskCategory)) w.riskCategory = d.wind.riskCategory;
+  if (!(['B', 'C', 'D'] as string[]).includes(w.exposure)) w.exposure = d.wind.exposure;
+  if (!(['enclosed', 'partially-enclosed', 'open'] as string[]).includes(w.enclosure)) w.enclosure = d.wind.enclosure;
+  if (!(w.V >= 0)) w.V = d.wind.V;
+  if (!(w.Kzt > 0)) w.Kzt = d.wind.Kzt;
+  if (!(w.Ke > 0)) w.Ke = d.wind.Ke;
+  const e = out.seismic;
+  if (!(['I', 'II', 'III', 'IV'] as string[]).includes(e.riskCategory)) e.riskCategory = d.seismic.riskCategory;
+  if (!(e.SDS >= 0)) e.SDS = d.seismic.SDS;
+  if (!(e.SD1 >= 0)) e.SD1 = d.seismic.SD1;
+  if (!(e.TL > 0)) e.TL = d.seismic.TL;
+  if (!(e.S1 >= 0)) e.S1 = d.seismic.S1;
+  return out;
 }
 
 /** Truss type and key dimensions for the list. */

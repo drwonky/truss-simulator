@@ -150,3 +150,5 @@
 .ui-auto-summary { margin: 0 0 4px; font-weight: 600; }
 .ui-auto-roles { margin: 4px 0; padding-left: 20px; color: var(--ink-soft, #6b665a); }
 .ui-auto-note { margin: 4px 0 0; }
+.ui-lateral-title { margin: 0 0 4px; font-size: 15px; }
+.ui-lateral-host { margin-top: 12px; }

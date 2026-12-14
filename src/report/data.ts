@@ -25,6 +25,8 @@ import type { SteelJointChecks } from '@/design/steel/joints';
 import type { WallDesign, WallInput } from '@/design/walls';
 import { assemblyFactLines, beamName, defaultWallInput, designWall, itemOk, wallLoadNotes, inchesText as wallInches } from '@/design/walls';
 import type { ProgressiveEvent } from '@/design/progressive';
+import type { LateralInput } from '@/loads';
+import { lateralBlocks } from './lateral';
 import { computeSnowForSlopes, getLoadType, planUnbalanced, registerLoadTypes, roofWidthFt, topChordSlopesDeg, type UnbalancedPlan } from '@/loads';
 import { memberName } from '@/model/numbering';
 import type { HeelFixity, TrussMember, TrussModel, TrussNode } from '@/model/types';
@@ -65,6 +67,8 @@ export interface ReportInput {
   checks?: { liveLimit?: number; totalLimit?: number; bearingWidth?: number };
   /** Walls & Beams tab inputs (default: the tab's defaults). */
   walls?: WallInput;
+  /** Wind and seismic (Loads tab). Absent: both off. */
+  lateral?: LateralInput;
   generatedAt?: Date;
   appVersion?: string;
   appCommit?: string;
@@ -142,7 +146,7 @@ function caseTotal(run: AnalysisRun, caseIndex: number): number {
 }
 
 function termsText(c: Combination): string {
-  return c.terms.map((t) => `${t.factor === 1 ? '' : `${t.factor} `}${t.type}`).join(' + ');
+  return c.terms.map((t, i) => `${i > 0 ? (t.factor < 0 ? ' - ' : ' + ') : t.factor < 0 ? '-' : ''}${Math.abs(t.factor) === 1 ? '' : `${Math.abs(t.factor)} `}${t.type}`).join('');
 }
 
 function inputsSection(input: ReportInput, params: TemplateParams, run: AnalysisRun, truss: TrussModel, checks: Checks, auto: AutoLumberResult | null = null): ReportSection {
@@ -264,17 +268,18 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
     if (!l.rafterRule) blocks.push(para('The W ≤ 20 ft rule applies to simply supported prismatic rafters spanning ridge to eave. A truss is not a prismatic member, so the general case is used. For an A-frame rafter pair, tick the rafter rule on the snow load.', 'note'));
     blocks.push(para('Windward and leeward sides are separate load cases (heavy left, heavy right). Hip and gable roofs only; roofs with a single slope have no unbalanced case.', 'note'));
   }
+  blocks.push(...lateralBlocks({ templateId: input.templateId, params: input.params, loads: input.loads, ...(input.walls ? { walls: input.walls } : {}), ...(input.lateral ? { lateral: input.lateral } : {}) }, truss));
   const caseRows = run.cases.map((c, i) => [c.id, c.label, c.type, nd(caseTotal(run, i), 0)]);
   blocks.push(table('cases', 'Load cases applied to one truss', [L('Case'), L('Label'), L('Type'), R('Total downward load (lb)')], caseRows, undefined, `Area loads (psf) are converted to line loads with the truss spacing of ${ftIn(truss.spacing)}. Snow, roof live and top chord dead loads act on the horizontal projection (MiTek convention); bottom chord dead load acts along the member.`));
   const comboRows = run.combos.map((c) => [c.combo.label, termsText(c.combo), nd(c.combo.CD, 2), c.outcome.ok ? 'solved' : `not solved: ${c.outcome.message}`]);
   blocks.push(
     table(
       'combos',
-      'Load combinations (ASCE 7-22 section 2.4.1 ASD, gravity)',
+      run.combos.some((c) => c.combo.terms.some((t) => t.type === 'W' || t.type === 'E')) ? 'Load combinations (ASCE 7-22 section 2.4.1 ASD, with wind and seismic)' : 'Load combinations (ASCE 7-22 section 2.4.1 ASD, gravity)',
       [L('Combination'), L('Terms'), R('CD'), L('Result')],
       comboRows,
       undefined,
-      'D = dead, L = live, Lr = roof live, S = snow (balanced and unbalanced). CD is the NDS 2.3.2 load duration factor of the shortest-duration load in the combination: dead 0.9, live 1.0, snow 1.15, roof live 1.25. Wind (W) and seismic (E) loads are not modelled, so there are no wind or seismic combinations and no uplift design.',
+      'D = dead, L = live, Lr = roof live, S = snow (balanced and unbalanced). CD is the NDS 2.3.2 load duration factor of the shortest-duration load in the combination: dead 0.9, live 1.0, snow 1.15, roof live 1.25. ' + (run.combos.some((c) => c.combo.terms.some((t) => t.type === 'W' || t.type === 'E')) ? 'W = wind (the nominal MWFRS roof pressures, ASD uses 0.6 W; the 0.75 combination carries 0.45 W) and E = the vertical seismic effect Ev = 0.2 SDS D (the horizontal seismic force is in the plane of the walls); CD is 1.6 for combinations with W or E. A negative reaction is uplift: the truss needs a tie-down.' : 'Wind (W) and seismic (E) loads are switched off (Loads tab), so there are no wind or seismic combinations and no uplift design.'),
     ),
   );
   return { id: 'inputs', title: 'Design inputs', blocks };

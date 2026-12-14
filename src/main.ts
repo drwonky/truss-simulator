@@ -2,11 +2,11 @@ import Phaser from 'phaser';
 import { MainScene } from '@/render/MainScene';
 import type { FitInsets, FrameInfo, SceneView } from '@/render/MainScene';
 import type { VizSettings } from '@/viz';
-import { runPipeline, browserStorage, DesignStore, MemoryStorage, type DesignInput } from '@/app';
+import { runPipeline, resolveLateral, browserStorage, DesignStore, MemoryStorage, type DesignInput } from '@/app';
 import type { LoadInput } from '@/analysis/types';
 import type { AutoLumberResult } from '@/app/autoLumber';
 import { getSnowRegions } from '@/data';
-import { defaultLoadInputs, roofSides, roofWidthFt, topChordSlopesDeg } from '@/loads';
+import { defaultLateralInput, defaultLoadInputs, lateralActive, roofSides, roofWidthFt, topChordSlopesDeg, type LateralInput } from '@/loads';
 import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
 import type { ParamSchema, TemplateParams } from '@/templates';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
@@ -88,6 +88,8 @@ interface AppState {
   connection: ConnectionChoice;
   bolt: BoltSpec;
   steelJoint: SteelJointSpec;
+  /** Wind and seismic (Loads tab); both off by default. */
+  lateral: LateralInput;
 }
 
 /** Partial update of what the canvas shows; `selected` goes into the viz settings. */
@@ -119,6 +121,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     connection: 'plate',
     bolt: { ...DEFAULT_BOLT_SPEC },
     steelJoint: structuredClone(DEFAULT_STEEL_JOINT_SPEC),
+    lateral: defaultLateralInput(),
   };
   const status = document.createElement('p');
   status.className = 'app-status';
@@ -134,7 +137,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     settings: DEFAULT_CHECKS_SETTINGS,
     onSettings: () => recompute(),
   });
-  const wallsPanel = createWallsPanel(panels['Walls & Beams']);
+  // The wall height and length set the building for wind and seismic: recompute when they are on.
+  const wallsPanel = createWallsPanel(panels['Walls & Beams'], { onChange: () => { if (lateralActive(state.lateral)) recompute(); } });
   /** Every input of the working design (what a saved design holds). */
   const currentInput = (): DesignInput => ({
     templateId: state.templateId,
@@ -147,6 +151,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     steelJoint: state.steelJoint,
     checks: checksPanel.getSettings(),
     walls: wallsPanel.getInput(),
+    // Absent in a design that never touched wind or seismic (older designs open with both off).
+    ...(JSON.stringify(state.lateral) !== JSON.stringify(defaultLateralInput()) ? { lateral: state.lateral } : {}),
   });
   // Report downloads (PDF and JSON): built from the same inputs the panels hold.
   createReportButtons(reportBox, {
@@ -171,7 +177,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   });
 
   const recompute = (): void => {
-    const out = runPipeline({ ...state, checks: checksPanel.getSettings() });
+    const lateralOn = lateralActive(state.lateral);
+    const out = runPipeline({ ...state, checks: checksPanel.getSettings(), ...(lateralOn ? { walls: wallsPanel.getInput() } : {}), lateral: state.lateral });
     show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, steelJoints: out.ok ? (out.steelJoints ?? null) : null, progressive: out.ok ? out.progressive : null });
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
     steelJointTable.update(out.ok ? (out.steelJoints ?? null) : null);
@@ -186,6 +193,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
     if (out.truss) view3d.update({ truss: out.truss, params: state.params, walls: wallsPanel.getInput(), wallDesign: wallsPanel.getDesign() });
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
+    loadsPanel.setLateralDemand(out.ok && lateralOn ? (resolveLateral(out.truss, { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral })?.demand ?? null) : null);
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
     designsPanel?.notifyChanged();
     scheduleAutosave();
@@ -255,6 +263,11 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     snowRegions: regions,
     onChange: (inputs) => {
       state.loads = inputs;
+      recompute();
+    },
+    lateral: state.lateral,
+    onLateralChange: (lateral) => {
+      state.lateral = lateral;
       recompute();
     },
   });
@@ -412,6 +425,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     showTemplate();
     state.loads = structuredClone(input.loads);
     loadsPanel.setInputs(state.loads);
+    state.lateral = structuredClone(input.lateral ?? defaultLateralInput());
+    loadsPanel.setLateral(state.lateral);
     state.heelFixity = input.heelFixity;
     state.heelStiffness = input.heelStiffness;
     state.connection = input.connection;

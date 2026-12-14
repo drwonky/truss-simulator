@@ -41,6 +41,7 @@ export default defineConfig({
           items: [
             { text: 'Element model', link: '/reference/element-model' },
             { text: 'Loads and combinations', link: '/reference/loads-and-combinations' },
+            { text: 'Wind and seismic loads', link: '/reference/wind-seismic' },
             { text: 'Design checks', link: '/reference/design-checks' },
             { text: 'Plate checks', link: '/reference/plate-checks' },
             { text: 'Steel checks', link: '/reference/steel-checks' },

@@ -103,4 +103,4 @@ Units are inches, pounds, pounds per square inch and radians (moments in inch-po
 
 ## What the report is not
 
-It is an educational document. It is **not a sealed engineering design**, not a truss design drawing under ANSI/TPI 1, and it must not be used to build a truss, buy lumber or get a permit. See [Limitations](/guide/limitations) and the [engineering reference](/reference/element-model) for how the numbers are made. Wind and seismic loads are not modelled, so the report has no wind combinations and no uplift design.
+It is an educational document. It is **not a sealed engineering design**, not a truss design drawing under ANSI/TPI 1, and it must not be used to build a truss, buy lumber or get a permit. See [Limitations](/guide/limitations) and the [engineering reference](/reference/element-model) for how the numbers are made. Wind and seismic loads are off by default; when switched on in the Loads tab the report lists their inputs and demand and the combinations with W and E, but there is still no hold-down or tie design.

@@ -45,6 +45,31 @@ The **Unbalanced** checkbox adds two extra cases, heavy side left and heavy side
 
 Example: 36 ft span, 5 on 12, pf 25 psf, Ce 1.0, Ct 1.1, Is 1.0 gives pg = 32.47 psf and W = 18 ft. General case: hd = 1.38 ft, γ = 18.2 pcf, S = 2.4, surcharge 16.2 psf over 5.69 ft, windward 7.5 psf, leeward 25 psf. Rafter rule: windward 0, leeward 32.47 psf.
 
+## Wind (ASCE 7-22)
+
+Below the load list the Loads tab has a **Wind (ASCE 7-22)** section. It is **off by default**: a design without it has no wind load and no wind combinations. Tick **Include wind load** and enter:
+
+- **Basic wind speed V** (mph) for the risk category, from the [ASCE 7 Hazard Tool](https://asce7hazardtool.online/) (the 7-22 wind maps are per risk category, so V is not adjusted again),
+- the **exposure category** B, C or D, the topographic factor **Kzt** and the ground elevation factor **Ke** (1 is always permitted),
+- the **enclosure**: enclosed (internal pressure coefficient GCpi 0.18), partially enclosed (0.55) or open (0),
+- **Truss at a gable end**, to use the end zone coefficients for the truss analysis.
+
+The section shows what it computed: the mean roof height h, the velocity pressure qh, the edge strip a, the base shear and the roof diaphragm force in the transverse and longitudinal directions, the net roof uplift of the main wind force resisting system, and the components and cladding pressures for the truss-to-wall ties and for the wall studs or posts. The building comes from the template (span, roof slope, overhangs, truss spacing) and the Walls & Beams tab (wall height, building length).
+
+**Wind on the truss.** The truss gets the main wind force resisting system roof pressures of the envelope procedure, normal to the top chord: the windward slope at zone 2 and the leeward slope at zone 3, with the internal pressure that adds suction (case W, uplift) and, where some roof pressure turns positive, with the internal pressure of the other sign (a downward case). A truss that is not symmetric also gets the wind from the right. The pressure acts over the truss spacing. The horizontal wall pressures do not load the truss: they go through the walls to the roof diaphragm.
+
+**Combinations** (ASCE 7-22 section 2.4.1, allowable stress): D + 0.6W, D + 0.75L + 0.75(0.6W) + 0.75(Lr or S), and 0.6D + 0.6W. The load duration factor is 1.6. A reaction that turns negative is **uplift**; it shows in red in the Results tab, and the Walls & Beams tab reports the uplift of one truss at each support. Tie it down: the truss to wall connection is a hold-down matter that this app lists but does not design.
+
+## Seismic (ASCE 7-22)
+
+The **Seismic (ASCE 7-22)** section is also off by default. Enter **SDS** and **SD1** for your site and site class from the [ASCE 7 Hazard Tool](https://asce7hazardtool.online/) (ASCE 7-22 builds the spectrum from the multi-period hazard data; the 7-16 route through Ss, S1, Fa and Fv is not used), the long-period transition period **TL**, the risk category, and optionally **S1**.
+
+It shows the seismic design category (Tables 11.6-1 and 11.6-2, and E or F where S1 is 0.75 g or more), the importance factor, the seismic weight W (roof dead load over the plan area, half of the wall weight, and 20% of the flat roof snow load where it is over 30 psf), the approximate period Ta for wood, steel moment frame and steel braced systems, and the seismic response coefficient Cs at typical response modification coefficients R. The redundancy factor, the overstrength factor and the system R belong to the lateral force-resisting system.
+
+On the truss only the **vertical seismic effect** Ev = 0.2 SDS D acts (the case E). The horizontal force acts in the plane of the walls, not of the truss, and is neglected in the truss itself. Combinations: D + 0.7E, D + 0.75L + 0.75(0.7E) + 0.75S and 0.6D - 0.7E, that is (1 + 0.14 SDS) D, (1 + 0.105 SDS) D with the 0.75 combination, and (0.6 - 0.14 SDS) D, with the load duration factor 1.6.
+
+The equations and table values, with their sources and what is not verified, are in the [wind and seismic reference](/reference/wind-seismic). The report lists the inputs and the demand in a "Wind and seismic loads" block of the design inputs, and the design JSON carries the `lateral` input.
+
 ## Limits
 
-Drift against taller roofs, sliding snow and ponding are not modelled. See [Limitations](limitations.md).
+Drift against taller roofs, sliding snow and ponding are not modelled. Wind overhang pressures, parapets, torsional wind cases and the design of the lateral force-resisting system are not computed. See [Limitations](limitations.md).
