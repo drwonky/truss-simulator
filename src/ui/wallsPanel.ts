@@ -228,6 +228,14 @@ function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema; g
         enumLabels: ['Same spacing as the long walls', 'Spacing of their own', 'None (corner posts only)'],
         default: 'same',
       },
+      beam: {
+        type: 'string',
+        title: 'Gable end beam',
+        description: 'The beam along each gable end wall, between the long beams. Same as the eave beams (default): the section of the long beams, one beam size to buy; it is checked for the gable wall and the gable post loads and only a heavier section of the same family is used when it fails. Lightest that passes: the lightest section of the same family (same material, grade and shape or ply construction as the eave beams) that passes the gable end checks, which may be smaller than the eave beams.',
+        enum: ['same', 'lightest'],
+        enumLabels: ['Same as the eave beams', 'Lightest that passes (same material)'],
+        default: 'same',
+      },
       spacing: { type: 'number', title: 'Gable end post spacing (largest bay)', description: 'Center to center, at most. The posts are spaced evenly between the corner posts, the count rounded up.', unit: 'length', default: DEFAULT_GABLE_END.spacing, minimum: GABLE_SPACING_MIN, maximum: GABLE_SPACING_MAX, step: 12, visibleWhen: { param: 'mode', equals: 'spacing' } },
     },
   };
@@ -500,10 +508,10 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     const mode = v.mode as GableEndMode;
     // Switching to a spacing of its own starts from the long-wall spacing.
     const spacing = mode === 'spacing' && prev.mode !== 'spacing' ? input.postBeam.postSpacing : (v.spacing as number);
-    input.postBeam.gableEnd = { mode, spacing };
+    input.postBeam.gableEnd = { mode, spacing, beam: v.beam === 'lightest' ? 'lightest' : 'same' };
     if (spacing !== v.spacing) gableForm.setValues({ mode, spacing });
     changed();
-  });
+  }, { reset: { title: 'Gable end walls' } });
   forms.push(
     gableForm,
     createSchemaForm(sheathingHost, postSheathing, { sheathing: input.postBeam.sheathing ?? 'open' }, (v) => {

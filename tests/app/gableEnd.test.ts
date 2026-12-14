@@ -67,7 +67,7 @@ describe('gable end post count rule', () => {
   it('the input: older designs have the long-wall spacing, none is corner posts only', () => {
     const pb = defaultWallInput().postBeam;
     delete pb.gableEnd;
-    expect(gableEndOf(pb)).toEqual({ mode: 'same', spacing: 96 });
+    expect(gableEndOf(pb)).toEqual({ mode: 'same', spacing: 96, beam: 'same' });
     expect(gableEndSpacing(pb)).toBe(96);
     expect(gableEndSpacing({ postSpacing: 96, gableEnd: { mode: 'none', spacing: 96 } })).toBeNull();
     expect(gableEndSpacing({ postSpacing: 96, gableEnd: { mode: 'spacing', spacing: 120 } })).toBe(120);
@@ -145,8 +145,8 @@ describe('designBuilding: gable end posts', () => {
         expect(def.lateral.forces.transverse.V).toBeCloseTo(kind === 'steel' ? 9023.279 : 21054.0, 0);
         expect(def.lateral.forces.transverse.rho).toBe(1);
         const left = def.lateral.frames.find((f) => f.line === 'left')!;
-        expect(left.brace.force).toBeCloseTo(kind === 'steel' ? 2036.53 : 4452, 0);
-        expect(def.lateral.framePost).toContain(kind === 'steel' ? 'HSS 4x4x1/4' : '8x8');
+        expect(left.brace.force).toBeCloseTo(kind === 'steel' ? 2076.19 : 4452, 0);
+        expect(def.lateral.framePost).toContain(kind === 'steel' ? 'HSS 4x4x3/16' : '8x8');
         expect(def.foundation.shapes).toHaveLength(18);
         expect(def.connectors.connectors.filter((c) => c.kind === (kind === 'steel' ? 'base-plate' : 'post-base'))).toHaveLength(18);
       });
@@ -270,13 +270,13 @@ describe('saved design and report', () => {
     const old = JSON.parse(JSON.stringify(designInput(defaultWallInput())));
     delete old.walls.postBeam.gableEnd;
     const n = normalizeInput(old);
-    expect(n.input.walls.postBeam.gableEnd).toEqual({ mode: 'same', spacing: 96 });
+    expect(n.input.walls.postBeam.gableEnd).toEqual({ mode: 'same', spacing: 96, beam: 'same' });
     expect(n.notices).toEqual([]);
     expect(n.input.walls).toEqual(defaultWallInput());
     const none = normalizeInput(JSON.parse(JSON.stringify(designInput(wallsOf('wood', { mode: 'none', spacing: 96 })))));
-    expect(none.input.walls.postBeam.gableEnd).toEqual({ mode: 'none', spacing: 96 });
+    expect(none.input.walls.postBeam.gableEnd).toEqual({ mode: 'none', spacing: 96, beam: 'same' });
     const ten = normalizeInput(JSON.parse(JSON.stringify(designInput(wallsOf('wood', { mode: 'spacing', spacing: 120 })))));
-    expect(ten.input.walls.postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 120 });
+    expect(ten.input.walls.postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 120, beam: 'same' });
   });
 
   it('a bad mode falls back with a notice, a spacing out of range is limited', () => {
@@ -288,7 +288,7 @@ describe('saved design and report', () => {
     const raw2 = JSON.parse(JSON.stringify(designInput(defaultWallInput())));
     raw2.walls.postBeam.gableEnd = { mode: 'spacing', spacing: 5000 };
     const n2 = normalizeInput(raw2);
-    expect(n2.input.walls.postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 360 });
+    expect(n2.input.walls.postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 360, beam: 'same' });
     expect(n2.notices.some((t) => t.includes('gable end post spacing'))).toBe(true);
   });
 

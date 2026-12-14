@@ -21,7 +21,7 @@ import { STEEL_E } from '@/steel/grades';
 import { trimNumber, withThousands } from '@/units';
 import { analyzeFrame, portalBraceForce, type FrameMember } from './frameAnalysis';
 import { designSteelFrame, designWoodFrame, frameCases, GUSSET_CLEARANCE, gravityMomentShape, SIDE_PLATE_T, woodBraceCandidates, type Gravity, type GravitySpan } from './frameDesign';
-import { bayCount, endBeamCandidates, gableEndBeam, gableLoads, gablePostItems, gablePosts, gableText, minimumGablePost, selectEndBeam, type EndBeamChoice } from './gableEnd';
+import { bayCount, endBeamCandidates, type EaveBeamRef, type EndBeamCandidate, gableEndBeam, gableLoads, gablePostItems, gablePosts, gableText, minimumGablePost, selectEndBeam, type EndBeamChoice } from './gableEnd';
 import { DIRECTIONS, directionForces, lineDemands, linesOf, redundancy, wallLines } from './forces';
 import { baseReactions, frameBracing, sheathingPanel, type BraceDrawing, type FramePlane, type LateralPoint, type LineGravity, type LineLateral } from './reactions';
 import { postBeamDims } from '@/building/wallPlane';
@@ -291,17 +291,23 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
   const gl = stud ? null : gableLoads(g, walls, wind ? Math.max(0, wind.wallPressurePsf) : 0, sheathedWalls);
   const gableBays = postPos ? postPos.front.length - 1 : 1;
   const gableBay = g.span / gableBays;
-  const endCands = stud ? [] : endBeamCandidates(walls, material === 'steel');
+  // The gable end beam is the family of the eave beam of the long walls (the same section, or the lightest of its family that passes: the Walls & Beams choice).
+  const eaveRefOf = (f: Frames | null): EaveBeamRef | null => (f?.woodBeam ? { kind: 'wood', beam: f.woodBeam } : f?.steelBeam ? { kind: 'steel', beam: f.steelBeam } : null);
+  const endRule = gableEndOf(walls.postBeam).beam ?? 'same';
+  // The truss seat is one level on every wall: the posts under a gable end beam that is shallower than the eave beam are taller by the difference (deeper: shorter).
+  const gableHeight = (sel: EndBeamChoice | null, f: Frames | null): number => (sel && f?.beamInfo ? walls.postBeam.postHeight + f.beamInfo.d - sel.beam.d : walls.postBeam.postHeight);
+  const endCandsOf = (f: Frames | null): EndBeamCandidate[] => (stud ? [] : endBeamCandidates(walls, material === 'steel', eaveRefOf(f)));
   const endBase = gl ? { bay: gableBay, wallPlf: gl.wallPlf, windPsf: gl.windPsf, tributaryFt: gl.tributaryFt, trussSpacing: g.trussSpacing, totalLimit: walls.postBeam.totalLimit } : null;
   let gableEnd: GableEnd | null = null;
-  const buildGableEnd = (sel: EndBeamChoice | null, postItems: CheckItem[] | null, installed: string, framesOk: boolean): GableEnd | null => {
+  const buildGableEnd = (sel: EndBeamChoice | null, postItems: CheckItem[] | null, installed: string, framesOk: boolean, eaveFm: Frames | null): GableEnd | null => {
     if (!gl) return null;
-    const beam = sel ? gableEndBeam(sel, gableBay) : null;
+    const eaveRef = eaveRefOf(eaveFm);
+    const beam = sel ? gableEndBeam(sel, gableBay, eaveRef ? { ref: eaveRef, rule: endRule } : null) : null;
     const dead = gl.wallPlf + (beam?.weightPlf ?? 0);
     const load = (dead * gableBay) / 12;
     const postWind = sheathedWalls ? gl.windPsf : 0;
     const count = gableBays - 1;
-    const hPost = walls.postBeam.postHeight;
+    const hPost = gableHeight(sel, eaveFm);
     const posts = count > 0 && postItems ? gablePosts(count, installed, minimumGablePost(walls, material === 'steel', hPost, load, gableBay, postWind), postItems, load, postWind) : null;
     const t = gableText({ mode: gableEndOf(walls.postBeam).mode, spacing: gableSpacing, length: g.span, bays: gableBays, sheathed: sheathedWalls, beam, posts, framesOk });
     return {
@@ -403,10 +409,11 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       segs.forEach((s, i) => bracing.push(sheathingPanel(l, s.s0, s.s1, swHeight, sheathing.thickness, i)));
     }
     if (endBase && gl) {
-      const sel = selectEndBeam(endCands, endBase, null);
+      const eaveFm = stud ? null : frameMembers(walls, wd);
+      const sel = selectEndBeam(endCandsOf(eaveFm), endBase, null);
       const P = ((gl.wallPlf + (sel?.beam.weightPlf ?? 0)) * gableBay) / 12;
-      const items = gableBays > 1 && gablePost ? gablePostItems({ wood: gablePost }, h, P, gableBay, sheathedWalls ? gl.windPsf : 0) : null;
-      gableEnd = buildGableEnd(sel, items, gablePost?.label ?? '', shearWalls.filter((x) => x.line === 'front' || x.line === 'back').every((x) => x.ok));
+      const items = gableBays > 1 && gablePost ? gablePostItems({ wood: gablePost }, gableHeight(sel, eaveFm), P, gableBay, sheathedWalls ? gl.windPsf : 0) : null;
+      gableEnd = buildGableEnd(sel, items, gablePost?.label ?? '', shearWalls.filter((x) => x.line === 'front' || x.line === 'back').every((x) => x.ok), eaveFm);
     }
     notes.push(
       `Shear walls: ${sheathing.label} (${sheathing.grade}, SDPWS 2021 Table 4.3A), blocked, on ${stud ? `${walls.stud.size} studs` : 'the posts and blocking between them'}; framing specific gravity ${framingG.toFixed(2)} (factor ${specificGravityFactor(framingG).toFixed(2)}).`,
@@ -449,9 +456,10 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
             : { E: STEEL_E * 1000, A: fmu.post.steel!.sec.A, I: fmu.post.steel!.sec.Ix };
           const braceA = fmu.post.wood ? (braces.find((b) => b.id === lat.braceSize) ?? braces.find((b) => b.id === '4x4') ?? braces[0]!).A : fmu.post.steel!.sec.A;
           const braceE = fmu.post.wood ? fmu.post.wood.E : STEEL_E * 1000;
-          const analyzeWith = (beam: FrameMember): FrameAnalysis => analyzeFrame({ bays, bayWidth, height: h, leg: a, post: postMember, beam, brace: { E: braceE, A: braceA } });
+          const analyzeWith = (beam: FrameMember, height = h): FrameAnalysis => analyzeFrame({ bays, bayWidth, height, leg: a, post: postMember, beam, brace: { E: braceE, A: braceA } });
           const d = demandOf(l.id);
           const long = l.direction === 'longitudinal';
+          const eaveD = fmu.beamInfo?.d ?? null;
           const gr = gravity[l.id];
           // The gable end frame: its top member is the end beam, chosen (lightest that passes) with the frame forces of this beam's own stiffness.
           let endBeam: EndBeamChoice | null = null;
@@ -459,14 +467,16 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
           if (!long && endBase && gl) {
             if (!gableDone) {
               const unit: Gravity = { D: 1, S: 0, Lr: 0 };
-              run.endBeam = selectEndBeam(endCands, endBase, { analyze: analyzeWith, cases: frameCases(d.seismicAsd, d.windAsd, seismic?.SDS ?? 0, unit, unit) });
+              run.endBeam = selectEndBeam(endCandsOf(fmu), endBase, { analyze: (m, depth) => analyzeWith(m, eaveD === null ? h : h + eaveD - depth), cases: frameCases(d.seismicAsd, d.windAsd, seismic?.SDS ?? 0, unit, unit) });
               gableDone = true;
               const dead = gl.wallPlf + (run.endBeam?.beam.weightPlf ?? 0);
-              if (bays > 1) run.gablePostItems = gablePostItems(fmu.post.wood ? { wood: fmu.post.wood } : { steel: fmu.post.steel! }, h, (dead * bayWidth) / 12, bayWidth, sheathedWalls ? gl.windPsf : 0);
+              if (bays > 1) run.gablePostItems = gablePostItems(fmu.post.wood ? { wood: fmu.post.wood } : { steel: fmu.post.steel! }, gableHeight(run.endBeam, fmu), (dead * bayWidth) / 12, bayWidth, sheathedWalls ? gl.windPsf : 0);
             }
             endBeam = run.endBeam;
             gableDead = gl.wallPlf + (endBeam?.beam.weightPlf ?? 0);
           }
+          // The gable end frame stands under its own beam: a shallower end beam than the eave beam makes the posts taller (the truss seat is one level on every wall).
+          const hl = endBeam && eaveD !== null ? h + eaveD - endBeam.beam.d : h;
           const analysis: FrameAnalysis = endBeam?.analysis ?? analyzeWith(endBeam ? endBeam.beam.member : fmu.beam);
           // The gravity bending of the beam at the brace point and at midspan, as a fraction of its peak (the beam spans the bay of this line).
           const shape = fmu.gravity ? gravityMomentShape({ ...fmu.gravity, L: bayWidth }, a) : undefined;
@@ -526,7 +536,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
             gussetGeo = r.gusset ? { thickness: r.gusset.tg, length: r.gusset.Lw, width: r.gusset.plateWidth } : { thickness: 0, length: 0, width: 0 };
           }
           const Ie = seismic?.Ie ?? 1;
-          const limit = allowableDrift(h, Ie);
+          const limit = allowableDrift(hl, Ie);
           const rho = forces[l.direction].rho;
           const sdcHigh = !!seismic && ['D', 'E', 'F'].includes(seismic.sdc);
           const allowable = system?.momentFrame && sdcHigh ? limit.limit / rho : limit.limit;
@@ -544,13 +554,13 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
               line: l.id,
               name: l.name,
               analysis,
-              portalBraceForce: portalBraceForce(h, a, bays),
+              portalBraceForce: portalBraceForce(hl, a, bays),
               brace: { label: braceLabel, force: braceForce, combo },
               items,
               gusset,
               drift,
               windDrift: analysis.driftPerLb * d.W,
-              serviceDrift: d.W > 0 ? serviceDriftOf(analysis.driftPerLb * d.W, h, lat.windDriftRatio) : null,
+              serviceDrift: d.W > 0 ? serviceDriftOf(analysis.driftPerLb * d.W, hl, lat.windDriftRatio) : null,
               ok: items.every(itemOk),
             });
           }
@@ -567,7 +577,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
           const plane: FramePlane = long
             ? { offset, postHalf: dims.postW / 2, endInset: dims.postW / 2, postAcross, beamAcross, beamDepth: dims.beamD, postCentre: dims.postT / 2 }
             : { offset, postHalf: dims.postT / 2, endInset: dims.postT / 2, postAcross, beamAcross, beamDepth: endBeam?.beam.d ?? dims.beamD, postCentre: dims.postW / 2 };
-          run.bracing.push(...frameBracing(l, pos, h, a, { material, detail, brace: braceGeo, gusset: gussetGeo, clearance: GUSSET_CLEARANCE, plane }));
+          run.bracing.push(...frameBracing(l, pos, hl, a, { material, detail, brace: braceGeo, gusset: gussetGeo, clearance: GUSSET_CLEARANCE, plane }));
         }
         return run;
       };
@@ -645,7 +655,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       frameBeamChanged = !!bi?.changed;
       fixedPost = fixedPostReport(walls, material === 'steel', framePost, [...chosenRun.frameLines.flatMap((f) => f.items), ...(chosenRun.gablePostItems ?? [])]);
       if (fixedPost) notes.push(fixedPost.note);
-      gableEnd = buildGableEnd(chosenRun.endBeam, chosenRun.gablePostItems, framePost, frameLines.filter((f) => f.line === 'front' || f.line === 'back').every((f) => f.ok));
+      gableEnd = buildGableEnd(chosenRun.endBeam, chosenRun.gablePostItems, framePost, frameLines.filter((f) => f.line === 'front' || f.line === 'back').every((f) => f.ok), best.fm);
       for (const x of chosenRun.lateral) lateral[x.line.direction].push(x);
       bracing.push(...chosenRun.bracing);
       const gravityPost = fm.post.wood?.label ?? fm.post.steel?.label ?? '';

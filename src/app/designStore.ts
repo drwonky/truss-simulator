@@ -198,6 +198,11 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
     if (gable.mode === 'spacing') notices.push('The gable end post spacing is out of range; it was limited to 3 to 30 ft.');
     gable.spacing = Math.min(GABLE_SPACING_MAX, Math.max(GABLE_SPACING_MIN, Number.isFinite(gable.spacing) ? gable.spacing : DEFAULT_GABLE_END.spacing));
   }
+  // The gable end beam rule (absent in older designs: the same section as the eave beams).
+  if (gable.beam !== undefined && gable.beam !== 'same' && gable.beam !== 'lightest') {
+    notices.push(`Ignored "walls.postBeam.gableEnd.beam": ${JSON.stringify(gable.beam)} is not a gable end beam choice; the same section as the eave beams is used.`);
+  }
+  gable.beam = gable.beam === 'lightest' ? 'lightest' : 'same';
   walls.postBeam.gableEnd = gable;
   // Post size and wall the user fixed (absent in older designs: Auto): a size or wall that does not exist falls back to Auto.
   const pbw = walls.postBeam;

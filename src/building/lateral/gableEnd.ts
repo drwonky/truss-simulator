@@ -31,7 +31,7 @@
  */
 import type { BuildingGeometry } from '@/building/contract';
 import { amplifier, compressionStrength, interaction } from '@/design/steel/member';
-import { beamCandidates, beamName, columnCapacity, postColumnItem, postSections, postWindItem, steelBeamCandidates, steelPostCandidates, steelPostWindItem, type BeamSection, type BeamStyle, type PostSection, type SteelBeam, type SteelPost, type WallInput } from '@/design/walls';
+import { beamCandidates, beamName, gableEndOf, columnCapacity, postColumnItem, postSections, postWindItem, steelBeamCandidates, steelPostCandidates, steelPostWindItem, type BeamSection, type BeamStyle, type PostSection, type SteelBeam, type SteelPost, type WallInput } from '@/design/walls';
 import { getSteelGrade, STEEL_E } from '@/steel/grades';
 import { trimNumber } from '@/units';
 import type { FrameMember } from './frameAnalysis';
@@ -249,14 +249,54 @@ function steelItems(b: SteelBeam, ctx: EndBeamContext): CheckItem[] {
   return items;
 }
 
-/** The candidate end beams of the long-wall beam lists (wood: the beam material and connection style of the walls input; steel: the beam shape and grade), lightest first. */
-export function endBeamCandidates(walls: WallInput, steel: boolean): EndBeamCandidate[] {
+/** The beam of the long walls (the eave beam) the gable end beam is matched to. */
+export type EaveBeamRef = { kind: 'wood'; beam: BeamSection } | { kind: 'steel'; beam: SteelBeam };
+
+/**
+ * The candidate end beams, in the order they are tried (the first that passes is used).
+ *
+ * Without an eave beam: the long-wall beam lists (wood: the beam material and connection style of the walls input; steel: the beam shape and
+ * grade), lightest first.
+ *
+ * With an eave beam, only its family: wood the same material and product or lumber (so the same species and grade) and the same ply
+ * construction (plies; a sandwich or a beam on top as the walls input says), steel the same kind (HSS or W-shape) and grade. The rule of the
+ * walls input (gableEnd.beam) orders them: 'same' starts with the eave beam section itself and goes on to the heavier ones of the family
+ * (one beam size to buy, heavier only when it fails the gable end checks); 'lightest' starts with the lightest of the family. A wood family
+ * with another ply count is the last resort, heavier than the eave beam only for 'same'.
+ */
+export function endBeamCandidates(walls: WallInput, steel: boolean, eave: EaveBeamRef | null = null): EndBeamCandidate[] {
   const pb = walls.postBeam;
+  const rule = gableEndOf(pb).beam;
   if (steel) {
-    return steelBeamCandidates(pb.steel.beamShape, pb.steel.grade).map((b): EndBeamCandidate => ({ id: b.id, label: b.label, kind: 'steel', b: b.bw, d: b.d, weightPlf: b.weightPlf, G: 0.42, member: { E: E_STEEL_PSI, A: b.A, I: b.I }, steel: b, check: (ctx) => steelItems(b, ctx) }));
+    const all = steelBeamCandidates(pb.steel.beamShape, pb.steel.grade);
+    const e = eave?.kind === 'steel' ? eave.beam : null;
+    let list = all;
+    if (e) {
+      list = all.filter((b) => b.kind === e.kind);
+      if (rule === 'same') {
+        const i = list.findIndex((b) => b.id === e.id);
+        list = i >= 0 ? list.slice(i) : list.filter((b) => b.weightPlf >= e.weightPlf - 1e-9);
+      }
+    }
+    return list.map((b): EndBeamCandidate => ({ id: b.id, label: b.label, kind: 'steel', b: b.bw, d: b.d, weightPlf: b.weightPlf, G: 0.42, member: { E: E_STEEL_PSI, A: b.A, I: b.I }, steel: b, check: (ctx) => steelItems(b, ctx) }));
   }
   const style: BeamStyle = pb.connection === 'top' ? 'top' : 'sandwich';
-  return beamCandidates(pb.lumber, style, pb.material).map((b): EndBeamCandidate => ({ id: b.id, label: style === 'top' ? b.label : beamName(b, style), kind: 'wood', b: b.b, d: b.d, weightPlf: b.weight * 12, G: b.G, member: { E: b.E, A: b.A, I: b.I }, check: (ctx) => woodItems(b, ctx) }));
+  const all = beamCandidates(pb.lumber, style, pb.material);
+  const e = eave?.kind === 'wood' ? eave.beam : null;
+  let list = all;
+  if (e) {
+    const fam = all.filter((b) => b.material === e.material && b.source === e.source);
+    const same = fam.filter((b) => e.material === 'glulam' || b.plies === e.plies);
+    const other = fam.filter((b) => !same.includes(b));
+    const from = (l: BeamSection[]): BeamSection[] => {
+      if (rule !== 'same') return l;
+      const i = l.findIndex((b) => b.id === e.id);
+      return i >= 0 ? l.slice(i) : l.filter((b) => b.A >= e.A - 1e-9);
+    };
+    list = [...from(same), ...other.filter((b) => rule !== 'same' || b.A >= e.A - 1e-9)];
+    if (list.length === 0) list = all;
+  }
+  return list.map((b): EndBeamCandidate => ({ id: b.id, label: style === 'top' ? b.label : beamName(b, style), kind: 'wood', b: b.b, d: b.d, weightPlf: b.weight * 12, G: b.G, member: { E: b.E, A: b.A, I: b.I }, check: (ctx) => woodItems(b, ctx) }));
 }
 
 export interface EndBeamChoice {
@@ -274,12 +314,12 @@ const worstRatio = (items: CheckItem[]): number => items.reduce((m, i) => Math.m
  * frame moments); candidates that fail the gravity and wind checks alone are skipped without it. When none passes, the one with the
  * lowest worst utilization is returned (ok false).
  */
-export function selectEndBeam(cands: EndBeamCandidate[], base: Omit<EndBeamContext, 'analysis' | 'cases'>, lateral: { analyze(member: FrameMember): FrameAnalysis; cases: FrameCase[] } | null): EndBeamChoice | null {
+export function selectEndBeam(cands: EndBeamCandidate[], base: Omit<EndBeamContext, 'analysis' | 'cases'>, lateral: { analyze(member: FrameMember, depth: number): FrameAnalysis; cases: FrameCase[] } | null): EndBeamChoice | null {
   let best: EndBeamChoice & { worst: number } | null = null;
   let weakest: { cand: EndBeamCandidate; worst: number } | null = null;
   let tried = 0;
   const full = (cand: EndBeamCandidate): EndBeamChoice & { worst: number } => {
-    const analysis = lateral ? lateral.analyze(cand.member) : null;
+    const analysis = lateral ? lateral.analyze(cand.member, cand.d) : null;
     const items = cand.check({ ...base, analysis, cases: lateral?.cases ?? [] });
     return { beam: cand, items, ok: items.every(itemOk), analysis, tried, worst: worstRatio(items) };
   };
@@ -298,9 +338,11 @@ export function selectEndBeam(cands: EndBeamCandidate[], base: Omit<EndBeamConte
   return weakest ? full(weakest.cand) : null;
 }
 
-export function gableEndBeam(choice: EndBeamChoice, span: number): GableEndBeam {
+/** `eave`: the eave beam the end beam is matched to (null: none known) and the rule of the walls input. */
+export function gableEndBeam(choice: EndBeamChoice, span: number, eave: { ref: EaveBeamRef; rule: 'same' | 'lightest' } | null = null): GableEndBeam {
   const governing = choice.items.reduce((a, b) => (b.ratio > a.ratio ? b : a), choice.items[0]!);
-  return { label: choice.beam.label, kind: choice.beam.kind, b: choice.beam.b, d: choice.beam.d, weightPlf: choice.beam.weightPlf, span, items: choice.items, ratio: governing.ratio, governing, ok: choice.ok, tried: choice.tried };
+  const eaveInfo = eave ? { label: eave.ref.beam.label, id: eave.ref.beam.id, d: eave.ref.beam.d, same: choice.beam.id === eave.ref.beam.id, rule: eave.rule } : undefined;
+  return { label: choice.beam.label, kind: choice.beam.kind, b: choice.beam.b, d: choice.beam.d, weightPlf: choice.beam.weightPlf, span, items: choice.items, ratio: governing.ratio, governing, ok: choice.ok, tried: choice.tried, ...(eaveInfo ? { eave: eaveInfo } : {}) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -361,7 +403,9 @@ export function gableText(i: GableSummaryInput): { text: string; advice: string[
   const bayWidth = i.length / i.bays;
   const posts = i.bays - 1;
   const layout = posts === 0 ? `corner posts only: one bay ${ftIn(i.length)} wide` : `${posts} post${posts === 1 ? '' : 's'} between the corner posts, ${i.bays} bays of ${ftIn(bayWidth)}`;
-  const beam = i.beam ? `Gable end beam ${i.beam.label} (${Math.round(i.beam.ratio * 100)}% used, governed by ${i.beam.governing.label.replace(/^Gable end beam, /, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}), span ${ftIn(i.beam.span)}` : 'No gable end beam design yet';
+  const e = i.beam?.eave;
+  const rule = !e ? '' : e.same ? ', the same section as the eave beams' : e.rule === 'lightest' ? `, the lightest section of the eave beams' family that passes (the eave beams are ${e.label})` : `, heavier than the eave beams (${e.label}), which do not pass the gable end checks`;
+  const beam = i.beam ? `Gable end beam ${i.beam.label} (${Math.round(i.beam.ratio * 100)}% used, governed by ${i.beam.governing.label.replace(/^Gable end beam, /, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}${rule}), span ${ftIn(i.beam.span)}` : 'No gable end beam design yet';
   const ok = (i.beam?.ok ?? true) && (i.posts?.ok ?? true) && i.framesOk;
   const advice: string[] = [];
   if (!ok) {

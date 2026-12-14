@@ -1276,6 +1276,7 @@ function wallsSection(d: WallDesign): ReportSection {
       { label: 'Beam material', value: pb.material === 'any' ? 'any (smallest of each)' : pb.material },
       { label: 'Post spacing, post height', value: `${ftIn(pb.postSpacing)}, ${ftIn(pb.postHeight)}` },
       { label: 'Gable end wall posts', value: wallsLib.gableEndText(pb) },
+      { label: 'Gable end beam', value: wallsLib.gableEndBeamText(pb) },
       { label: 'Post size', value: d.postBeam!.postSize === 'auto' ? 'Auto (the smallest that passes)' : `${d.postBeam!.postSize} (fixed by the user)` },
       { label: 'Beam plies lumber', value: lumberLabel(pb.lumber) },
       { label: 'Bolts', value: `${wallInches(pb.boltDiameter)} in A307` },
@@ -1291,6 +1292,7 @@ function wallsSection(d: WallDesign): ReportSection {
       { label: 'Post size and wall', value: wallsLib.steelPostFixed(d.steelPostBeam!.postChoice) ? `${wallsLib.steelPostChoiceText(d.steelPostBeam!.postChoice)} (fixed by the user)` : 'Auto (the lightest that passes)' },
       { label: 'Post spacing, post height', value: `${ftIn(sb.postSpacing)}, ${ftIn(sb.postHeight)}` },
       { label: 'Gable end wall posts', value: wallsLib.gableEndText(sb) },
+      { label: 'Gable end beam', value: wallsLib.gableEndBeamText(sb) },
       { label: 'Deflection limits', value: `live L/${sb.liveLimit}, total L/${sb.totalLimit}` },
       { label: 'Post base plate and anchor rods', value: baseChoiceText(sb.steel) },
     );

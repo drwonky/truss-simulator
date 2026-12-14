@@ -160,7 +160,7 @@ describe('beam upsized by the lateral design (steel, 28 x 40 ft, 15 ft posts, 8 
   });
 
   it('a user-fixed post is never upsized; its failure is reported, and the beam is still upsized (and reported) so the beam checks pass', () => {
-    const fixed = design({ ...sc, post: { size: '6x6', wall: '0.375' } });
+    const fixed = design({ ...sc, postHeight: 192, post: { size: '6x6', wall: '0.375' } });
     const l = fixed.b.lateral;
     expect(l.framePost).toBe('HSS 6x6x3/8 A500C');
     expect(l.fixedPost!.post).toBe('HSS 6x6x3/8 A500C');

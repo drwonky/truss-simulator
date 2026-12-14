@@ -424,7 +424,15 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     );
   } else if (lay.pb) {
     const pb = lay.pb;
+    // One truss seat: the top of every beam (the long ones and the gable end ones) is at the eave. A post ends at the underside of the beam it carries, so the posts
+    // under a gable end beam shallower than the long beams are taller by the difference; a corner post carries both and ends at the underside of the deeper one
+    // (the shallower beam is packed down to it).
+    const eb = ex.endBeam;
+    const ebD = eb?.depth ?? pb.beamD;
+    const ebB = eb?.width ?? pb.beamB;
     const postH = Math.max(1, eave - pb.beamD);
+    const endPostH = Math.max(1, eave - ebD);
+    const cornerPostH = Math.max(1, eave - Math.max(pb.beamD, ebD));
     // Outside faces flush at the corners (the plan origin is the outside face of the left wall and of the front wall): the posts and the beams are
     // each placed from the outside face, so when a post is wider than its beam their centre lines differ by half the difference.
     const xsPost = [pb.postT / 2, b.span - pb.postT / 2];
@@ -434,10 +442,10 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     const longPostYs = reactionYs.length > 0 ? reactionYs : lay.longYs;
     // A steel post stands on its base plate: the post starts at the top of the plate.
     const plateT = Math.max(0, ...(ex.connectors ?? []).filter((c) => c.kind === 'base-plate').map((c) => c.plateThickness ?? 0.75));
-    const post0 = Math.min(plateT, postH - 1);
-    const postLen = postH - post0;
-    const postZ = post0 + postLen / 2;
-    const posts = xsPost.flatMap((x) => longPostYs.map((y) => at(x, y, postZ)));
+    // Posts by the height they stand to (the top is the underside of the beam above): long wall posts, corner posts and gable end posts.
+    const postTops: { top: number; at: Vec2 }[] = [];
+    const isCorner = (y: number): boolean => y <= pb.postW / 2 + 1e-6 || y >= b.length - pb.postW / 2 - 1e-6;
+    for (const x of xsPost) for (const y of longPostYs) postTops.push({ top: isCorner(y) ? cornerPostH : postH, at: { x, y } });
     // Posts the foundation design has (the base reactions) that the long walls do not already have: the gable end wall posts, outside face at y = 0 / length.
     const placed: Vec2[] = xsPost.flatMap((x) => longPostYs.map((y) => ({ x, y })));
     const endPosts: Vec2[] = [];
@@ -451,22 +459,31 @@ export function buildSceneModel(input: SceneInput): SceneModel {
         : { x: Math.min(Math.max(r.x, pb.postT / 2), b.span - pb.postT / 2), y: Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) };
       if (placed.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < pb.postW)) continue;
       placed.push(q);
-      posts.push(at(q.x, q.y, postZ));
+      postTops.push({ top: gable ? endPostH : isCorner(q.y) ? cornerPostH : postH, at: q });
       if (gable) endPosts.push(q);
     }
     const postColor: ColorKey = pb.steel ? 'steel' : 'post';
-    items.push(box('posts', 'walls', postColor, [pb.postT, pb.postW, postLen], posts));
-    counts.posts = posts.length;
+    const byTop = new Map<number, Vec2[]>();
+    for (const p of postTops) byTop.set(Math.round(p.top * 1e6) / 1e6, [...(byTop.get(Math.round(p.top * 1e6) / 1e6) ?? []), p.at]);
+    [...byTop.entries()].forEach(([top, ats], i) => {
+      const post0 = Math.min(plateT, top - 1);
+      const len = top - post0;
+      items.push(box(i === 0 ? 'posts' : `posts:${i + 1}`, 'walls', postColor, [pb.postT, pb.postW, len], ats.map((q) => at(q.x, q.y, post0 + len / 2))));
+    });
+    counts.posts = postTops.length;
     const beamColor: ColorKey = pb.steel ? 'steel' : 'beam';
     items.push(box('beams', 'walls', beamColor, [pb.beamB, b.length, pb.beamD], xsBeam.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
     // A beam along each gable end between the long beams: the designed end beam (its underside on the post tops), drawn even with corner posts only; without a design, the long-wall section when the gable walls have posts.
     // Its outside face is flush with the outside face of the building and its ends butt against the inside faces of the long beams.
     const endBeamLen = b.span - 2 * pb.beamB;
-    const eb = ex.endBeam;
     if ((eb || endPosts.length) && endBeamLen > 0) {
-      const ebB = eb?.width ?? pb.beamB;
-      const ebD = eb?.depth ?? pb.beamD;
-      items.push(box('beams:end', 'walls', eb ? (eb.steel ? 'steel' : 'beam') : beamColor, [endBeamLen, ebB, ebD], [ebB / 2, b.length - ebB / 2].map((y) => at(b.span / 2, y, postH + ebD / 2))));
+      // The top of the end beam is the truss seat, like the long beams.
+      items.push(box('beams:end', 'walls', eb ? (eb.steel ? 'steel' : 'beam') : beamColor, [endBeamLen, ebB, ebD], [ebB / 2, b.length - ebB / 2].map((y) => at(b.span / 2, y, eave - ebD / 2))));
+    }
+    // A gable end beam deeper than the long beams: the corner posts end at its underside and the long beams are packed down to it on the corner posts.
+    if (ebD > pb.beamD + 1e-9) {
+      const corners = postTops.filter((p) => p.top === cornerPostH && isCorner(p.at.y)).map((p) => at(p.at.x, p.at.y, cornerPostH + (ebD - pb.beamD) / 2));
+      if (corners.length) items.push(box('packing', 'walls', beamColor, [pb.postT, pb.postW, ebD - pb.beamD], corners));
     }
     if (b.wallSystem === 'post-beam-sheathed' && !realPanels) {
       // Sheathing between the posts, bay by bay, on the outside faces of the long walls and across each gable end wall.
@@ -485,7 +502,7 @@ export function buildSceneModel(input: SceneInput): SceneModel {
       }
       const endLen = b.span - 2 * pb.postT;
       if (endLen > 0) {
-        items.push(box('sheathing:end', 'wallSheathing', 'sheathing', [endLen, SHEATHING_THICKNESS, postH], [at(b.span / 2, -SHEATHING_THICKNESS / 2, postH / 2), at(b.span / 2, b.length + SHEATHING_THICKNESS / 2, postH / 2)], { translucent: true, edges: false }));
+        items.push(box('sheathing:end', 'wallSheathing', 'sheathing', [endLen, SHEATHING_THICKNESS, endPostH], [at(b.span / 2, -SHEATHING_THICKNESS / 2, endPostH / 2), at(b.span / 2, b.length + SHEATHING_THICKNESS / 2, endPostH / 2)], { translucent: true, edges: false }));
       }
     }
   }

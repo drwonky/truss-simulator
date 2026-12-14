@@ -28,13 +28,18 @@ export type ConnectionStyle = 'sandwich' | 'saddle' | 'top';
 /** How the gable end walls are posted: the long-wall spacing, a spacing of their own, or corner posts only. */
 export type GableEndMode = 'same' | 'spacing' | 'none';
 
+/** The gable end beam: the same section as the eave beams (one beam size to buy; a heavier one of the same family only when it fails), or the lightest section of the eave beam's family that passes. */
+export type GableEndBeamChoice = 'same' | 'lightest';
+
 export interface GableEndPosts {
   mode: GableEndMode;
+  /** The gable end beam rule. Older designs have none: the same section as the eave beams. */
+  beam?: GableEndBeamChoice;
   /** The largest bay between gable end posts, in (used when mode is 'spacing'); the posts are spaced evenly between the corner posts, the count rounded up so no bay is wider. */
   spacing: number;
 }
 
-export const DEFAULT_GABLE_END: GableEndPosts = { mode: 'same', spacing: 96 };
+export const DEFAULT_GABLE_END: GableEndPosts = { mode: 'same', spacing: 96, beam: 'same' };
 export const GABLE_SPACING_MIN = 36;
 export const GABLE_SPACING_MAX = 360;
 
@@ -72,7 +77,13 @@ export interface PostBeamInput {
 /** The gable end post setting of an input, with the default for older designs. */
 export function gableEndOf(pb: Pick<PostBeamInput, 'gableEnd'>): GableEndPosts {
   const g = pb.gableEnd;
-  return g && (g.mode === 'same' || g.mode === 'spacing' || g.mode === 'none') ? { mode: g.mode, spacing: Number.isFinite(g.spacing) && g.spacing > 0 ? g.spacing : DEFAULT_GABLE_END.spacing } : { ...DEFAULT_GABLE_END };
+  const beam: GableEndBeamChoice = g?.beam === 'lightest' ? 'lightest' : 'same';
+  return g && (g.mode === 'same' || g.mode === 'spacing' || g.mode === 'none') ? { mode: g.mode, spacing: Number.isFinite(g.spacing) && g.spacing > 0 ? g.spacing : DEFAULT_GABLE_END.spacing, beam } : { ...DEFAULT_GABLE_END, beam };
+}
+
+/** Plain words for the gable end beam rule. */
+export function gableEndBeamText(pb: Pick<PostBeamInput, 'gableEnd'>): string {
+  return gableEndOf(pb).beam === 'lightest' ? 'lightest section of the eave beams\' family that passes' : 'same section as the eave beams (a heavier one of the family only if it fails)';
 }
 
 /** Plain words for the gable end post setting: 'same spacing as the long walls (8 ft)', 'at most 10 ft apart', 'none (corner posts only)'. */

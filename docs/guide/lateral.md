@@ -69,7 +69,7 @@ The posts of the gable end walls are the **transverse braced frames**: they resi
 
 The posts are spaced evenly between the corner posts, and the number of bays is rounded up so that no bay is wider than the spacing. On a 28 ft gable wall, a spacing of 10 ft gives 3 bays of 9 ft 4 in with 2 posts between the corners; 8 ft gives 4 bays of 7 ft with 3 posts.
 
-The top member of the end frame is the **gable end beam**. It is designed on its own, as the lightest section of the same candidate list as the long wall beam (wood or steel to match the walls), and it is shown in the lateral view and the report as "Gable end beam". It carries:
+The top member of the end frame is the **gable end beam**. It is designed on its own for its own loads. By default (Walls & Beams, **Gable end beam: Same as the eave beams**) it is the section of the long beams, so there is one beam size to buy, and a heavier section of the same family (same material, grade and shape or ply construction as the eave beams) is used only when that section fails; with **Lightest that passes (same material)** it is the lightest section of that family that passes. It is never taken from another material than the eave beams. It is shown in the lateral view and the report as "Gable end beam". It carries:
 
 - its own weight and the gable wall over it: the wall weight of the Walls & Beams tab (default 8 psf) times the gable triangle above the eave (span times rise over 2), spread along the beam;
 - the moment, shear and axial force that the knee braces put into it (from the frame analysis, with this beam's own stiffness);
@@ -81,7 +81,7 @@ Gable end posts between the corners are checked on their own for the gable wall 
 
 **If the gable end fails.** The lateral view says so in a red box under "Gable end wall" and in the verdict, and suggests closer gable end posts (a spacing is suggested) or sheathing the walls between the posts. The tool never changes your choice for you.
 
-The 3D view draws a post under every post reaction point (with None, only the four corner posts), and the designed end beam over the full width between the long beams, with its underside on the post tops (a deeper end beam than the long beams rises above the eave line by the difference).
+The 3D view draws a post under every post reaction point (with None, only the four corner posts), and the designed end beam over the full width between the long beams. The tops of the end beam and of the long beams are at the truss seat (the eave), so the trusses bear on all of them; the posts end at the underside of the beam above them (the gable end posts are taller under a shallower end beam, a corner post ends at the underside of the deeper of the two beams and the long beams are packed down on it).
 
 See the [engineering reference](/reference/lateral-checks) for the formulas.
 
