@@ -101,7 +101,8 @@ function shearWallSection(d: LateralDesign): HTMLElement[] {
 
 function frameSection(d: LateralDesign): HTMLElement[] {
   const out: HTMLElement[] = [heading('Knee-braced frames')];
-  if (d.framePost) out.push(el('p', {}, `Posts: ${d.framePost}.`));
+  if (d.framePost) out.push(el('p', {}, `Posts: ${d.framePost}${d.fixedPost ? ' (fixed by you)' : ''}.`));
+  if (d.fixedPost) out.push(el('p', { class: d.fixedPost.ok ? 'ui-hint' : 'ui-hint fails', role: 'status' }, d.fixedPost.note));
   const t = table('Knee-braced frame lines', ['Wall line', 'Brace', 'Brace force (ASD)', 'Frame / portal per lb', 'Drift'], [2, 3, 4]);
   for (const f of d.frames) {
     row(

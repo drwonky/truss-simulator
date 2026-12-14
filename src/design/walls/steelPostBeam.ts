@@ -25,7 +25,7 @@
  *                welded or bolted to the beam): 1.8 Fy Apb / 1.67. The plate bending, its welds and its bolts are not
  *                designed; the post is loaded concentrically (a nominal lateral force check is not made).
  */
-import { getSteelGrade, STEEL_E, hssSection, steelLabel, steelSectionId, STEEL_SIZES, wallsForSize, W_SHAPES, W_SHAPE_FU, W_SHAPE_FY, wShapeDerived, type HssSection, type WShape } from '@/steel';
+import { getSteelGrade, STEEL_E, hssSection, nearestWall, steelLabel, steelSectionId, STEEL_SIZES, STEEL_WALLS, wallsForSize, W_SHAPES, W_SHAPE_FU, W_SHAPE_FY, wShapeDerived, type HssSection, type WShape } from '@/steel';
 import { compressionStrength, flexuralBucklingStress, flexureStrength, interaction, shearStrength, tensionStrength } from '@/design/steel/member';
 import type { GableEndPosts, PostWind } from './postBeam';
 import { spanDeflection, spanEnvelope, supportLoad } from './span';
@@ -39,9 +39,42 @@ export interface SteelWallInput {
   beamShape: SteelBeamShape;
   /** Steel grade of the HSS beams and posts (steel/grades.ts). */
   grade: string;
+  /** Post size fixed by the user: 'auto' (the default: the lightest that passes) or a square size id of the catalog ('2x2', '3x3', '4x4', '6x6'). Older designs have none: auto. */
+  postSize?: string;
+  /** Post wall fixed by the user: 'auto' (default) or a wall id of the catalog ('0.1875' = 3/16). A wall the size is not made with becomes the nearest one it is made with. */
+  postWall?: string;
 }
 
-export const DEFAULT_STEEL_WALL_INPUT: SteelWallInput = { beamShape: 'any', grade: 'a500c' };
+export const DEFAULT_STEEL_WALL_INPUT: SteelWallInput = { beamShape: 'any', grade: 'a500c', postSize: 'auto', postWall: 'auto' };
+
+/** What the user fixed about the steel post: a size and / or a wall (each 'auto' when not fixed). Unknown values count as 'auto'. */
+export interface SteelPostChoice {
+  size: string;
+  wall: string;
+}
+
+/** Square HSS sizes offered for posts (2 in and up), in catalog order. */
+export const STEEL_POST_SIZES = STEEL_SIZES.filter((s) => s.short === s.long && s.short >= 2);
+
+/** The post choice of a steel input, validated against the catalog. */
+export function steelPostChoice(steel: Pick<SteelWallInput, 'postSize' | 'postWall'>): SteelPostChoice {
+  const size = steel.postSize && STEEL_POST_SIZES.some((s) => s.id === steel.postSize) ? steel.postSize : 'auto';
+  let wall = steel.postWall && STEEL_WALLS.some((w) => w.id === steel.postWall) ? steel.postWall : 'auto';
+  // A wall that this size is not made with: the nearest one that is.
+  if (size !== 'auto' && wall !== 'auto' && !wallsForSize(size).some((w) => w.id === wall)) wall = nearestWall(size, wall);
+  return { size, wall };
+}
+
+export const steelPostFixed = (c: SteelPostChoice): boolean => c.size !== 'auto' || c.wall !== 'auto';
+
+/** Plain words for what the user fixed: 'size 2x2 and wall 3/16 in', 'size 4x4 (any wall)', 'wall 1/4 in (any size)'; '' under Auto. */
+export function steelPostChoiceText(c: SteelPostChoice): string {
+  const wall = STEEL_WALLS.find((w) => w.id === c.wall)?.label.replace(/ \(.*\)$/, '') ?? c.wall;
+  if (c.size !== 'auto' && c.wall !== 'auto') return `size ${c.size} and wall ${wall}`;
+  if (c.size !== 'auto') return `size ${c.size} (any wall)`;
+  if (c.wall !== 'auto') return `wall ${wall} (any size)`;
+  return '';
+}
 
 export interface SteelBeam {
   id: string;
@@ -242,13 +275,17 @@ export function steelBeamCandidates(shape: SteelBeamShape, gradeId: string): Ste
   return out.sort((a, b) => a.weightPlf - b.weightPlf || a.d - b.d);
 }
 
-/** Candidate square HSS posts (2x2 and up), lightest first. */
-export function steelPostCandidates(gradeId: string): SteelPost[] {
+/**
+ * Candidate square HSS posts (2x2 and up), lightest first. With a choice, only the posts that match it: a fixed size
+ * (any wall unless one is fixed too) and / or a fixed wall (any size that is made with it).
+ */
+export function steelPostCandidates(gradeId: string, choice?: SteelPostChoice): SteelPost[] {
   const grade = getSteelGrade(gradeId);
   const out: SteelPost[] = [];
-  for (const sz of STEEL_SIZES) {
-    if (sz.short !== sz.long || sz.short < 2) continue;
+  for (const sz of STEEL_POST_SIZES) {
+    if (choice && choice.size !== 'auto' && sz.id !== choice.size) continue;
     for (const w of wallsForSize(sz.id)) {
+      if (choice && choice.wall !== 'auto' && w.id !== choice.wall) continue;
       const sec = hssSection(sz.short, sz.short, w.t, grade.tdesFactor);
       const id = steelSectionId(sz.short, sz.short, w.t);
       out.push({ id: `${id}-${gradeId}`, label: steelLabel(id, gradeId), H: sz.short, sec, weightPlf: sec.weightPlf, A: sec.A, gradeId });
@@ -297,6 +334,8 @@ export interface SteelPostBeamDesign {
   bestByKind: Partial<Record<'hss' | 'w', SteelBeamRow>>;
   /** The recommended (or least overstressed) beam on every post size. */
   posts: SteelAssembly[];
+  /** What the user fixed about the post (size and wall, each "auto" when not fixed). */
+  postChoice: SteelPostChoice;
   notes: string[];
 }
 
@@ -430,7 +469,10 @@ export function evaluateSteelAssembly(beam: SteelBeam, post: SteelPost, load: Wa
 
 /** Size beam and posts: the lightest beam that passes with the lightest post that passes. */
 export function designSteelPostBeam(load: WallLoad, input: SteelPostBeamInput, wind?: PostWind): SteelPostBeamDesign {
-  const posts = steelPostCandidates(input.steel.grade);
+  const choice = steelPostChoice(input.steel);
+  const chosen = steelPostCandidates(input.steel.grade, choice);
+  // A wall that no size is made with cannot be fixed: the posts are chosen as under Auto then.
+  const posts = chosen.length > 0 ? chosen : steelPostCandidates(input.steel.grade);
   const beams = steelBeamCandidates(input.steel.beamShape, input.steel.grade);
   const bases = new Map<string, BeamBase>();
   const rows: SteelBeamRow[] = beams.map((beam) => {
@@ -452,12 +494,14 @@ export function designSteelPostBeam(load: WallLoad, input: SteelPostBeamInput, w
   for (const r of passing) bestByKind[r.beam.kind] ??= r;
   const focus = recommended ?? rows.reduce<SteelBeamRow | null>((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), null);
   const postRows = focus ? posts.map((p) => evaluateAssemblyWith(focus.beam, p, bases.get(focus.beam.id)!, input, wind)) : [];
-  return { input, load, rows, recommended, bestByKind, posts: postRows, notes: steelNotes(input) };
+  return { input, load, rows, recommended, bestByKind, posts: postRows, postChoice: choice, notes: steelNotes(input, choice, chosen.length === 0) };
 }
 
-function steelNotes(input: SteelPostBeamInput): string[] {
+function steelNotes(input: SteelPostBeamInput, choice: SteelPostChoice, missing: boolean): string[] {
   const g = getSteelGrade(input.steel.grade);
+  const fixed = steelPostFixed(choice) ? [`Post fixed by the user: ${steelPostChoiceText(choice)}.${missing ? ' No post is made with that combination; the posts were chosen as under Auto.' : ' Only posts of that choice are tried; the lateral design and the connection checks do not upsize them (they report a pass or a fail). Set Auto to let the design pick the lightest post that passes.'}`] : [];
   return [
+    ...fixed,
     'Steel beam and posts, AISC 360-22 ASD. The beam is checked as a simple span between posts (conservative; a beam continuous over several posts has less moment and deflection). The trusses are point loads that can sit anywhere along the span; the worst position is used. The weight of the beam is included; the weight of the posts is not (it is small).',
     `Lateral bracing: the trusses bear on the top flange and are assumed to brace it at every bearing point, so the unbraced length for lateral-torsional buckling is the truss spacing and Cb = 1. If the trusses are not tied to the beam the unbraced length is the whole span.`,
     `HSS grade ${g.label} (Fy ${g.Fy} ksi, Fu ${g.Fu} ksi${g.typical ? ', typical values' : ''}); W-shapes are A992 (Fy ${W_SHAPE_FY} ksi, Fu ${W_SHAPE_FU} ksi). Section properties of W-shapes are typed from AISC Table 1-1 and cross-checked, see src/steel/wshapes.ts.`,

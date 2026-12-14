@@ -9,7 +9,8 @@
 import type { AnalysisRun } from '@/analysis/types';
 import { getPostsFile, getWallDesignData, listLumber } from '@/data';
 import { STEEL_GRADES } from '@/steel/grades';
-import { assemblyFactLines, beamName, DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, gableEndOf, type GableEndMode, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
+import { nearestWall, STEEL_WALLS, wallsForSize } from '@/steel';
+import { assemblyFactLines, beamName, STEEL_POST_SIZES, DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, gableEndOf, type GableEndMode, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
 import type { TrussModel } from '@/model/types';
 import type { ParamSchema, TemplateParams } from '@/templates/types';
 import { trimNumber, withThousands } from '@/units';
@@ -60,7 +61,7 @@ function row(body: HTMLTableSectionElement, cells: string[], numeric: number[] =
   return tr;
 }
 
-function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema; postSystem: ParamSchema; postSteel: ParamSchema; postShared: ParamSchema } {
+function schemas(): { common: ParamSchema; lumber: ParamSchema; stud: ParamSchema; post: ParamSchema; postSystem: ParamSchema; postSteel: ParamSchema; postShared: ParamSchema } {
   const d = getWallDesignData();
   const lumber = listLumber().filter((l) => l.values?.Fv != null || l.valuesByWidth);
   const common: ParamSchema = {
@@ -75,6 +76,11 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
         default: 'stud',
       },
       wallLength: { type: 'number', title: 'Building (wall) length', description: 'For the totals on the wall and the number of posts.', unit: 'length', default: 480, minimum: 48, maximum: 12000, step: 12 },
+    },
+  };
+  const lumberSchema: ParamSchema = {
+    type: 'object',
+    properties: {
       lumber: {
         type: 'string',
         title: 'Lumber for studs, plates and beam plies',
@@ -94,6 +100,8 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
       wallWeight: { type: 'number', title: 'Wall weight (psf of wall)', description: d.studWall.wallWeightNote, unit: 'pressure', default: d.studWall.defaultWallWeightPsf, minimum: 0, maximum: 100, step: 1 },
     },
   };
+  const woodPostIds = getPostsFile().sizes.map((x) => x.id);
+  const woodPostLabels = getPostsFile().sizes.map((x) => `${x.nominal} (${inchesText(x.thicknessIn)} x ${inchesText(x.widthIn)} in)`);
   const post: ParamSchema = {
     type: 'object',
     properties: {
@@ -111,6 +119,14 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
         enum: ['any', 'dimension', 'lvl', 'glulam'],
         enumLabels: ['Any (show the smallest of each)', 'Dimensional lumber', 'LVL', 'Glulam (beam on top only)'],
         default: 'any',
+      },
+      postSize: {
+        type: 'string',
+        title: 'Post size',
+        description: 'Auto picks the smallest post that passes. A size you pick is the one used: the wall design, the lateral design and the base plates all use it, and the checks report a pass or a fail instead of changing it.',
+        enum: ['auto', ...woodPostIds],
+        enumLabels: ['Auto (smallest that passes)', ...woodPostLabels],
+        default: 'auto',
       },
       postSpecies: { type: 'string', title: 'Post lumber', description: '4x4 and 4x6 use dimension lumber values, 6x and larger Posts and Timbers (NDS Supplement 4D).', enum: getPostsFile().species.map((s) => s.id), enumLabels: getPostsFile().species.map((s) => s.label), default: getPostsFile().species[0]!.id },
       boltDiameter: { type: 'string', title: 'Bolt diameter', description: 'ASTM A307 bolts.', enum: d.postBeam.boltDiametersIn.map(String), enumLabels: d.postBeam.boltDiametersIn.map((b) => `${inchesText(b)} in`), default: '0.625' },
@@ -150,6 +166,23 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
         enumLabels: STEEL_GRADES.map((g) => `${g.label} (Fy ${g.Fy} ksi${g.typical ? ', typical' : ''}${g.note ? `; ${g.note}` : ''})`),
         default: 'a500c',
       },
+      postSize: {
+        type: 'string',
+        title: 'Post size',
+        description: 'Square HSS. Auto picks the lightest post that passes. A size you pick is the one used by the wall design, the lateral design and the base plates; the checks report a pass or a fail instead of changing it.',
+        enum: ['auto', ...STEEL_POST_SIZES.map((x) => x.id)],
+        enumLabels: ['Auto (lightest that passes)', ...STEEL_POST_SIZES.map((x) => x.label)],
+        default: 'auto',
+      },
+      postWall: {
+        type: 'string',
+        title: 'Post wall thickness',
+        description: 'Gauge or fractional wall; only the walls made for the chosen size are listed. Auto picks the lightest wall that passes (for the size above, or for any size). For example HSS 2x2x3/16: size 2 x 2 in, wall 3/16 in.',
+        enum: ['auto', ...STEEL_WALLS.map((w) => w.id)],
+        enumLabels: ['Auto (lightest that passes)', ...STEEL_WALLS.map((w) => w.label)],
+        default: 'auto',
+        optionsFor: { param: 'postSize', allowed: (size) => ['auto', ...(size === 'auto' ? STEEL_WALLS.filter((w) => STEEL_POST_SIZES.some((z) => wallsForSize(z.id).some((x) => x.id === w.id))) : wallsForSize(size)).map((w) => w.id)] },
+      },
     },
   };
   const postShared: ParamSchema = {
@@ -161,7 +194,7 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
       totalLimit: { type: 'integer', title: 'Total load deflection limit, L / n', unit: 'count', default: 180, minimum: 1, maximum: 1000, step: 10 },
     },
   };
-  return { common, stud, post, postSystem, postSteel, postShared };
+  return { common, lumber: lumberSchema, stud, post, postSystem, postSteel, postShared };
 }
 
 /** Post-and-beam sheathing, and the lateral system (shear walls, knee braces, roof diaphragm). */
@@ -252,7 +285,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   let run: AnalysisRun | null = null;
   let truss: TrussModel | null = null;
   let design: WallDesign | null = null;
-  const { common, stud, post, postSystem, postSteel, postShared } = schemas();
+  const { common, lumber, stud, post, postSystem, postSteel, postShared } = schemas();
   const { postSheathing, lateral, gable } = lateralSchemas();
   input.lateral = { ...defaultLateralInput(), ...input.lateral };
   input.postBeam.sheathing ??= 'open';
@@ -265,6 +298,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   const wallSelect = el('select', { id: wallSelectId, class: 'ui-input' });
   wallPick.append(el('label', { for: wallSelectId, class: 'ui-label' }, 'Wall to design'), wallSelect, el('div', { class: 'ui-hint' }, 'Each bearing of the truss is a wall. Pick one, or let the app take the most heavily loaded.'));
   const commonHost = el('div');
+  const lumberHost = el('div');
   const studHost = el('div');
   const postHost = el('div');
   const systemHost = el('div');
@@ -276,7 +310,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   const lateralHost = el('details', { class: 'ui-walls-lateral' });
   lateralHost.append(el('summary', {}, 'Lateral system: shear walls, knee braces, roof diaphragm'));
   postHost.append(systemHost, woodHost, steelHost, sharedHost, gableHost, sheathingHost);
-  formHost.append(commonHost, wallPick, studHost, postHost, lateralHost);
+  formHost.append(commonHost, lumberHost, wallPick, studHost, postHost, lateralHost);
   const results = el('div', { class: 'ui-walls-results' });
   root.append(formHost, results);
 
@@ -296,12 +330,10 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     createSchemaForm(
       commonHost,
       common,
-      { option: input.option, wallLength: input.wallLength, lumber: input.stud.lumber },
+      { option: input.option, wallLength: input.wallLength },
       (v: TemplateParams) => {
         input.option = v.option as WallInput['option'];
         input.wallLength = v.wallLength as number;
-        input.stud.lumber = v.lumber as string;
-        input.postBeam.lumber = v.lumber as string;
         changed();
       },
     ),
@@ -316,11 +348,18 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         input.stud.wallWeightPsf = v.wallWeight as number;
         changed();
       },
+      { reset: { title: 'Stud wall' } },
     ),
-    createSchemaForm(systemHost, postSystem, { system: input.postBeam.system }, (v) => {
-      input.postBeam.system = v.system as 'wood' | 'steel';
-      changed();
-    }),
+    createSchemaForm(
+      systemHost,
+      postSystem,
+      { system: input.postBeam.system },
+      (v) => {
+        input.postBeam.system = v.system as 'wood' | 'steel';
+        changed();
+      },
+      { reset: { title: 'Wood or steel construction' } },
+    ),
     createSchemaForm(
       woodHost,
       post,
@@ -328,6 +367,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         connection: input.postBeam.connection,
         material: input.postBeam.material,
         postSpecies: input.postBeam.postSpecies,
+        postSize: input.postBeam.postSize ?? 'auto',
         boltDiameter: String(input.postBeam.boltDiameter),
         notchDepth: input.postBeam.notchDepth,
         lateralPercent: input.postBeam.lateralPercent,
@@ -337,16 +377,31 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         p.connection = v.connection as typeof p.connection;
         p.material = v.material as typeof p.material;
         p.postSpecies = v.postSpecies as string;
+        p.postSize = v.postSize as string;
         p.boltDiameter = Number(v.boltDiameter);
         p.notchDepth = v.notchDepth as number;
         p.lateralPercent = v.lateralPercent as number;
         changed();
       },
+      { reset: { title: 'Wood post and beam' } },
     ),
-    createSchemaForm(steelHost, postSteel, { beamShape: input.postBeam.steel.beamShape, grade: input.postBeam.steel.grade }, (v) => {
-      input.postBeam.steel = { beamShape: v.beamShape as SteelWallInput['beamShape'], grade: v.grade as string };
-      changed();
-    }),
+    createSchemaForm(
+      steelHost,
+      postSteel,
+      { beamShape: input.postBeam.steel.beamShape, grade: input.postBeam.steel.grade, postSize: input.postBeam.steel.postSize ?? 'auto', postWall: input.postBeam.steel.postWall ?? 'auto' },
+      (v) => {
+        const size = v.postSize as string;
+        let wall = v.postWall as string;
+        // A wall the chosen size is not made with becomes the nearest one it is made with.
+        if (size !== 'auto' && wall !== 'auto' && !wallsForSize(size).some((w) => w.id === wall)) {
+          wall = nearestWall(size, wall);
+          steelForm()?.setValues({ postWall: wall });
+        }
+        input.postBeam.steel = { beamShape: v.beamShape as SteelWallInput['beamShape'], grade: v.grade as string, postSize: size, postWall: wall };
+        changed();
+      },
+      { reset: { title: 'Steel post and beam' } },
+    ),
     createSchemaForm(
       sharedHost,
       postShared,
@@ -361,6 +416,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       },
     ),
   );
+  const steelForm = (): SchemaForm | undefined => forms[4];
   const lat = (): LateralWallInput => (input.lateral ??= defaultLateralInput());
   const lateralValues = (l: LateralWallInput): TemplateParams => ({ sheathing: l.sheathing, nailSpacing: l.nailSpacing, openingPercent: l.openingPercent, diaphragm: l.diaphragm, braceLeg: l.braceLeg, braceDetail: l.braceDetail ?? 'direct', braceSize: l.braceSize });
   const gableForm: SchemaForm = createSchemaForm(gableHost, gable, { ...gableEndOf(input.postBeam) }, (v) => {
@@ -388,7 +444,19 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       l.braceSize = v.braceSize as string;
       l.braceDetail = (v.braceDetail as LateralWallInput['braceDetail']) ?? 'direct';
       changed();
-    }),
+    }, { reset: { title: 'Lateral system' } }),
+    // The wall lumber (its own form so that it has its own reset; the host sits right under the wall type and length).
+    createSchemaForm(
+      lumberHost,
+      lumber,
+      { lumber: input.stud.lumber },
+      (v) => {
+        input.stud.lumber = v.lumber as string;
+        input.postBeam.lumber = v.lumber as string;
+        changed();
+      },
+      { reset: { title: 'Wall lumber' } },
+    ),
   );
   wallSelect.addEventListener('change', () => {
     input.wall = wallSelect.value;
@@ -641,7 +709,8 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       Object.assign(input.postBeam, n.postBeam);
       input.postBeam.steel = { ...n.postBeam.steel };
       input.postBeam.gableEnd = gableEndOf(n.postBeam);
-      forms[0]?.setValues({ option: n.option, wallLength: n.wallLength, lumber: n.stud.lumber });
+      forms[0]?.setValues({ option: n.option, wallLength: n.wallLength });
+      forms[9]?.setValues({ lumber: n.stud.lumber });
       forms[1]?.setValues({ studSize: n.stud.size, studSpacing: String(n.stud.spacing), wallHeight: n.stud.height, wallWeight: n.stud.wallWeightPsf });
       const p = n.postBeam;
       forms[2]?.setValues({ system: p.system });
@@ -649,11 +718,12 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         connection: p.connection,
         material: p.material,
         postSpecies: p.postSpecies,
+        postSize: p.postSize ?? 'auto',
         boltDiameter: String(p.boltDiameter),
         notchDepth: p.notchDepth,
         lateralPercent: p.lateralPercent,
       });
-      forms[4]?.setValues({ beamShape: p.steel.beamShape, grade: p.steel.grade });
+      forms[4]?.setValues({ beamShape: p.steel.beamShape, grade: p.steel.grade, postSize: p.steel.postSize ?? 'auto', postWall: p.steel.postWall ?? 'auto' });
       forms[5]?.setValues({ postSpacing: p.postSpacing, postHeight: p.postHeight, liveLimit: p.liveLimit, totalLimit: p.totalLimit });
       input.postBeam.sheathing = p.sheathing ?? 'open';
       input.lateral = { ...defaultLateralInput(), ...n.lateral };

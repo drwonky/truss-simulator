@@ -14,7 +14,7 @@ import type { BuildingGeometry, LoadVector, LoadsByType } from '@/building/contr
 import { designConnectors, type ConnectorDesign, type ConnectorOptions, type TrussBearing, type WoodSpecies } from '@/building/connectors';
 import { designFoundation, normalizeFoundationInput, type FoundationInput, type FoundationResult } from '@/building/foundation';
 import { designLateralSystem, type LateralDesign } from '@/building/lateral';
-import { postSections } from '@/design/walls/posts';
+import { postSectionsFor } from '@/design/walls/posts';
 import { steelPostCandidates } from '@/design/walls/steelPostBeam';
 import { defaultWallInput, wallLoads, type WallDesign, type WallInput } from '@/design/walls';
 import { defaultLateralInput, type LateralInput } from '@/loads';
@@ -128,7 +128,7 @@ function connectorOptions(walls: WallInput, resolved: LateralResolved, lateral: 
     ...(seismic ? { sds: seismic.SDS } : {}),
   };
   if (!stud && material === 'wood') {
-    const post = postSections(walls.postBeam.postSpecies).find((p) => p.label === lateral.framePost) ?? wd?.postBeam?.recommended?.assembly.post;
+    const post = postSectionsFor(walls.postBeam.postSpecies).find((p) => p.label === lateral.framePost) ?? wd?.postBeam?.recommended?.assembly.post;
     if (post) opts.postNominal = post.nominal;
   }
   if (material === 'steel') {
@@ -161,6 +161,7 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
   const tiePoints = bearings.map((b) => ({ id: b.id, x: b.x, y: b.y, kind: 'post' as const, loads: {} }));
   const eb = lateral.gableEnd?.beam;
   const extras: BuildingExtras = {
+    ...(lateral.framePostSize ? { framePost: lateral.framePostSize } : {}),
     ...(eb ? { endBeam: { width: eb.b, depth: eb.d, steel: eb.kind === 'steel' } } : {}),
     footings: foundation.shapes,
     bracing: lateral.bracing,

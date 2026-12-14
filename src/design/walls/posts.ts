@@ -97,3 +97,17 @@ export function postSections(speciesId: string): PostSection[] {
 
 /** "5-1/2 x 5-1/2 in" */
 export const postSizeText = (p: PostSection): string => `${inchesText(p.t)} x ${inchesText(p.w)} in`;
+
+/** The user's post size choice that means "pick it for me" (the default). */
+export const POST_AUTO = 'auto';
+
+/** Post sizes of a species the design may use: every one under Auto, else the chosen size (an unknown size is Auto). */
+export function postSectionsFor(speciesId: string, postSize?: string): PostSection[] {
+  const all = postSections(speciesId);
+  if (!postSize || postSize === POST_AUTO) return all;
+  const hit = all.filter((p) => p.id === postSize);
+  return hit.length > 0 ? hit : all;
+}
+
+/** True when the user fixed the wood post size (a size that exists). */
+export const woodPostFixed = (speciesId: string, postSize?: string): boolean => !!postSize && postSize !== POST_AUTO && postSections(speciesId).some((p) => p.id === postSize);

@@ -314,6 +314,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     state.params = { ...state.params, ...set };
     form?.setValues(set);
   };
+  /** The form sections that pick materials, sizes, stock lengths and kerf: each has its own "Reset to defaults". */
+  const MATERIAL_GROUPS = ['Lumber selection', 'Top chord', 'Bottom chord', 'Webs', 'Steel bracing', 'Steel cut list', 'Wood cut list'];
   const showTemplate = (): void => {
     const t = getTemplate(state.templateId);
     if (!t) return;
@@ -329,7 +331,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => values[k] !== v));
       if (Object.keys(changed).length) f.setValues(changed);
       recompute();
-    });
+    }, { resetGroups: MATERIAL_GROUPS });
     form = f;
   };
   picker.addEventListener('change', () => {
@@ -413,7 +415,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       plateThickness: Number(values.plateThickness),
     };
     recompute();
-  });
+  }, { reset: { title: 'Bolt and plate settings' } });
   woodConn.append(jointPanel);
 
   // Steel truss: welded joints and the chord face reinforcing plate (doubler).
@@ -460,7 +462,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
       doubler: { mode: values.doublerMode as DoublerMode, thickness: Number(values.doublerThickness), grade: values.doublerGrade as string },
     };
     recompute();
-  });
+  }, { reset: { title: 'Steel doubler plate' } });
   steelConn.append(steelJointPanel);
   /** Wood: truss plates / bolts. Steel: welded joints and the doubler. */
   function syncMaterial(): void {
@@ -496,7 +498,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     state.heelFixity = values.heelFixity as HeelFixity;
     state.heelStiffness = values.heelStiffness as number;
     recompute();
-  });
+  }, { reset: { title: 'Heel fixity' } });
 
   // Designs tab: saved designs in localStorage, and the autosaved last session.
   const real = browserStorage();

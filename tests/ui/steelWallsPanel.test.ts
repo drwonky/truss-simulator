@@ -79,7 +79,7 @@ describe('steel walls in saved designs and the report', () => {
   it('round-trips through the design store normalizer; an older design (no steel walls) is wood', () => {
     const { input } = normalizeInput({ templateId: 'fink', params: {}, walls: steelWalls() });
     expect(input.walls.postBeam.system).toBe('steel');
-    expect(input.walls.postBeam.steel).toEqual({ beamShape: 'w', grade: 'a1085' });
+    expect(input.walls.postBeam.steel).toEqual({ beamShape: 'w', grade: 'a1085', postSize: 'auto', postWall: 'auto' });
     const old = defaultWallInput();
     const { system: _s, steel: _t, ...rest } = old.postBeam;
     const migrated = normalizeInput({ templateId: 'fink', params: {}, walls: { ...old, postBeam: rest } });

@@ -8,7 +8,26 @@ export interface SchemaForm {
   setValues(values: Partial<TemplateParams>): void;
   /** Current validation errors by key (empty when all fields are valid). */
   getErrors(): Record<string, string>;
+  /**
+   * Put the listed fields (default: all of them) back to their schema defaults and fire onChange once with the full value
+   * set, so the host recomputes and saves like for any other change. Other fields are left alone.
+   */
+  reset(keys?: readonly string[]): void;
   destroy(): void;
+}
+
+export interface SchemaFormOptions {
+  /** Groups (fields sharing `group`) that get a "Reset <group> to defaults" button in their heading; each resets only its own fields. */
+  resetGroups?: readonly string[];
+  /** A section heading with this title and a "Reset <title> to defaults" button for `keys` (default: every field of the form). */
+  reset?: { title: string; keys?: readonly string[] };
+}
+
+/** The "Reset to defaults" button of a form section: visible text short, accessible name says which section ("Reset Steel members to defaults"). */
+export function createResetButton(section: string, onClick: () => void): HTMLButtonElement {
+  const b = el('button', { type: 'button', class: 'ui-button ui-reset', 'aria-label': `Reset ${section} to defaults`, title: `Put the ${section} settings back to their defaults` }, 'Reset to defaults');
+  b.addEventListener('click', onClick);
+  return b;
 }
 
 /**
@@ -20,6 +39,7 @@ export function createSchemaForm(
   schema: ParamSchema,
   values: Partial<TemplateParams>,
   onChange: (values: TemplateParams) => void,
+  options: SchemaFormOptions = {},
 ): SchemaForm {
   const current: TemplateParams = {};
   const form = el('div', { class: 'ui-form' });
@@ -64,12 +84,37 @@ export function createSchemaForm(
 
   let host: HTMLElement = form;
   let lastGroup: string | undefined;
+  const reset = (keys?: readonly string[]): void => {
+    for (const [key, spec] of Object.entries(schema.properties)) {
+      if (keys && !keys.includes(key)) continue;
+      current[key] = spec.default;
+      const f = numeric.get(key);
+      if (f) f.set(spec.default as number);
+      else setters.get(key)?.(spec.default);
+    }
+    updateVisibility();
+    onChange({ ...current });
+  };
+  const groupKeys = (group: string): string[] => Object.entries(schema.properties).filter(([, sp]) => sp.group === group).map(([k]) => k);
+  if (options.reset) {
+    const { title, keys } = options.reset;
+    const head = el('div', { class: 'ui-section-head' });
+    form.append(head);
+    head.append(el('span', { class: 'ui-section-title' }, title), createResetButton(title, () => reset(keys)));
+  }
   for (const [key, spec] of Object.entries(schema.properties)) {
     if (spec.group !== lastGroup) {
       lastGroup = spec.group;
       if (spec.group) {
         host = el('div', { class: 'ui-group' });
-        host.append(el('div', { class: 'ui-group-title' }, spec.group));
+        // The heading text stays alone in .ui-group-title; the reset button sits beside it in the heading row.
+        const head = el('div', { class: 'ui-group-head' });
+        head.append(el('div', { class: 'ui-group-title' }, spec.group));
+        if (options.resetGroups?.includes(spec.group)) {
+          const g = spec.group;
+          head.append(createResetButton(g, () => reset(groupKeys(g))));
+        }
+        host.append(head);
         form.append(host);
       } else host = form;
     }
@@ -142,6 +187,7 @@ export function createSchemaForm(
       }
       updateVisibility();
     },
+    reset,
     getErrors() {
       const out: Record<string, string> = {};
       for (const [k, f] of numeric) {

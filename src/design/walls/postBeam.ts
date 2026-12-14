@@ -18,7 +18,7 @@
 import { columnCapacity, columnRatio } from './column';
 import { beamCandidates, beamName, type BeamMaterial, type BeamSection, type BeamStyle } from './beams';
 import { checkConnection, type ConnectionDetail, type PostCombo } from './connections';
-import { postSections, type PostSection } from './posts';
+import { postSectionsFor, woodPostFixed, type PostSection } from './posts';
 import { spanDeflection, spanEnvelope, supportLoad } from './span';
 import type { SteelWallInput } from './steelPostBeam';
 import { inchesText, itemOk, worstItem, type CheckItem, type WallLoad } from './types';
@@ -47,6 +47,8 @@ export interface PostBeamInput {
   lumber: string;
   /** Post species (posts.json). */
   postSpecies: string;
+  /** Post size fixed by the user: 'auto' (the default: the smallest that passes) or a section id of posts.json ('4x4', '6x6'). Older designs have none: auto. */
+  postSize?: string;
   /** Post spacing, center to center, in. */
   postSpacing: number;
   /** Post height (the column length), in. */
@@ -125,6 +127,8 @@ export interface PostBeamDesign {
   bestByMaterial: Partial<Record<BeamMaterial, BeamRow>>;
   /** The recommended (or, if none passes, the least overstressed) beam on every post size. */
   posts: Assembly[];
+  /** The post size the user fixed ('auto' when not). */
+  postSize: string;
   /** Number of posts along a wall of the given length (set by the caller via postCount). */
   notes: string[];
 }
@@ -245,7 +249,8 @@ export function evaluateAssembly(beam: BeamSection, post: PostSection, load: Wal
 /** Size beam and posts: every candidate beam on every candidate post; the smallest that passes. */
 export function designPostBeam(load: WallLoad, input: PostBeamInput, wind?: PostWind): PostBeamDesign {
   const style: BeamStyle = input.connection === 'top' ? 'top' : 'sandwich';
-  const posts = postSections(input.postSpecies);
+  const posts = postSectionsFor(input.postSpecies, input.postSize);
+  const fixed = woodPostFixed(input.postSpecies, input.postSize);
   const beams = beamCandidates(input.lumber, style, input.material);
   const rows: BeamRow[] = beams.map((beam) => {
     let last: Assembly | null = null;
@@ -263,7 +268,7 @@ export function designPostBeam(load: WallLoad, input: PostBeamInput, wind?: Post
   const focus =
     recommended ?? rows.reduce<BeamRow | null>((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), null);
   const postRows = focus ? posts.map((p) => evaluateAssembly(focus.beam, p, load, input, wind)) : [];
-  return { input, load, rows, recommended, bestByMaterial, posts: postRows, notes: designNotes(input) };
+  return { input, load, rows, recommended, bestByMaterial, posts: postRows, postSize: fixed ? input.postSize! : 'auto', notes: designNotes(input, fixed) };
 }
 
 export function connectionName(c: ConnectionStyle): string {
@@ -290,8 +295,9 @@ export function describeAssembly(a: Assembly, input: PostBeamInput): string {
   return `Use ${beamName(a.beam, style)} on ${a.post.nominal} posts at ${feet} ft, ${how}`;
 }
 
-function designNotes(input: PostBeamInput): string[] {
+function designNotes(input: PostBeamInput, postFixed: boolean): string[] {
   const notes = [
+    ...(postFixed ? [`Post fixed by the user: ${input.postSize}. Only that post is tried; the lateral design and the connection checks do not upsize it (they report a pass or a fail). Set Auto to let the design pick the smallest post that passes.`] : []),
     'The beam is checked as a simple span between posts (conservative; a beam continuous over several posts has less moment and deflection). The trusses are point loads that can sit anywhere along the span; the worst position is used.',
     'Lateral bracing: the trusses brace the top of the beam, so the beam stability factor CL is 1.',
     'Deflection uses the apparent modulus of elasticity with no creep factor. Live load is checked alone against L/' + input.liveLimit + ' and total load against L/' + input.totalLimit + '.',

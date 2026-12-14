@@ -43,6 +43,10 @@ Wind also bends the studs, and the posts of a sheathed wall, between the floor a
 Knee-braced timber frames resist earthquakes by bending of the posts, which is not very ductile. The closest system in ASCE 7 (timber frame, cantilever column, R = 1.5) is used. This means a large design force, and that system is not permitted in Seismic Design Categories D to F. The tool still checks the frames, but sheathing the walls is the usual answer.
 :::
 
+::: tip Posts chosen by the design, or by you
+Under **Auto** the frames start from the post of the Walls & Beams design and use a bigger one when racking, the drift or the brace connections need it; the Lateral tab says "Posts: ... " and why it changed them, and the 3D view and the base plates use the post the frames end up with. If you fixed the post size (and for steel the wall) in Walls & Beams, the frames never go past your choice: they check that post and report a pass or a fail ("Post fixed at HSS 2x2x3/16 A500C by the user: fails sway column at 221%; choose a larger post or Auto."). With only the size fixed, only the wall of a steel post can still be upsized; with only the wall fixed, only the size.
+:::
+
 ::: tip Steel posts
 In Seismic Design Categories A to C, steel frames use "steel systems not specifically detailed for seismic resistance" (R = 3). In D to F, an ordinary moment frame (R = 3.5) is permitted only for one story, up to 65 ft, with a roof dead load of 20 psf or less (ASCE 7-22 12.2.5.6). The seismic detailing of AISC 341 is not checked.
 :::

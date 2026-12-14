@@ -70,7 +70,8 @@ export function lateralReportBlocks(d: LateralDesign): ReportBlock[] {
       blocks.push({ kind: 'paragraph', style: 'note', text: `Sill anchorage: ${plf(w.sill.shearPlf)} (${w.sill.combo}); anchor bolts at ${trimNumber(w.sill.maxSpacingIn, 0)} in or closer carry ${lb(w.sill.boltForceAtMax)} each at the maximum spacing.` });
     }
   } else {
-    if (d.framePost) blocks.push({ kind: 'paragraph', text: `Posts: ${d.framePost}.` });
+    if (d.framePost) blocks.push({ kind: 'paragraph', text: `Posts: ${d.framePost}${d.fixedPost ? ' (fixed by the user)' : ''}.` });
+    if (d.fixedPost) blocks.push({ kind: 'paragraph', style: d.fixedPost.ok ? 'note' : 'fail', text: d.fixedPost.note });
     blocks.push({
       kind: 'table',
       id: 'lateral-frames',

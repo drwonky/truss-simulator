@@ -41,11 +41,19 @@ Materials: dimensional lumber (2x8 to 2x12; 2, 3 or 4 plies on top; one or two p
 
 The summary reads like: "Use 3-ply 2x12 on 4x6 posts at 8 ft, on top of the post with steel T-caps (2 x 5/8 in bolts into the beam, 2 into the post)."
 
+**Post size (pick it yourself).** **Post size** is *Auto* by default: the smallest post that passes, upsized by the [lateral design](/guide/lateral) when racking needs a bigger one. Pick a size (4x4, 4x6, 6x6, 6x8 or 8x8) to use exactly that post: the wall design only tries that post, the lateral design and the connection checks do not upsize it, and the base plates and the 3D view use it. If the post is too small for the loads the checks say so (the summary and the Lateral tab show "Post fixed at ... by the user: fails sway column at 130%; choose a larger post or Auto") instead of changing it. The choice is saved with the design and listed in the report.
+
 ## Steel post and beam
 
 Set **Post and beam construction** to *Steel (HSS and W-shapes)*. The wood connection and lumber fields give way to **Steel beam shape** (rectangular HSS, W-shape, or any: the lightest of each is shown) and **HSS steel grade**. The app tries rectangular HSS beams (every wall offered for each size) and the light W-shapes W6x9, W6x12, W8x10, W8x13, W8x18, W10x12, W10x19, W12x14, W12x19 and W12x26 on square HSS posts, and recommends the **lightest beam that passes** with the lightest post that passes; the weight per foot of every candidate is shown.
 
+**Post size and wall (pick them yourself).** **Post size** (Auto, 2x2, 3x3, 4x4 or 6x6, square HSS) and **Post wall thickness** (Auto, or 16 ga, 14 ga, 13 ga, 12 ga, 11 ga, 1/8, 3/16, 1/4, 5/16, 3/8 or 1/2 in; only the walls made for the size are listed) are *Auto* by default: the lightest post that passes, upsized by the lateral design and the brace connection checks when they need a bigger one. Fix both to use exactly one section, for example HSS 2x2x3/16 for a 2x2 post whose wall you choose for buckling from experience. A fixed size with the wall on Auto is the lightest passing wall of that size; a fixed wall with the size on Auto is the lightest passing size with that wall. What you fix is never changed: the wall design, the base plates and the 3D view use it, the lateral frames check it (sway column, story drift, the brace welds or knife plate on its wall) and report a pass or a fail with a note such as "Post fixed at HSS 2x2x3/16 A500C by the user: fails sway column at 221%; choose a larger post or Auto." Only the part left on Auto can be upsized.
+
 The beam sits on top of the post on a cap plate (3/8 in A36, welded to the post). Checks (AISC 360-22): bending (with the unbraced length taken as the truss spacing, because the trusses bear on the top flange), shear, live and total deflection, web yielding and crippling under a truss and at the post, the post as a column, and the beam bearing on the cap plate. The plate bending, welds, bolts, base plate and anchors are not designed. See [steel checks](/reference/steel-checks).
+
+## Reset to defaults
+
+Each section of the form that picks materials has a **Reset to defaults** button in its heading (its accessible name says which section, for example "Reset Steel post and beam to defaults"): **Wall lumber**, **Stud wall**, **Wood or steel construction**, **Wood post and beam** (including the post size), **Steel post and beam** (including the post size and wall) and **Lateral system**. It puts only that section's fields back to their defaults, recomputes, and the result is saved and shared like any other change. The other sections, the loads and the truss are not touched. The Template tab (each lumber, steel and cut list group) and the Material & Connections tab have the same buttons.
 
 ## The sketch
 

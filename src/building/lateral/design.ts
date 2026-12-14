@@ -13,8 +13,8 @@ import type { BuildingGeometry, LateralDemand, LateralDirection } from '@/buildi
 import { getLumber, getLumberValues, getSection } from '@/data';
 import type { WallDesign, WallInput } from '@/design/walls';
 import type { Assembly } from '@/design/walls/postBeam';
-import { postSections, type PostSection } from '@/design/walls/posts';
-import { steelPostCandidates, type SteelAssembly } from '@/design/walls/steelPostBeam';
+import { postSectionsFor, woodPostFixed, type PostSection } from '@/design/walls/posts';
+import { steelPostCandidates, steelPostChoice, steelPostChoiceText, steelPostFixed, type SteelAssembly } from '@/design/walls/steelPostBeam';
 import { gableEndOf, gableEndSpacing } from '@/design/walls/postBeam';
 import { itemOk, type CheckItem, type WallLoad } from '@/design/walls/types';
 import { STEEL_E } from '@/steel/grades';
@@ -28,7 +28,7 @@ import { gableCentre, postBeamDims, wallThickness } from '@/building/wallPlane';
 import { ASD_SEISMIC, ASD_WIND, DIAPHRAGM_ASPECT, DIAPHRAGM_NAILING, getSheathing, specificGravityFactor } from './sdpws';
 import { designShearWallLine, postBaySegments, studSegments } from './shearWalls';
 import { allowableDrift, selectSeismicSystem } from './systems';
-import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, type DiaphragmCheck, type DirectionForces, type FrameAnalysis, type FrameLine, type GableEnd, type LateralDesign, type LateralWallInput, type ShearWallLine, type ShearWallSegment, type WallLineId } from './types';
+import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, type DiaphragmCheck, type DirectionForces, type FrameAnalysis, type FixedPostReport, type FrameLine, type GableEnd, type LateralDesign, type LateralWallInput, type ShearWallLine, type ShearWallSegment, type WallLineId } from './types';
 
 export interface LateralDesignInput {
   geometry: BuildingGeometry;
@@ -64,17 +64,22 @@ function woodGravityPerLb(a: Assembly | undefined, wd: WallDesign | null): numbe
   return load > 0 ? (item.ratio * CD) / 1.6 / load : 0;
 }
 
-/** The gravity post and every larger post of the same kind, as frame members. */
+/**
+ * The gravity post and every larger post of the same kind, as frame members. A post the user fixed is never upsized:
+ * a fixed wood size is the only candidate; a fixed steel size lists only heavier walls of that size, a fixed wall only
+ * heavier sizes with that wall, and both fixed nothing (the frames check the post and report a pass or a fail).
+ */
 function largerPosts(fm: Frames, walls: WallInput): Frames[] {
   const out: Frames[] = [fm];
   if (fm.post.wood) {
+    if (woodPostFixed(walls.postBeam.postSpecies, walls.postBeam.postSize)) return out;
     const base = fm.post.wood;
-    for (const p of postSections(walls.postBeam.postSpecies)) {
+    for (const p of postSectionsFor(walls.postBeam.postSpecies)) {
       if (p.A > base.A + 1e-9 && Math.min(p.t, p.w) >= Math.min(base.t, base.w) - 1e-9) out.push({ ...fm, post: { wood: p, steel: null } });
     }
   } else if (fm.post.steel) {
     const base = fm.post.steel;
-    for (const p of steelPostCandidates(walls.postBeam.steel.grade)) {
+    for (const p of steelPostCandidates(walls.postBeam.steel.grade, steelPostChoice(walls.postBeam.steel))) {
       if (p.weightPlf > base.weightPlf + 1e-9 && p.H >= base.H) out.push({ ...fm, post: { wood: null, steel: p } });
     }
   }
@@ -96,7 +101,8 @@ function frameMembers(walls: WallInput, wd: WallDesign | null): Frames | null {
   }
   const d = wd?.postBeam;
   const a = d?.recommended?.assembly ?? d?.posts.reduce<Assembly | undefined>((m, p) => (!m || p.ratio < m.ratio ? p : m), undefined);
-  const post = a?.post ?? postSections(walls.postBeam.postSpecies).find((p) => p.id === '6x6') ?? null;
+  const list = postSectionsFor(walls.postBeam.postSpecies, walls.postBeam.postSize);
+  const post = a?.post ?? (woodPostFixed(walls.postBeam.postSpecies, walls.postBeam.postSize) ? list[0] : list.find((p) => p.id === '6x6')) ?? null;
   if (!post) return null;
   const beam = a?.beam ?? null;
   return {
@@ -112,6 +118,41 @@ function frameMembers(walls: WallInput, wd: WallDesign | null): Frames | null {
 export function postPositions(length: number, spacing: number): number[] {
   const n = bayCount(length, spacing);
   return Array.from({ length: n + 1 }, (_, i) => (i * length) / n);
+}
+
+/** The checks that depend on the post: the frame post (sway column), its brace connections, the story drift (the post's stiffness) and the gable end posts. */
+const POST_ITEM = /^(post-combined|frame-drift|direct-post-|gusset-post-|gable-post)/;
+
+/**
+ * What the lateral design found for a post the user fixed (size and / or wall), or null under Auto. The design keeps to the
+ * choice (largerPosts) and only reports: which post checks pass or fail and by how much.
+ */
+export function fixedPostReport(walls: WallInput, steel: boolean, framePost: string, items: CheckItem[]): FixedPostReport | null {
+  const pb = walls.postBeam;
+  let choice: string;
+  let full: boolean;
+  if (steel) {
+    const c = steelPostChoice(pb.steel);
+    if (!steelPostFixed(c)) return null;
+    choice = steelPostChoiceText(c);
+    full = c.size !== 'auto' && c.wall !== 'auto';
+  } else {
+    if (!woodPostFixed(pb.postSpecies, pb.postSize)) return null;
+    choice = `size ${pb.postSize}`;
+    full = true;
+  }
+  const mine = items.filter((i) => POST_ITEM.test(i.id));
+  // One entry per check, the worst of the wall lines.
+  const lower = (t: string): string => `${t[0]!.toLowerCase()}${t.slice(1)}`;
+  const name = (i: CheckItem): string => (i.id === 'post-combined' ? 'sway column' : i.id === 'frame-drift' ? 'story drift' : lower(i.label.replace(/^Gable end post: /, 'gable end post ').replace(/ \([^)]*\)\s*$/, '')));
+  const worstOf = new Map<string, CheckItem>();
+  for (const i of mine.filter((x) => !itemOk(x))) if (!worstOf.has(name(i)) || i.ratio > worstOf.get(name(i))!.ratio) worstOf.set(name(i), i);
+  const fails = [...worstOf.values()].sort((a, b) => b.ratio - a.ratio);
+  const worst = mine.reduce((m, i) => Math.max(m, i.ratio), 0);
+  const pct = (r: number): string => (Number.isFinite(r) ? `${Math.round(r * 100)}%` : 'over 999%');
+  const head = full ? `post fixed at ${framePost} by the user` : `post fixed by the user (${choice}), the frames use ${framePost}`;
+  const note = fails.length > 0 ? `${head[0]!.toUpperCase()}${head.slice(1)}: fails ${fails.map((i) => `${name(i)} at ${pct(i.ratio)}`).join(', ')}; choose a larger post or Auto.` : `${head[0]!.toUpperCase()}${head.slice(1)}: passes the frame and connection checks (worst ${pct(worst)}).`;
+  return { post: framePost, choice, ok: fails.length === 0, ratio: worst, note };
 }
 
 export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
@@ -214,6 +255,8 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
   const lateral: Record<LateralDirection, LineLateral[]> = { transverse: [], longitudinal: [] };
   const bracing: LateralDesign['bracing'] = [];
   let framePost = '';
+  let framePostSize: { t: number; w: number } | null = null;
+  let fixedPost: FixedPostReport | null = null;
   const hasLateral = !!(seismic || wind);
 
   if (!frames) {
@@ -230,7 +273,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       framingG = getLumber(studLumber).G ?? 0.42;
     } else {
       const fm = frameMembers(walls, wd);
-      const post = fm?.post.wood ?? postSections(walls.postBeam.postSpecies)[0]!;
+      const post = fm?.post.wood ?? postSectionsFor(walls.postBeam.postSpecies, walls.postBeam.postSize)[0]!;
       chordE = post.E;
       chordA = post.A;
       framingG = post.G;
@@ -300,7 +343,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
     if (!fm) {
       notes.push('No post and beam design yet (no truss analysis): the knee-braced frames cannot be checked.');
     } else {
-      const woodPosts = postSections(walls.postBeam.postSpecies);
+      const woodPosts = postSectionsFor(walls.postBeam.postSpecies);
       const braces = fm.post.wood ? woodBraceCandidates(walls.stud.lumber, woodPosts) : [];
       interface FrameRun {
         frameLines: FrameLine[];
@@ -427,7 +470,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
           }
           run.lateral.push({ line: l, E: d.E, W: d.W, points: analysis.base.map((b) => ({ s: pos[Math.round(b.s / bayWidth)] ?? b.s, h: b.h, v: b.v, kind: 'post' as const })), sillAsLine: false });
           // The members of this line as the 3D view draws them: the braces and their plates are in the plane through their centre lines.
-          const dims = postBeamDims(wd, walls);
+          const dims = postBeamDims(wd, walls, fmu.post.wood ? { t: fmu.post.wood.t, w: fmu.post.wood.w } : { t: fmu.post.steel!.H, w: fmu.post.steel!.H });
           const wt = wallThickness(dims);
           const plane: FramePlane = long
             ? { offset: wt / 2, postHalf: dims.postW / 2, endInset: dims.postW / 2, postAcross: dims.postT, beamAcross: dims.beamB, beamDepth: dims.beamD }
@@ -458,6 +501,10 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       const chosenRun = best!.run;
       frameLines.push(...chosenRun.frameLines);
       framePost = best!.fm.post.wood?.label ?? best!.fm.post.steel?.label ?? '';
+      const fp = best!.fm.post;
+      framePostSize = fp.wood ? { t: fp.wood.t, w: fp.wood.w } : { t: fp.steel!.H, w: fp.steel!.H };
+      fixedPost = fixedPostReport(walls, material === 'steel', framePost, [...chosenRun.frameLines.flatMap((f) => f.items), ...(chosenRun.gablePostItems ?? [])]);
+      if (fixedPost) notes.push(fixedPost.note);
       gableEnd = buildGableEnd(chosenRun.endBeam, chosenRun.gablePostItems, framePost, frameLines.filter((f) => f.line === 'front' || f.line === 'back').every((f) => f.ok));
       for (const x of chosenRun.lateral) lateral[x.line.direction].push(x);
       bracing.push(...chosenRun.bracing);
@@ -581,7 +628,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
   const holdDowns = shearWalls.flatMap((s) => s.holdDowns);
   const summary = !hasLateral
     ? 'No wind or seismic loads yet: nothing to check.'
-    : summaryText(ok, frames, shearWalls, frameLines, system, allItems, gableEnd?.advice ?? []);
+    : summaryText(ok, frames, shearWalls, frameLines, system, allItems, [...(gableEnd?.advice ?? []), ...(fixedPost && !fixedPost.ok ? [fixedPost.note] : [])]);
   return {
     wallSystem: g.wallSystem,
     material,
@@ -595,6 +642,8 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
     gableEnd,
     diaphragm,
     framePost: framePost || null,
+    framePostSize,
+    fixedPost,
     holdDowns,
     baseReactions: reactions.merged,
     reactionsByDirection: reactions.byDirection,

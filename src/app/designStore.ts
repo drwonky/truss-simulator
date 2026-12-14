@@ -16,7 +16,9 @@ import type { HeelFixity } from '@/model/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design/steel/joints';
 import { PLATE_GRADES } from '@/steel/grades';
-import { DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, defaultWallInput, type WallInput } from '@/design/walls';
+import { DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, STEEL_POST_SIZES, defaultWallInput, type WallInput } from '@/design/walls';
+import { getPostsFile } from '@/data';
+import { STEEL_WALLS } from '@/steel';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import { defaultLateralInput, defaultLoadInputs, type LateralInput } from '@/loads';
 import { DEFAULT_FOUNDATION_INPUT, type FoundationInput } from '@/building/foundation/types';
@@ -193,6 +195,21 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
     gable.spacing = Math.min(GABLE_SPACING_MAX, Math.max(GABLE_SPACING_MIN, Number.isFinite(gable.spacing) ? gable.spacing : DEFAULT_GABLE_END.spacing));
   }
   walls.postBeam.gableEnd = gable;
+  // Post size and wall the user fixed (absent in older designs: Auto): a size or wall that does not exist falls back to Auto.
+  const pbw = walls.postBeam;
+  if (pbw.postSize !== 'auto' && !getPostsFile().sizes.some((x) => x.id === pbw.postSize)) {
+    notices.push(`Ignored "walls.postBeam.postSize": ${JSON.stringify(pbw.postSize)} is not a post size; Auto is used.`);
+    pbw.postSize = 'auto';
+  }
+  const st = pbw.steel;
+  if (st.postSize !== 'auto' && !STEEL_POST_SIZES.some((x) => x.id === st.postSize)) {
+    notices.push(`Ignored "walls.postBeam.steel.postSize": ${JSON.stringify(st.postSize)} is not a steel post size; Auto is used.`);
+    st.postSize = 'auto';
+  }
+  if (st.postWall !== 'auto' && !STEEL_WALLS.some((x) => x.id === st.postWall)) {
+    notices.push(`Ignored "walls.postBeam.steel.postWall": ${JSON.stringify(st.postWall)} is not a steel post wall; Auto is used.`);
+    st.postWall = 'auto';
+  }
 
   // Wind and seismic: absent means off (older designs); present values are merged over the defaults.
   const lateral = isObj(raw.lateral) ? normalizeLateral(raw.lateral, notices) : undefined;

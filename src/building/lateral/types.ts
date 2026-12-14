@@ -342,6 +342,19 @@ export interface ResponseSummary {
   source: 'seismic' | 'wind' | 'none';
 }
 
+/** The checks of a post the user fixed: the frame keeps to the choice and reports pass or fail. */
+export interface FixedPostReport {
+  /** The post the frames were checked with, e.g. 'HSS 2x2x3/16 A500C'. */
+  post: string;
+  /** What was fixed, in words ('size 2x2 and wall 3/16 in'). */
+  choice: string;
+  ok: boolean;
+  /** Highest use of the post checks (sway column, brace connections, gable end posts). */
+  ratio: number;
+  /** One sentence for the notes and the summary, e.g. 'Post fixed at HSS 2x2x3/16 A500C by the user: fails sway column at 130%; choose a larger post or Auto.' */
+  note: string;
+}
+
 export interface LateralDesign {
   wallSystem: WallSystem;
   material: WallMaterial;
@@ -358,6 +371,10 @@ export interface LateralDesign {
   diaphragm: DiaphragmCheck[];
   /** Knee-braced frames: the post used (the gravity post, or a larger one when racking needs it). */
   framePost: string | null;
+  /** Outside size of the frame post across the wall and along it, in (the post the 3D view draws); null when the frames are not designed. */
+  framePostSize: { t: number; w: number } | null;
+  /** What the design found for a post the user fixed (Walls & Beams: post size, wall); null under Auto and for shear walls. */
+  fixedPost: FixedPostReport | null;
   /** Hold-down and post uplift summary (every hold-down of every shear wall line). */
   holdDowns: HoldDown[];
   baseReactions: BaseReactions;

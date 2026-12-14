@@ -10,7 +10,7 @@ import { beamName, type BeamStyle } from './beams';
 import { trimNumber, withThousands } from '@/units';
 import { mostLoadedWall, wallLoads } from './loads';
 import { DEFAULT_GABLE_END, describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
-import { CAP_PLATE_THICKNESS, DEFAULT_STEEL_WALL_INPUT, describeSteelAssembly, designSteelPostBeam, type SteelAssembly, type SteelPostBeamDesign } from './steelPostBeam';
+import { CAP_PLATE_THICKNESS, DEFAULT_STEEL_WALL_INPUT, describeSteelAssembly, designSteelPostBeam, steelPostChoiceText, steelPostFixed, type SteelAssembly, type SteelPostBeamDesign } from './steelPostBeam';
 import { designStudWall, studSummary, type StudWallDesign, type StudWallInput } from './studWall';
 import { inchesText, itemShort, type WallLoad } from './types';
 import { defaultLateralInput, type LateralWallInput } from '@/building/lateral/types';
@@ -74,6 +74,7 @@ export function defaultWallInput(): WallInput {
       steel: { ...DEFAULT_STEEL_WALL_INPUT },
       lumber: 'spf-no2',
       postSpecies: 'dfl-no2',
+      postSize: 'auto',
       postSpacing: 96,
       postHeight: d.postBeam.defaultPostHeightIn,
       connection: 'top',
@@ -95,10 +96,11 @@ function steelSummary(d: SteelPostBeamDesign): string {
   if (!d.recommended) {
     const near = d.rows.reduce<SteelPostBeamDesign['rows'][number] | null>((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), null);
     const why = near ? ` The closest is ${near.beam.label} on ${near.assembly.post.label} posts at ${Math.round(near.assembly.ratio * 100)}%, limited by ${itemShort(near.assembly.governing)}.` : '';
-    return `No steel beam in the list works at ${feet} ft post spacing.${why} Try closer posts or a different shape.`;
+    const fixed = steelPostFixed(d.postChoice) ? ` The post is fixed by you (${steelPostChoiceText(d.postChoice)}): choose a larger post or Auto.` : '';
+    return `No steel beam in the list works at ${feet} ft post spacing.${why}${fixed} Try closer posts or a different shape.`;
   }
   const a = d.recommended.assembly;
-  return `${describeSteelAssembly(a, d.input)} (${Math.round(a.ratio * 100)}% used, governed by ${itemShort(a.governing)}).`;
+  return `${describeSteelAssembly(a, d.input)} (${Math.round(a.ratio * 100)}% used, governed by ${itemShort(a.governing)}${steelPostFixed(d.postChoice) ? '; post fixed by you' : ''}).`;
 }
 
 function postBeamSummary(d: PostBeamDesign): string {
@@ -108,11 +110,12 @@ function postBeamSummary(d: PostBeamDesign): string {
   if (!d.recommended) {
     const near = d.rows.reduce((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), d.rows[0]);
     const why = near ? ` The closest is ${beamName(near.beam, style)} on ${near.assembly.post.nominal} posts at ${Math.round(near.assembly.ratio * 100)}%, limited by ${itemShort(near.assembly.governing)}.` : '';
-    return `No beam in the list works at ${feet} ft post spacing with this connection.${why} Try closer posts, another connection or a different material.`;
+    const fixed = d.postSize !== 'auto' ? ` The post is fixed by you (${d.postSize}): choose a larger post or Auto.` : '';
+    return `No beam in the list works at ${feet} ft post spacing with this connection.${why}${fixed} Try closer posts, another connection or a different material.`;
   }
   const a = d.recommended.assembly;
   const pct = Math.round(a.ratio * 100);
-  return `${describeAssembly(a, d.input)} (${pct}% used, governed by ${itemShort(a.governing)}).`;
+  return `${describeAssembly(a, d.input)} (${pct}% used, governed by ${itemShort(a.governing)}${d.postSize !== 'auto' ? '; post fixed by you' : ''}).`;
 }
 
 /** Design the wall of one truss analysis. */
@@ -146,7 +149,7 @@ export function assemblyFactLines(a: Assembly, d: WallDesign): string[] {
   const style: BeamStyle = pb.input.connection === 'top' ? 'top' : 'sandwich';
   const out: string[] = [];
   out.push(`Beam: ${beamName(a.beam, style)} (${inchesText(a.beam.b)} x ${inchesText(a.beam.d)} in overall, ${trimNumber(a.beam.weight * 12, 1)} plf), spanning ${trimNumber(pb.input.postSpacing / 12, 2)} ft between posts.`);
-  out.push(`Posts: ${a.post.label} (${inchesText(a.post.t)} x ${inchesText(a.post.w)} in), ${trimNumber(pb.input.postHeight / 12, 2)} ft high, ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`);
+  out.push(`Posts: ${a.post.label} (${inchesText(a.post.t)} x ${inchesText(a.post.w)} in${pb.postSize !== 'auto' ? ', fixed by you' : ', chosen by the design'}), ${trimNumber(pb.input.postHeight / 12, 2)} ft high, ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`);
   const c = a.detail;
   if (c.kind === 'sandwich') {
     const b = c.bolts;
@@ -168,7 +171,7 @@ export function steelAssemblyFactLines(a: SteelAssembly, d: WallDesign): string[
   const b = a.beam;
   return [
     `Beam: ${b.label}, ${trimNumber(b.d, 2)} in deep x ${trimNumber(b.bw, 2)} in wide, ${trimNumber(b.weightPlf, 2)} plf (${trimNumber(b.weightPlf * (pb.input.postSpacing / 12), 1)} lb per span), spanning ${trimNumber(pb.input.postSpacing / 12, 2)} ft between posts.`,
-    `Posts: ${a.post.label}, ${trimNumber(a.post.weightPlf, 2)} plf, ${trimNumber(pb.input.postHeight / 12, 2)} ft high (${trimNumber((a.post.weightPlf * pb.input.postHeight) / 12, 1)} lb each), ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`,
+    `Posts: ${a.post.label} (${steelPostFixed(pb.postChoice) ? `fixed by you: ${steelPostChoiceText(pb.postChoice)}` : 'chosen by the design'}), ${trimNumber(a.post.weightPlf, 2)} plf, ${trimNumber(pb.input.postHeight / 12, 2)} ft high (${trimNumber((a.post.weightPlf * pb.input.postHeight) / 12, 1)} lb each), ${d.postCount} along a ${trimNumber(d.wallLength / 12, 1)} ft wall; ${n0(a.postLoad)} lb on an interior post under ${a.postLoadCombo}.`,
     `Connection: beam on top of the post with a ${CAP_PLATE_THICKNESS} in A36 cap plate the size of the post top, welded all round to the post and welded or bolted to the beam.`,
     `Steel in one span: ${trimNumber(a.weightPlf * (pb.input.postSpacing / 12), 1)} lb (beam plus one post).`,
   ];

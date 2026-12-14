@@ -127,6 +127,8 @@ export interface EndBeamSpec {
 }
 
 export interface BuildingExtras {
+  /** The post the design ends up with (the lateral design may upsize the gravity post, or the user fixed one): across the wall and along it, in. Absent: the post of the wall design. */
+  framePost?: { t: number; w: number };
   /** The gable end beam (post and beam); absent: the long-wall beam section is used, and the beam is drawn only when the gable walls have posts. */
   endBeam?: EndBeamSpec;
   footings?: FootingShape[];
@@ -242,7 +244,9 @@ function layoutOf(input: SceneInput): Layout {
     const stud = input.stud ?? DEFAULT_STUD;
     return { wt: stud.depth, stud, pb: null, longYs: evenPositions(b.length, stud.spacing, stud.thickness / 2), endXs: evenPositions(b.span, stud.spacing, stud.thickness / 2) };
   }
-  const pb = input.postBeam ?? (b.wallMaterial === 'steel' ? DEFAULT_POST_BEAM_STEEL : DEFAULT_POST_BEAM_WOOD);
+  const base = input.postBeam ?? (b.wallMaterial === 'steel' ? DEFAULT_POST_BEAM_STEEL : DEFAULT_POST_BEAM_WOOD);
+  const fp = input.extras?.framePost;
+  const pb = fp ? { ...base, postT: fp.t, postW: fp.w } : base;
   const ps = b.postSpacing && b.postSpacing > 0 ? b.postSpacing : 96;
   return { wt: wallThickness(pb), stud: null, pb, longYs: evenPositions(b.length, ps, pb.postW / 2), endXs: [] };
 }
