@@ -322,7 +322,7 @@ describe('steel open post and beam: brace end detail, 28 x 40 ft, 115 mph C, SDS
   };
   it('direct weld (the default): Chapter K checks at both ends, no plates; the post is upsized from the 13 ga tube (outside the K3 limits) and the change is reported', () => {
     const l = run('direct');
-    expect(l.framePost).toBe('HSS 6x6x3/16 A500C');
+    expect(l.framePost).toBe('HSS 4x4x1/4 A500C');
     const left = l.frames.find((f) => f.line === 'left')!;
     const ids = left.items.map((i) => i.id);
     expect(ids).toEqual(expect.arrayContaining(['direct-post-k3', 'direct-post-weld', 'direct-beam-weld']));
@@ -335,7 +335,7 @@ describe('steel open post and beam: brace end detail, 28 x 40 ft, 115 mph C, SDS
   });
   it('knife plate: plates at both ends, the plate-to-wall checks on the post and beam; the lightest post that passes', () => {
     const l = run('knife');
-    expect(l.framePost).toBe('HSS 4x4x3/8 A500C');
+    expect(l.framePost).toBe('HSS 4x4x1/4 A500C');
     const ids = l.frames.find((f) => f.line === 'front')!.items.map((i) => i.id);
     expect(ids).toEqual(expect.arrayContaining(['gusset-post-plastification', 'gusset-beam-plastification', 'gusset-post-weld', 'gusset-welds']));
     expect(l.bracing.filter((e) => e.kind === 'gusset').length).toBeGreaterThan(0);

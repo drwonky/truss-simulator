@@ -18,7 +18,9 @@
  *                the post a sway column in the wall plane below the knee: le1 = 2.4 (h - a) (NDS Appendix G
  *                Table G1, pinned base, rotation restrained but translation free at the knee; recalled, not
  *                verified online), and le = h out of plane.
- *   beam         the frame moment at the brace point adds to the gravity bending (ratios added, conservative).
+ *   beam         the frame moment adds to the gravity bending at the same section (ratios added, conservative): at the brace point
+ *                (the gravity moment there, from the beam's own load and span, is about 86% of its midspan peak for a 30 in brace leg on
+ *                an 8 ft bay), at midspan (the gravity peak, with the frame moment there) and at the post top (frame moment alone).
  * Steel (AISC 360-22):
  *   knee brace   square HSS, E3/E7 compression (K = 1, L = brace length), D2 tension: yielding on Ag and
  *                rupture on Ae = U An, An = Ag - 2 t (tg + 1/16) (slot for the gusset), U = 1 - xbar / l with
@@ -34,13 +36,21 @@
  *                fillet welds limited by the thin wall (J2.4), see steelConnections.ts
  *   post         H1 combined axial and bending, KL = 2.0 (h - a) in the wall plane (Commentary Table C-A-7.1
  *                case f), L = h out of plane, moment amplified by B2 = 1 / (1 - 1.6 P_story / P_e,story),
- *                P_e,story = 0.85 H h / Delta_H from the first-order drift (Appendix 8)
+ *                P_e,story = 0.85 H h / Delta_H from the first-order drift (Appendix 8). This is the effective length method
+ *                (Appendix 7): K from the sway buckling of the frame, B2 for the P-Delta moment. The knee is held in place and
+ *                against rotation by the rigid triangle (post stub, brace, beam) that the pinned post top, the brace and the beam
+ *                form, so the post below the knee is a column pinned at the base with its top fixed against rotation and free
+ *                to sway: K = 2.0 on h - a (theory 2.0; the stub's own rotation spring, G = a / (3 (h - a)), raises the sway
+ *                buckling K only to about 2.03). The same column has P_e = pi^2 EI / (2 (h - a))^2 = 2.47 EI / (h - a)^2; the story
+ *                P_e,story = 0.85 H h / Delta_H = 2.55 EI h / (h - a)^3 is the same order (larger by h / (h - a), the Appendix 8
+ *                formula uses the story height h), so K and B2 are consistent and K = 2.0 is kept.
  *   beam         as for wood, Mc from the beam's flexure with Lb = the truss spacing
  */
 import { getLumber, getLumberSizeFactor, getLumberValues, getSection } from '@/data';
 import { groupActionFactor, singleBoltZ } from '@/design/bolted';
 import { compressionStrength, flexuralBucklingStress, flexureStrength, interaction, tensionStrength } from '@/design/steel/member';
 import { columnCapacity } from '@/design/walls/column';
+import { loadPositions, spanEnvelope } from '@/design/walls/span';
 import type { PostSection } from '@/design/walls/posts';
 import type { SteelPost } from '@/design/walls/steelPostBeam';
 import { itemOk, type CheckItem } from '@/design/walls/types';
@@ -96,6 +106,71 @@ export function frameCases(seismicAsd: number, windAsd: number, SDS: number, pos
     out.push({ label: 'D + 0.45 W + 0.75 (Lr or S)', F: 0.75 * windAsd, P: post.D + 0.75 * Math.max(post.S, post.Lr), Pline: line.D + 0.75 * Math.max(line.S, line.Lr) });
   }
   return out;
+}
+
+/** The gravity load of a beam of a frame line: the trusses as point loads at `spacing`, free to sit anywhere, plus the beam's weight w (lb / in), over the span L between the posts. */
+export interface GravitySpan {
+  L: number;
+  spacing: number;
+  P: number;
+  w: number;
+}
+
+/** The gravity bending moment of the beam at the brace point and at midspan, each as a fraction of the beam's peak moment (the one the gravity design checks). */
+export interface GravityShape {
+  brace: number;
+  mid: number;
+}
+
+/**
+ * Gravity moment of the beam (simple span, trusses anywhere along it: the worst position at each section) at the brace point x = a and at
+ * midspan, as a fraction of the peak moment of the gravity design (span.ts, spanEnvelope). Uniform load: M(x) / Mmax = 4 x (L - x) / L^2, 0.859 at
+ * x = 30 in on 96 in. With point loads the section moment is the worst over the positions of the train, at least the uniform value for dense trusses.
+ */
+export function gravityMomentShape(span: GravitySpan, a: number): GravityShape {
+  const { L, spacing, P, w } = span;
+  const peak = spanEnvelope({ L, spacing, P, w }).M;
+  if (!(peak > 0) || !(L > 0)) return { brace: 1, mid: 1 };
+  const xs = [Math.min(a, L / 2), L / 2];
+  const mod = (v: number): number => ((v % spacing) + spacing) % spacing;
+  const phases = new Set<number>([0]);
+  for (let k = 0; k < 120; k++) phases.add((k * spacing) / 120);
+  for (const x of xs) {
+    phases.add(mod(x));
+    phases.add(mod(L - x));
+  }
+  const best = xs.map(() => 0);
+  for (const ph of phases) {
+    const loads = loadPositions(L, spacing, ph);
+    const RA = loads.reduce((t, xi) => t + (P * (L - xi)) / L, 0) + (w * L) / 2;
+    xs.forEach((x, i) => {
+      let M = RA * x - (w * x * x) / 2;
+      for (const xi of loads) if (xi < x) M -= P * (x - xi);
+      best[i] = Math.max(best[i]!, M);
+    });
+  }
+  return { brace: Math.min(1, best[0]! / peak), mid: Math.min(1, best[1]! / peak) };
+}
+
+interface BeamSectionMoment {
+  name: string;
+  /** Frame moment per lb of line force, in-lb. */
+  Mf: number;
+  /** Fraction of the gravity peak moment at the section. */
+  g: number;
+}
+
+/**
+ * The sections of the beam where the frame moment meets the gravity bending. Without a gravity shape (callers that do not know the load) the
+ * old conservative pairing is kept: the largest frame moment anywhere with the gravity peak.
+ */
+function beamSections(fa: FrameAnalysis, shape: GravityShape | undefined): BeamSectionMoment[] {
+  if (!shape) return [{ name: 'the brace point (gravity peak assumed there)', Mf: fa.beamMoment, g: 1 }];
+  return [
+    { name: 'the post top', Mf: fa.beamMomentPost, g: 0 },
+    { name: 'the brace point', Mf: fa.beamMomentBrace, g: shape.brace },
+    { name: 'midspan', Mf: fa.beamMomentMid, g: shape.mid },
+  ];
 }
 
 interface Worst {
@@ -166,7 +241,7 @@ export interface WoodFrameInput {
   post: PostSection;
   /** Beam (wood): S, Fb with size factor, and the gravity bending ratio of the wall design. */
   /** gravityPerLb: gravity bending use of the beam per lb of gravity load on a post, at CD 1.6 (0 on lines without trusses). */
-  beam: { S: number; Fb: number; label: string; gravityPerLb: number; G: number; E: number; A: number } | null;
+  beam: { S: number; Fb: number; label: string; gravityPerLb: number; G: number; E: number; A: number; shape?: GravityShape } | null;
   /** False: the beam is checked elsewhere (the gable end beam): only its width, G, E and A are used (gusset bolts). */
   beamCheck?: boolean;
   braceSize: string;
@@ -261,10 +336,13 @@ export function designWoodFrame(inp: WoodFrameInput): WoodFrameResult {
     const ratio = col.tooSlender || colIn.tooSlender || fc >= FcE1 ? Infinity : (fc / col.Fcp) ** 2 + fb / (Fb1 * (1 - fc / FcE1));
     if (ratio > pw.r) pw = { r: ratio, c: c.label, text: `fc ${psi(fc)} (${lb(P)}) against Fc' ${psi(col.Fcp)}; fb ${psi(fb)} (M ${ftlb(M)} at the knee) against Fb' ${psi(Fb1)}; FcE1 ${psi(FcE1)} with le1 = ${KE_SWAY_WOOD} x (h - a) = ${trimNumber(le1, 0)} in` };
     if (beam && inp.beamCheck !== false) {
-      const fbB = (fa.beamMoment * c.F) / beam.S;
-      const rg = beam.gravityPerLb * c.P;
-      const rb = fbB / (beam.Fb * CD_LATERAL) + rg;
-      if (rb > bw.r) bw = { r: rb, c: c.label, text: `frame moment ${ftlb(fa.beamMoment * c.F)} at the brace: fb ${psi(fbB)} against Fb' ${psi(beam.Fb * CD_LATERAL)}, plus the gravity bending use under this combination ${Math.round(rg * 100)}% (added, conservative)` };
+      const rgPeak = beam.gravityPerLb * c.P;
+      for (const sec of beamSections(fa, beam.shape)) {
+        const fbB = (sec.Mf * c.F) / beam.S;
+        const rg = rgPeak * sec.g;
+        const rb = fbB / (beam.Fb * CD_LATERAL) + rg;
+        if (rb > bw.r) bw = { r: rb, c: c.label, text: `at ${sec.name}: frame moment ${ftlb(sec.Mf * c.F)}, fb ${psi(fbB)} against Fb' ${psi(beam.Fb * CD_LATERAL)}, plus the gravity bending use there ${Math.round(rg * 100)}% (${Math.round(sec.g * 100)}% of the peak, under this combination; added, conservative)` };
+      }
     }
   }
   items.push({ id: 'post-combined', label: 'Post, bending and compression (NDS 3.9.2)', ratio: pw.r, combo: pw.c, detail: pw.text });
@@ -361,7 +439,7 @@ export interface SteelFrameInput {
   analysis: FrameAnalysis;
   cases: FrameCase[];
   post: SteelPost;
-  beam: { label: string; Mc: number; gravityPerLb: number } | null;
+  beam: { label: string; Mc: number; gravityPerLb: number; shape?: GravityShape } | null;
   /** The member the brace is welded to at its upper end (the beam, or the gable end beam): for the connection checks. */
   beamMember: SteelBeam | null;
   braceSize: string;
@@ -500,9 +578,12 @@ export function designSteelFrame(inp: SteelFrameInput): SteelFrameResult {
     const h1 = interaction(P, Pc, M, Mc);
     if (h1.value > pw.r) pw = { r: h1.value, c: c.label, text: `Pr ${lb(P)} against Pc ${lb(Pc)} (KL = ${K_SWAY_STEEL} (h - a) in plane, KL/r ${strength.KLr.toFixed(0)}); Mr ${ftlb(M)} (B2 ${B2.toFixed(2)}) against Mc ${ftlb(Mc)}; ${h1.equation}` };
     if (beam) {
-      const rg = beam.gravityPerLb * c.P;
-      const rb = (fa.beamMoment * c.F) / beam.Mc + rg;
-      if (rb > bw.r) bw = { r: rb, c: c.label, text: `frame moment ${ftlb(fa.beamMoment * c.F)} at the brace against Mc ${ftlb(beam.Mc)}, plus the gravity bending use under this combination ${Math.round(rg * 100)}% (added, conservative)` };
+      const rgPeak = beam.gravityPerLb * c.P;
+      for (const sec of beamSections(fa, beam.shape)) {
+        const rg = rgPeak * sec.g;
+        const rb = (sec.Mf * c.F) / beam.Mc + rg;
+        if (rb > bw.r) bw = { r: rb, c: c.label, text: `at ${sec.name}: frame moment ${ftlb(sec.Mf * c.F)} against Mc ${ftlb(beam.Mc)}, plus the gravity bending use there ${Math.round(rg * 100)}% (${Math.round(sec.g * 100)}% of the peak, under this combination; added, conservative)` };
+      }
     }
   }
   items.push({ id: 'post-combined', label: `Post ${post.label}, axial and bending (H1)`, ratio: pw.r, combo: pw.c, detail: pw.text });

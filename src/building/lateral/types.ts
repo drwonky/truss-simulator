@@ -36,12 +36,23 @@ export interface LateralWallInput {
   braceSize: string;
   /** Steel frames: the brace tube welded directly to the face of the post and the beam ('direct', the default), or slotted over a knife plate ('knife'). Absent in older saved designs: 'direct'. */
   braceDetail?: BraceDetail;
+  /** Serviceability wind drift limit of the knee-braced frames: the drift under the service wind (WIND_SERVICE_FACTOR x W) over the post height h must stay under h / this number (a warning only, never sizing). Absent: WIND_DRIFT_RATIO_DEFAULT. */
+  windDriftRatio?: number;
   /** Vertical elongation of the hold-down at its design load (SDPWS Eq. 4.3-1 term Delta_a), in. */
   holddownSlip: number;
 }
 
 export const BRACE_LEG_MIN = 24;
-export const BRACE_LEG_MAX = 36;
+export const BRACE_LEG_MAX = 48;
+/**
+ * Serviceability wind: 0.42 x the strength-level wind W (ASCE 7-22 Chapter 26 and 27 pressures, about the 700 year MRI for Risk Category II).
+ * The IBC permits 0.42 x the C&C wind load for deflection limits (Table 1604.3 footnote f); for Risk Category II it is about the 10 year MRI wind
+ * of the ASCE 7 Appendix C Commentary maps (Commentary CC.1.2 allows 10 to 100 year winds for drift; AISC Design Guide 3 recommends 10 or 25 years).
+ * Secondary sources, the standard text was not available.
+ */
+export const WIND_SERVICE_FACTOR = 0.42;
+/** Drift limit h / 400 (ASCE 7 Commentary CC.1.2 gives h / 600 to h / 400 as the range of past practice for frames; a choice, not a code limit). */
+export const WIND_DRIFT_RATIO_DEFAULT = 400;
 
 export function defaultLateralInput(): LateralWallInput {
   return {
@@ -218,8 +229,16 @@ export interface FrameAnalysis {
   postShear: number;
   /** Largest post axial force from overturning, per lb (+ tension). */
   postAxial: number;
-  /** Largest beam moment at a brace, per lb. */
+  /** Largest beam moment anywhere (post top, brace point, midspan), per lb. */
   beamMoment: number;
+  /**
+   * Beam frame moments per lb at the three sections where the frame moment meets the gravity bending: at the post top (gravity moment 0),
+   * at the brace points (the beam's end of each knee brace, a from the post centre) and at midspan between the two brace points of a bay
+   * (the beam is unloaded between the brace points, so the moment is linear there: the mean of the two brace point moments, signed).
+   */
+  beamMomentPost: number;
+  beamMomentBrace: number;
+  beamMomentMid: number;
   /** Largest beam axial force (the line force carried along the beam to the braces), per lb. */
   beamAxial: number;
   /** Top displacement per lb, in / lb. */
@@ -240,8 +259,28 @@ export interface FrameLine {
   /** Bolted (wood) or welded (steel) gusset at each brace end, in plain words. */
   gusset: string[];
   drift: { deltaXe: number; deltaX: number; allowable: number } | null;
+  /**
+   * Top displacement under the strength-level wind W of the line (no factor, in). It is NOT a serviceability drift: ASCE 7 does not compare
+   * it to a limit. See `serviceDrift` for the one to compare with h / N.
+   */
   windDrift: number;
+  /** Serviceability wind drift (a warning, never sizing): WIND_SERVICE_FACTOR x W through the frame; null without wind. */
+  serviceDrift: ServiceDrift | null;
   ok: boolean;
+}
+
+export interface ServiceDrift {
+  /** Top displacement under the service wind, in, and the limit h / N, in. */
+  delta: number;
+  allowable: number;
+  /** The N of h / N and the post height h, in. */
+  limitRatio: number;
+  height: number;
+  /** delta / allowable. */
+  ratio: number;
+  ok: boolean;
+  /** One sentence, e.g. 'Service wind drift (0.42 W): 0.31 in against h / 400 = 0.36 in.' */
+  text: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -373,6 +412,18 @@ export interface LateralDesign {
   framePost: string | null;
   /** Outside size of the frame post across the wall and along it, in (the post the 3D view draws); null when the frames are not designed. */
   framePostSize: { t: number; w: number } | null;
+  /**
+   * Knee-braced frames: the beam of the long wall lines (left, right) the frames use, the label of the Walls & Beams beam, or a heavier one of
+   * the same material and shape (same grade) when the knee brace moment plus the gravity bending overstress the gravity beam (the lateral
+   * design tries the next heavier beam that passes the gravity checks before moving to heavier posts; see frameBeamChanged). The gable end beams are
+   * separate (gableEnd.beam). Null when the frames are not designed.
+   */
+  frameBeam: string | null;
+  /** Width across the wall (b) and depth (d) of that beam, in, and its weight, plf. Null when the frames are not designed. */
+  frameBeamSize: { b: number; d: number } | null;
+  frameBeamPlf: number | null;
+  /** True when the frame beam is heavier than the beam of the Walls & Beams design (the cut list, the 3D view and the Walls panel still show the gravity beam until they are wired to frameBeam). */
+  frameBeamChanged: boolean;
   /** What the design found for a post the user fixed (Walls & Beams: post size, wall); null under Auto and for shear walls. */
   fixedPost: FixedPostReport | null;
   /** Hold-down and post uplift summary (every hold-down of every shear wall line). */

@@ -90,6 +90,8 @@ export function analyzeFrame(spec: FrameSpec): FrameAnalysis {
   let postAxial = 0;
   let beamMoment = 0;
   let beamAxial = 0;
+  // Signed beam moments (sagging +, the solver's convention) at the beam nodes: post tops t, brace points l / r.
+  const beamAt = new Map<string, number>();
   for (const r of out.elements) {
     if (r.element.startsWith('b') && (r.element.startsWith('bl') || r.element.startsWith('br'))) {
       braceForce = Math.max(braceForce, Math.abs(r.axial));
@@ -101,7 +103,25 @@ export function analyzeFrame(spec: FrameSpec): FrameAnalysis {
       }
     } else if (r.element.startsWith('beam')) {
       beamMoment = Math.max(beamMoment, Math.abs(r.momentI), Math.abs(r.momentJ));
+      const k = Number(r.element.slice('beam'.length));
+      const ni = beamNodes[k]!.id;
+      const nj = beamNodes[k + 1]!.id;
+      if (!beamAt.has(ni) || Math.abs(r.momentI) > Math.abs(beamAt.get(ni)!)) beamAt.set(ni, r.momentI);
+      if (!beamAt.has(nj) || Math.abs(r.momentJ) > Math.abs(beamAt.get(nj)!)) beamAt.set(nj, r.momentJ);
       beamAxial = Math.max(beamAxial, Math.abs(r.axial));
+    }
+  }
+  // The beam carries no load between the brace points of a bay (r of one post to l of the next), so the moment is linear there.
+  let beamMomentPost = 0;
+  let beamMomentBrace = 0;
+  let beamMomentMid = 0;
+  for (let i = 0; i < posts; i++) {
+    beamMomentPost = Math.max(beamMomentPost, Math.abs(beamAt.get(`t${i}`) ?? 0));
+    if (i < posts - 1) {
+      const mr = beamAt.get(`r${i}`) ?? 0;
+      const ml = beamAt.get(`l${i + 1}`) ?? 0;
+      beamMomentBrace = Math.max(beamMomentBrace, Math.abs(mr), Math.abs(ml));
+      beamMomentMid = Math.max(beamMomentMid, Math.abs((mr + ml) / 2));
     }
   }
   const disp = new Map(out.displacements.map((d) => [d.node, d]));
@@ -112,5 +132,5 @@ export function analyzeFrame(spec: FrameSpec): FrameAnalysis {
     // Force the structure applies to the footing = minus the support reaction on the structure.
     return { s: x, h: -(r?.rx ?? 0), v: -(r?.ry ?? 0) };
   });
-  return { method: 'fem', bays, bayWidth: w, height: h, leg: a, braceForce, postMoment, postShear, postAxial, beamMoment, beamAxial, driftPerLb, base };
+  return { method: 'fem', bays, bayWidth: w, height: h, leg: a, braceForce, postMoment, postShear, postAxial, beamMoment, beamMomentPost, beamMomentBrace, beamMomentMid, beamAxial, driftPerLb, base };
 }

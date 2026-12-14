@@ -14,13 +14,13 @@ import { getLumber, getLumberValues, getSection } from '@/data';
 import type { WallDesign, WallInput } from '@/design/walls';
 import type { Assembly } from '@/design/walls/postBeam';
 import { postSectionsFor, woodPostFixed, type PostSection } from '@/design/walls/posts';
-import { steelPostCandidates, steelPostChoice, steelPostChoiceText, steelPostFixed, type SteelAssembly } from '@/design/walls/steelPostBeam';
-import { gableEndOf, gableEndSpacing } from '@/design/walls/postBeam';
+import { steelPostCandidates, steelPostChoice, steelPostChoiceText, steelPostFixed, type SteelAssembly, type SteelBeamRow } from '@/design/walls/steelPostBeam';
+import { gableEndOf, gableEndSpacing, type BeamRow } from '@/design/walls/postBeam';
 import { itemOk, type CheckItem, type WallLoad } from '@/design/walls/types';
 import { STEEL_E } from '@/steel/grades';
 import { trimNumber, withThousands } from '@/units';
 import { analyzeFrame, portalBraceForce, type FrameMember } from './frameAnalysis';
-import { designSteelFrame, designWoodFrame, frameCases, GUSSET_CLEARANCE, SIDE_PLATE_T, woodBraceCandidates, type Gravity } from './frameDesign';
+import { designSteelFrame, designWoodFrame, frameCases, GUSSET_CLEARANCE, gravityMomentShape, SIDE_PLATE_T, woodBraceCandidates, type Gravity, type GravitySpan } from './frameDesign';
 import { bayCount, endBeamCandidates, gableEndBeam, gableLoads, gablePostItems, gablePosts, gableText, minimumGablePost, selectEndBeam, type EndBeamChoice } from './gableEnd';
 import { DIRECTIONS, directionForces, lineDemands, linesOf, redundancy, wallLines } from './forces';
 import { baseReactions, frameBracing, sheathingPanel, type BraceDrawing, type FramePlane, type LateralPoint, type LineGravity, type LineLateral } from './reactions';
@@ -28,7 +28,7 @@ import { postBeamDims } from '@/building/wallPlane';
 import { ASD_SEISMIC, ASD_WIND, DIAPHRAGM_ASPECT, DIAPHRAGM_NAILING, getSheathing, specificGravityFactor } from './sdpws';
 import { designShearWallLine, postBaySegments, studSegments } from './shearWalls';
 import { allowableDrift, selectSeismicSystem } from './systems';
-import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, type DiaphragmCheck, type DirectionForces, type FrameAnalysis, type FixedPostReport, type FrameLine, type GableEnd, type LateralDesign, type LateralWallInput, type ShearWallLine, type ShearWallSegment, type WallLineId } from './types';
+import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, WIND_DRIFT_RATIO_DEFAULT, WIND_SERVICE_FACTOR, type DiaphragmCheck, type DirectionForces, type FrameAnalysis, type FixedPostReport, type FrameLine, type GableEnd, type LateralDesign, type LateralWallInput, type ServiceDrift, type ShearWallLine, type ShearWallSegment, type WallLineId } from './types';
 
 export interface LateralDesignInput {
   geometry: BuildingGeometry;
@@ -53,6 +53,10 @@ interface Frames {
   steelBeam: SteelAssembly['beam'] | null;
   /** Gravity bending use of the beam per lb of post gravity load, at CD 1.6 (wood) or ASD (steel). */
   gravityPerLb: number;
+  /** The beam's gravity load (the governing bending combination of the gravity design, per truss and the beam's weight): the gravity moment at the brace point and at midspan. Null without a gravity design. */
+  gravity: Omit<GravitySpan, 'L'> | null;
+  /** Label, size (width across the wall, depth), weight (plf) of the beam, and whether it is heavier than the gravity design's. */
+  beamInfo: { label: string; b: number; d: number; plf: number; changed: boolean } | null;
 }
 
 /** Wood beam bending use per lb of post load, rescaled from its governing CD to 1.6 (bending stress is proportional to the post load). */
@@ -62,6 +66,39 @@ function woodGravityPerLb(a: Assembly | undefined, wd: WallDesign | null): numbe
   const CD = wd?.selected?.combos.find((c) => c.label === item.combo)?.CD ?? 1;
   const load = wd?.postBeam ? a.postLoad : 0;
   return load > 0 ? (item.ratio * CD) / 1.6 / load : 0;
+}
+
+/** The gravity load of the beam of an assembly: the truss reaction of its governing bending combination, the truss spacing and the beam weight (lb / in). */
+function gravityOf(item: CheckItem | undefined, wPerIn: number, load: WallLoad | undefined): Frames['gravity'] {
+  const c = load?.combos.find((x) => x.label === item?.combo);
+  return load && c && c.reaction > 0 ? { spacing: load.spacing, P: c.reaction, w: wPerIn } : null;
+}
+
+/** The members of the frames from a steel assembly of the gravity design (a beam and its lightest passing post); `base`: the gravity design's beam, to tell a heavier one. */
+function steelFrames(a: SteelAssembly, wd: WallDesign | null, base: SteelAssembly['beam'] | null): Frames {
+  const bending = a.items.find((i) => i.id === 'bending');
+  return {
+    post: { wood: null, steel: a.post },
+    beam: { E: STEEL_E * 1000, A: a.beam.A, I: a.beam.I },
+    woodBeam: null,
+    steelBeam: a.beam,
+    gravityPerLb: (bending?.ratio ?? 0) / Math.max(a.postLoad, 1),
+    gravity: gravityOf(bending, a.beam.weightPlf / 12, wd?.steelPostBeam?.load),
+    beamInfo: { label: a.beam.label, b: a.beam.bw, d: a.beam.d, plf: a.beam.weightPlf, changed: !!base && a.beam.id !== base.id },
+  };
+}
+
+function woodFrames(a: Assembly, post: PostSection, wd: WallDesign | null, base: Assembly['beam'] | null): Frames {
+  const beam = a.beam;
+  return {
+    post: { wood: post, steel: null },
+    beam: { E: beam.E, A: beam.A, I: beam.I },
+    woodBeam: beam,
+    steelBeam: null,
+    gravityPerLb: woodGravityPerLb(a, wd),
+    gravity: gravityOf(a.items.find((i) => i.id === 'bending'), beam.weight, wd?.postBeam?.load),
+    beamInfo: { label: beam.label, b: beam.b, d: beam.d, plf: beam.weight * 12, changed: !!base && beam.id !== base.id },
+  };
 }
 
 /**
@@ -86,31 +123,54 @@ function largerPosts(fm: Frames, walls: WallInput): Frames[] {
   return out;
 }
 
+/**
+ * The beams heavier than the gravity design's, lightest first: the beams of the gravity candidate list that pass the gravity checks (the
+ * rows of the wall design) with the same material and shape (steel: HSS stays HSS, W stays W; wood: the same material, so a sawn
+ * beam stays sawn), all of the one grade of the list. Each as frames with the gravity post.
+ */
+function heavierBeams(fm: Frames, wd: WallDesign | null): Frames[] {
+  if (fm.steelBeam) {
+    const d = wd?.steelPostBeam;
+    const base = fm.steelBeam;
+    if (!d?.recommended) return [];
+    return d.rows
+      .filter((r: SteelBeamRow) => r.ok && r.beam.kind === base.kind && r.beam.weightPlf > base.weightPlf + 1e-9)
+      .sort((x, y) => x.beam.weightPlf - y.beam.weightPlf)
+      .map((r) => ({ ...steelFrames(r.assembly, wd, base), post: fm.post }));
+  }
+  if (fm.woodBeam && fm.post.wood) {
+    const d = wd?.postBeam;
+    const base = fm.woodBeam;
+    if (!d?.recommended) return [];
+    return d.rows
+      .filter((r: BeamRow) => r.ok && r.beam.material === base.material && r.beam.weight > base.weight + 1e-12)
+      .sort((x, y) => x.beam.weight - y.beam.weight)
+      .map((r) => ({ ...woodFrames(r.assembly, fm.post.wood!, wd, base), post: fm.post }));
+  }
+  return [];
+}
+
 function frameMembers(walls: WallInput, wd: WallDesign | null): Frames | null {
   if (walls.postBeam.system === 'steel') {
     const d = wd?.steelPostBeam;
     const a = d?.recommended?.assembly ?? d?.posts.reduce<SteelAssembly | undefined>((m, p) => (!m || p.ratio < m.ratio ? p : m), undefined);
     if (!a) return null;
-    return {
-      post: { wood: null, steel: a.post },
-      beam: { E: STEEL_E * 1000, A: a.beam.A, I: a.beam.I },
-      woodBeam: null,
-      steelBeam: a.beam,
-      gravityPerLb: (a.items.find((i) => i.id === 'bending')?.ratio ?? 0) / Math.max(a.postLoad, 1),
-    };
+    return steelFrames(a, wd, null);
   }
   const d = wd?.postBeam;
   const a = d?.recommended?.assembly ?? d?.posts.reduce<Assembly | undefined>((m, p) => (!m || p.ratio < m.ratio ? p : m), undefined);
   const list = postSectionsFor(walls.postBeam.postSpecies, walls.postBeam.postSize);
   const post = a?.post ?? (woodPostFixed(walls.postBeam.postSpecies, walls.postBeam.postSize) ? list[0] : list.find((p) => p.id === '6x6')) ?? null;
   if (!post) return null;
-  const beam = a?.beam ?? null;
+  if (a) return woodFrames(a, post, wd, null);
   return {
     post: { wood: post, steel: null },
-    beam: beam ? { E: beam.E, A: beam.A, I: beam.I } : { E: post.E, A: post.A, I: (post.t * post.w ** 3) / 12 },
-    woodBeam: beam,
+    beam: { E: post.E, A: post.A, I: (post.t * post.w ** 3) / 12 },
+    woodBeam: null,
     steelBeam: null,
-    gravityPerLb: woodGravityPerLb(a, wd),
+    gravityPerLb: 0,
+    gravity: null,
+    beamInfo: null,
   };
 }
 
@@ -122,6 +182,25 @@ export function postPositions(length: number, spacing: number): number[] {
 
 /** The checks that depend on the post: the frame post (sway column), its brace connections, the story drift (the post's stiffness) and the gable end posts. */
 const POST_ITEM = /^(post-combined|frame-drift|direct-post-|gusset-post-|gable-post)/;
+/** The checks that depend on the beam of the long wall frames: its bending with the knee brace moment, and the brace connections to it. */
+const BEAM_ITEM = /^(beam-frame|direct-beam-|gusset-beam-)/;
+
+/** The serviceability wind drift: WIND_SERVICE_FACTOR x the drift under W, against h / N (N: the user's limit, default 400). A warning only. */
+function serviceDriftOf(driftUnderW: number, height: number, ratio: number | undefined): ServiceDrift {
+  const N = ratio !== undefined && Number.isFinite(ratio) && ratio > 0 ? ratio : WIND_DRIFT_RATIO_DEFAULT;
+  const delta = WIND_SERVICE_FACTOR * driftUnderW;
+  const allowable = height / N;
+  const ok = delta <= allowable + 1e-9;
+  return {
+    delta,
+    allowable,
+    limitRatio: N,
+    height,
+    ratio: allowable > 0 ? delta / allowable : Infinity,
+    ok,
+    text: `Service wind drift (${WIND_SERVICE_FACTOR} W): ${trimNumber(delta, 2)} in against h / ${trimNumber(N, 0)} = ${trimNumber(allowable, 2)} in${ok ? '' : ' (over the limit: a warning, the frame is not sized for it)'}.`,
+  };
+}
 
 /**
  * What the lateral design found for a post the user fixed (size and / or wall), or null under Auto. The design keeps to the
@@ -256,6 +335,10 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
   const bracing: LateralDesign['bracing'] = [];
   let framePost = '';
   let framePostSize: { t: number; w: number } | null = null;
+  let frameBeam: string | null = null;
+  let frameBeamSize: { b: number; d: number } | null = null;
+  let frameBeamPlf: number | null = null;
+  let frameBeamChanged = false;
   let fixedPost: FixedPostReport | null = null;
   const hasLateral = !!(seismic || wind);
 
@@ -385,6 +468,8 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
             gableDead = gl.wallPlf + (endBeam?.beam.weightPlf ?? 0);
           }
           const analysis: FrameAnalysis = endBeam?.analysis ?? analyzeWith(endBeam ? endBeam.beam.member : fmu.beam);
+          // The gravity bending of the beam at the brace point and at midspan, as a fraction of its peak (the beam spans the bay of this line).
+          const shape = fmu.gravity ? gravityMomentShape({ ...fmu.gravity, L: bayWidth }, a) : undefined;
           const postG: Gravity = long ? { D: (gr.D * bayWidth) / 12, S: (gr.S * bayWidth) / 12, Lr: (gr.Lr * bayWidth) / 12 } : { D: (gableDead * bayWidth) / 12, S: 0, Lr: 0 };
           const lineG: Gravity = long ? { D: (gr.D * l.length) / 12, S: (gr.S * l.length) / 12, Lr: (gr.Lr * l.length) / 12 } : { D: (gableDead * l.length) / 12, S: 0, Lr: 0 };
           const cases = frameCases(d.seismicAsd, d.windAsd, seismic?.SDS ?? 0, postG, lineG);
@@ -404,7 +489,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
               analysis,
               cases,
               post: fmu.post.wood,
-              beam: eb ? { S: 1, Fb: 1, label: eb.label, gravityPerLb: 0, G: eb.G, E: eb.member.E, A: eb.member.A } : wb ? { S: wb.S, Fb: wb.Fb * wb.sizeFactor(bayWidth / 12), label: wb.label, gravityPerLb: fmu.gravityPerLb, G: wb.G, E: wb.E, A: wb.A } : null,
+              beam: eb ? { S: 1, Fb: 1, label: eb.label, gravityPerLb: 0, G: eb.G, E: eb.member.E, A: eb.member.A } : wb ? { S: wb.S, Fb: wb.Fb * wb.sizeFactor(bayWidth / 12), label: wb.label, gravityPerLb: fmu.gravityPerLb, G: wb.G, E: wb.E, A: wb.A, ...(shape ? { shape } : {}) } : null,
               beamCheck: !eb,
               braceSize: lat.braceSize,
               braces,
@@ -425,7 +510,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
               analysis,
               cases,
               post: fmu.post.steel!,
-              beam: endBeam ? null : { label: sb.label, Mc: sb.flexure(Math.min(g.trussSpacing, bayWidth)).Mc, gravityPerLb: fmu.gravityPerLb },
+              beam: endBeam ? null : { label: sb.label, Mc: sb.flexure(Math.min(g.trussSpacing, bayWidth)).Mc, gravityPerLb: fmu.gravityPerLb, ...(shape ? { shape } : {}) },
               beamMember: endBeam?.beam.steel ?? sb,
               braceSize: lat.braceSize,
               gradeId: walls.postBeam.steel.grade,
@@ -465,6 +550,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
               gusset,
               drift,
               windDrift: analysis.driftPerLb * d.W,
+              serviceDrift: d.W > 0 ? serviceDriftOf(analysis.driftPerLb * d.W, h, lat.windDriftRatio) : null,
               ok: items.every(itemOk),
             });
           }
@@ -485,30 +571,78 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
         }
         return run;
       };
-      // The gravity post first, then larger posts until every frame line passes (racking often needs a bigger post).
-      // The beam is not changed by the lateral design, but a stiffer post takes moment out of it: when the lightest post that passes its own checks leaves the beam over its limit, a heavier post that brings the beam in is preferred.
-      let best: { fm: Frames; run: FrameRun; worst: number } | null = null;
-      let firstPost: { fm: Frames; run: FrameRun; worst: number } | null = null;
-      for (const cand of largerPosts(fm, walls)) {
-        const run = runWith(cand);
-        const postItems = [...run.frameLines.flatMap((f) => f.items.filter((i) => i.id !== 'beam-frame')), ...(run.gablePostItems ?? [])];
-        const worst = Math.max(0, ...postItems.map((i) => i.ratio));
-        if (postItems.every(itemOk)) {
-          firstPost ??= { fm: cand, run, worst };
-          if (run.frameLines.every((f) => f.items.every(itemOk))) {
-            best = { fm: cand, run, worst };
-            break;
-          }
+      // Order of the search: the gravity post and beam first. When only the beam dependent checks fail (the beam, and the brace connections to
+      // it), the next heavier beams of the gravity candidate list (same material and shape, passing the gravity checks) are tried with that post
+      // before a heavier post: a post is heavier and dearer than the same weight of beam, and the knee brace moment goes into the beam.
+      // Larger posts follow while a post fails its own checks (sway column, brace connections to the post, drift, gable end posts). Of all the
+      // combinations that pass, the one with the least weight of post and beam per bay is used (ties: the lighter post). A post the user fixed
+      // is the only post tried; its beam may still be upsized (and is reported).
+      const postList = largerPosts(fm, walls);
+      const beamList = heavierBeams(fm, wd);
+      const bayLb = (c: Frames): number => {
+        const post = c.post.steel ? (c.post.steel.weightPlf * walls.postBeam.postHeight) / 12 : (c.post.wood!.A / 144) * (walls.postBeam.postHeight / 12) * 62.4 * c.post.wood!.G * 1.12;
+        return post + (c.beamInfo?.plf ?? 0) * (postSpacing / 12);
+      };
+      interface Cand {
+        fm: Frames;
+        run: FrameRun;
+        worst: number;
+      }
+      const assess = (c: Frames): { cand: Cand; postOk: boolean; allOk: boolean } => {
+        const run = runWith(c);
+        const postItems = [...run.frameLines.flatMap((f) => f.items.filter((i) => !BEAM_ITEM.test(i.id))), ...(run.gablePostItems ?? [])];
+        return { cand: { fm: c, run, worst: Math.max(0, ...postItems.map((i) => i.ratio)) }, postOk: postItems.every(itemOk), allOk: run.frameLines.every((f) => f.items.every(itemOk)) && (run.gablePostItems ?? []).every(itemOk) };
+      };
+      let passing: (Cand & { lb: number }) | null = null;
+      let firstPost: Cand | null = null;
+      let closest: Cand | null = null;
+      for (const post of postList) {
+        // Heavier than the best combination so far even with the lightest beam: no use.
+        if (passing && bayLb(post) >= passing.lb - 1e-9) continue;
+        const r = assess(post);
+        if (!r.postOk) {
+          if (!firstPost && (!closest || r.cand.worst < closest.worst)) closest = r.cand;
           continue;
         }
-        if (!firstPost && (!best || worst < best.worst)) best = { fm: cand, run, worst };
+        firstPost ??= r.cand;
+        if (r.allOk) {
+          if (!passing || bayLb(post) < passing.lb - 1e-9) passing = { ...r.cand, lb: bayLb(post) };
+          continue;
+        }
+        for (const beam of beamList) {
+          const c: Frames = { ...post, beam: beam.beam, woodBeam: beam.woodBeam, steelBeam: beam.steelBeam, gravityPerLb: beam.gravityPerLb, gravity: beam.gravity, beamInfo: beam.beamInfo };
+          if (passing && bayLb(c) >= passing.lb - 1e-9) break;
+          const t = assess(c);
+          if (t.postOk && t.allOk) {
+            passing = { ...t.cand, lb: bayLb(c) };
+            break;
+          }
+        }
       }
-      best = firstPost && !(best && best.run.frameLines.every((f) => f.items.every(itemOk)) && best.worst <= 1) ? firstPost : best;
-      const chosenRun = best!.run;
+      let best: Cand = passing ?? firstPost ?? closest!;
+      // Nothing passes (a post the user fixed that fails its own checks, or none large enough): the beam is still the lightest of the list whose own checks pass, so the report shows the post's failure and not the beam's.
+      if (!passing) {
+        const beamOk = (r: FrameRun): boolean => r.frameLines.every((f) => f.items.filter((i) => BEAM_ITEM.test(i.id)).every(itemOk));
+        if (!beamOk(best.run)) {
+          for (const beam of beamList) {
+            const t = assess({ ...best.fm, beam: beam.beam, woodBeam: beam.woodBeam, steelBeam: beam.steelBeam, gravityPerLb: beam.gravityPerLb, gravity: beam.gravity, beamInfo: beam.beamInfo }).cand;
+            if (beamOk(t.run)) {
+              best = t;
+              break;
+            }
+          }
+        }
+      }
+      const chosenRun = best.run;
       frameLines.push(...chosenRun.frameLines);
-      framePost = best!.fm.post.wood?.label ?? best!.fm.post.steel?.label ?? '';
-      const fp = best!.fm.post;
+      framePost = best.fm.post.wood?.label ?? best.fm.post.steel?.label ?? '';
+      const fp = best.fm.post;
       framePostSize = fp.wood ? { t: fp.wood.t, w: fp.wood.w } : { t: fp.steel!.H, w: fp.steel!.H };
+      const bi = best.fm.beamInfo;
+      frameBeam = bi?.label ?? null;
+      frameBeamSize = bi ? { b: bi.b, d: bi.d } : null;
+      frameBeamPlf = bi?.plf ?? null;
+      frameBeamChanged = !!bi?.changed;
       fixedPost = fixedPostReport(walls, material === 'steel', framePost, [...chosenRun.frameLines.flatMap((f) => f.items), ...(chosenRun.gablePostItems ?? [])]);
       if (fixedPost) notes.push(fixedPost.note);
       gableEnd = buildGableEnd(chosenRun.endBeam, chosenRun.gablePostItems, framePost, frameLines.filter((f) => f.line === 'front' || f.line === 'back').every((f) => f.ok));
@@ -516,7 +650,10 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       bracing.push(...chosenRun.bracing);
       const gravityPost = fm.post.wood?.label ?? fm.post.steel?.label ?? '';
       if (framePost !== gravityPost) {
-        notes.push(`Posts: the gravity design's ${gravityPost} posts are too light for racking or for the brace connections; the frames use ${framePost} posts (${best!.worst > 1 ? 'the closest to passing: none in the list passes' : 'the lightest that passes'}).`);
+        notes.push(`Posts: the gravity design's ${gravityPost} posts are too light for racking or for the brace connections; the frames use ${framePost} posts (${best.worst > 1 ? 'the closest to passing: none in the list passes' : 'the lightest that passes'}).`);
+      }
+      if (frameBeamChanged && fm.beamInfo && bi) {
+        notes.push(`Beams: gravity ${fm.beamInfo.label}; the frames need ${bi.label} (${trimNumber(bi.plf, 1)} plf, the gravity beam is ${trimNumber(fm.beamInfo.plf, 1)} plf): the knee brace moment on top of the gravity bending overstresses the gravity beam of the long walls, and the next heavier beam that passes the gravity checks was used (before a heavier post).`);
       }
       {
         const pd = postBeamDims(wd, walls, framePostSize);
@@ -524,6 +661,8 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
         if (eccLong > 1e-6) notes.push(`The outside faces of the posts and the beams are flush at the corners, so a ${trimNumber(pd.postT, 2)} in post and a ${trimNumber(pd.beamB, 2)} in beam have centre lines ${trimNumber(eccLong, 2)} in apart. The knee braces and their plates are drawn and designed on the centre plane of the beam; the foot of the brace is ${trimNumber(eccLong, 2)} in off the centre of the post, within its face. That eccentricity (brace force component x ${trimNumber(eccLong, 2)} in, a small out-of-plane moment on the post) is not included in the post checks.`);
       }
       notes.push(
+        'Sizing order of the frames: the gravity post and beam first; when only the beam checks fail (beam bending with the knee brace moment, the brace connections to the beam), the next heavier beams of the gravity design (same material and shape) are tried before a heavier post; larger posts follow while a post fails its own checks. Of the combinations that pass, the least weight of post and beam per bay is used. A post fixed by the user is never changed, its beam may be.',
+        'Beam under the knee brace moment: the frame moment adds to the gravity bending at the same section, taken at the post top (frame moment only), at the brace point (a from the post: the gravity moment there from the beam\'s own truss loads and weight, about 86% of the peak for a uniform load with a = 30 in on an 8 ft bay) and at midspan between the brace points (gravity peak with the frame moment there, linear between the brace points). Ratios are added (conservative); the beam is a simple span of the post spacing for gravity.',
         'Knee-braced frames: every post-to-beam corner of every wall line has a 45 degree knee brace (one each side of an interior post). The long walls resist the longitudinal load; the gable end walls are framed the same way (posts at the spacing chosen for the gable end walls in Walls & Beams, or the corner posts only, a beam at the eave, knee braces) and resist the transverse load, which the roof diaphragm brings to them. The gable end beam is designed on its own (see the gable end notes). The interior trusses need no knee braces.',
         'Frame model (2D frame solver of this app, per wall line): posts pinned at the base and to the beam, a continuous beam, braces pinned at both ends. The portal method (each brace carries sqrt(2) F h / (2 n a)) is shown as a hand check; the solver gives larger forces in the end braces of multi-bay lines.',
         material === 'steel'
@@ -534,7 +673,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       );
       unverified.push(
         material === 'steel'
-          ? `Steel posts are checked as sway columns with K = 2.0 in the wall plane over the post below the knee (AISC Commentary Table C-A-7.1 case f) and B2 from the frame drift. ${lat.braceDetail === 'knife' ? 'The knife plate buckling length (2 in clearance, K = 1.2) is an assumption, not a code value; the wall plastification under the plate is AISC 360-10 Table K1.2 (K1-12), checked against the 360-10 text only (the 2016 edition refers plates on rectangular HSS to Chapter J; the 2022 text was not available). ' : 'The direct weld uses AISC 360-16 Table K3.2 and K5 (checked against the 2016 text; the 2022 numbering is the same for these tables, not verified); the end distance limit of Table K3.2A and the chord stress at the joint (U) are approximate here. '}The brace end is at the beam underside (z = the post height), the centre line to centre line leg of the frame model.`
+          ? `Steel posts are checked by the effective length method (AISC 360-22 Appendix 7) as sway columns with K = 2.0 in the wall plane over the post below the knee (Commentary Table C-A-7.1 case f: pinned base, the knee held against rotation by the rigid triangle of post stub, brace and beam, translation free; the sway buckling load of that column agrees with the story P_e,story of Appendix 8) and B2 from the frame drift (Appendix 8, R_M 0.85, alpha 1.6); the notional load of Appendix 7 for gravity-only combinations is not applied. ${lat.braceDetail === 'knife' ? 'The knife plate buckling length (2 in clearance, K = 1.2) is an assumption, not a code value; the wall plastification under the plate is AISC 360-10 Table K1.2 (K1-12), checked against the 360-10 text only (the 2016 edition refers plates on rectangular HSS to Chapter J; the 2022 text was not available). ' : 'The direct weld uses AISC 360-16 Table K3.2 and K5 (checked against the 2016 text; the 2022 numbering is the same for these tables, not verified); the end distance limit of Table K3.2A and the chord stress at the joint (U) are approximate here. '}The brace end is at the beam underside (z = the post height), the centre line to centre line leg of the frame model.`
           : 'Wood posts are checked as sway columns with Ke = 2.4 over the post below the knee (NDS Appendix G Table G1, recalled: not verified online).',
       );
     }
@@ -626,6 +765,15 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
     notes.push(`Omega0 = ${system.Omega0} applies to collectors and their connections in SDC C to F (12.10.2.1)${system.Omega0 >= 2.5 ? '; ASCE 7-22 Table 12.2-1 footnote b allows subtracting 1/2 with a flexible diaphragm (not taken)' : ''}.`);
   }
   if (wind) notes.push(`Wind: ${lb(wind.diaphragm.transverse)} transverse and ${lb(wind.diaphragm.longitudinal)} longitudinal on the roof diaphragm (nominal W, ASD 0.6 W); base shear ${lb(wind.baseShear.transverse)} and ${lb(wind.baseShear.longitudinal)}.`);
+  if (frames && wind) {
+    const sd = frameLines.filter((f) => f.serviceDrift);
+    const over = sd.filter((f) => !f.serviceDrift!.ok);
+    const worstSd = sd.reduce<FrameLine | null>((a, f) => (!a || f.serviceDrift!.ratio > a.serviceDrift!.ratio ? f : a), null);
+    notes.push(
+      `Wind drift (serviceability, a warning and not a sizing check): ${WIND_SERVICE_FACTOR} x the strength-level wind W, about the 10 year wind (IBC Table 1604.3 footnote f; ASCE 7-22 Appendix C Commentary CC.1.2 allows 10 to 100 year winds for drift), through the frame, against h / ${trimNumber(lat.windDriftRatio ?? WIND_DRIFT_RATIO_DEFAULT, 0)} (the range of past practice for frames is h / 600 to h / 400; set the limit with windDriftRatio). ${worstSd ? `Worst line: ${worstSd.name}, ${worstSd.serviceDrift!.text}` : ''}${over.length > 0 ? ` Over the limit on ${over.map((f) => f.name).join(', ')}: more or longer braces, a stiffer post or a higher limit.` : ''} The drift under the unfactored wind W of each line is also given (windDrift, strength level, for reference only).`,
+    );
+    unverified.push(`The serviceability wind factor ${WIND_SERVICE_FACTOR} and the drift limits h / 600 to h / 400 are from secondary sources (IBC 1604.3 footnote f for components and cladding, read across to frame drift; the ASCE 7-22 Appendix C text was not available); the limit is a design choice.`);
+  }
   if (!hasLateral) notes.push('No wind or seismic demand: only the gravity reactions are given.');
   unverified.push(
     'ASCE 7-22 Table 12.2-1 rows were checked against ASCE 7-05 and ASCE 7-16 transcriptions and secondary ASCE 7-22 sources; the 7-22 table text itself was not available (the timber-frame row is not confirmed for 7-22).',
@@ -654,6 +802,10 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
     diaphragm,
     framePost: framePost || null,
     framePostSize,
+    frameBeam,
+    frameBeamSize,
+    frameBeamPlf,
+    frameBeamChanged,
     fixedPost,
     holdDowns,
     baseReactions: reactions.merged,

@@ -49,12 +49,12 @@ SDPWS 2021 Table 4.3A, Sheathing grade, nominal unit shear v (plf) at 6 / 4 / 3 
 **Analysis.** Each wall line is a plane frame solved with the app's frame solver:
 
 - posts pinned at the base and pinned to a continuous beam;
-- braces pinned at both ends, 45 degrees, leg a (24 to 36 in);
+- braces pinned at both ends, 45 degrees, leg a (24 to 48 in, default a0 = 30 in; a = min(a0, bay / 2 - 1 in, h / 2));
 - a 1 lb load at the beam level, shared by tributary width.
 
-The results per lb (brace force, post moment at the knee, beam moment at the brace, overturning axial force, base reactions and drift) are scaled by each load case. The portal method is shown as a hand check: brace force = sqrt(2) F h / (2 n a). The two agree exactly for one bay. For several bays the solver gives larger forces in the end braces.
+The results per lb (brace force, post moment at the knee, beam moment at the post top, at the brace points and at midspan, overturning axial force, base reactions and drift) are scaled by each load case. The portal method is shown as a hand check: brace force = sqrt(2) F h / (2 n a). The two agree exactly for one bay. For several bays the solver gives larger forces in the end braces.
 
-**Layout.** Every post-to-beam corner of every wall line has a knee brace (one each side of an interior post). The gable end walls are framed like the long walls, with their own post spacing (the long-wall spacing, a chosen one, or corner posts only: `gableEnd` of the post and beam input, `postPositions`) and their own designed end beam (below). They take the transverse load from the roof diaphragm. If the gravity post is too light for racking, a larger post is used and reported.
+**Layout.** Every post-to-beam corner of every wall line has a knee brace (one each side of an interior post). The gable end walls are framed like the long walls, with their own post spacing (the long-wall spacing, a chosen one, or corner posts only: `gableEnd` of the post and beam input, `postPositions`) and their own designed end beam (below). They take the transverse load from the roof diaphragm. If the gravity post is too light for racking, a larger post is used and reported. Where only the beam checks fail, a heavier beam is tried first (see **Beam** below).
 
 **Wood** (NDS 2024, CD = 1.6):
 
@@ -62,7 +62,7 @@ The results per lb (brace force, post moment at the knee, beam moment at the bra
 - Brace ends: bolted between two 1/4 in A36 side plates (the gusset), one on each face of the post and of the beam, centred on the wall plane at the member half width plus half the plate thickness, in double shear (12.3, yield modes). The group action factor Cg comes from 12.3.6, and the bolts are at 45 degrees to the grain in the post and the beam.
 - Plates: checked for yielding.
 - Post: checked for combined bending and compression (3.9.2) with the sway column effective length Ke = 2.4 over the post below the knee.
-- Beam: the frame moment is added to the gravity bending.
+- Beam: the frame moment is added to the gravity bending of the beam at the same section (see **Beam** below).
 
 **Steel** (AISC 360-22):
 
@@ -85,7 +85,22 @@ The results per lb (brace force, post moment at the knee, beam moment at the bra
     - **the plate to wall weld**, limited by the thin base metal (J2.4, J4): the fillet leg matches the wall (about Fu t / (0.707 FEXX), in 1/16 in steps, at least 1/16 in) and the capacity per inch of weld is the smaller of the weld (0.6 FEXX 0.707 w / 2.00) and the wall (0.6 Fu t / 2.00). The plate thickness limit tp <= (Fu / Fy) t of K1-3 is reported, not enforced.
   - If a connection fails on a thin post wall, the item says so and gives a fix: a heavier wall on the post (the frame design already tries heavier posts first, and notes when the post differs from the gravity post), a reinforcing plate (doubler) on the member face under the brace (CIDECT Design Guide 3, as in the truss joints), or for the knife plate a through plate or an internal stiffener. A doubler is not designed here.
 - Post: H1 interaction with K = 2.0 in the wall plane (Commentary Table C-A-7.1 case f) and the B2 amplifier from the frame drift.
+  - This is the effective length method of Appendix 7: K from the sway buckling of the frame, and B2 (Appendix 8: B2 = 1 / (1 - 1.6 Pstory / Pe,story), Pe,story = 0.85 H h / Delta_H) for the P-Delta moment. The post's top is pinned to the beam, and the knee is held by the rigid triangle of post stub, brace and beam, so below the knee the post is a column pinned at the base, held against rotation at the knee and free to sway: K = 2.0 on h - a (case f). The rotation spring of the stub only raises the sway buckling K to about 2.03 (alignment chart, G = a / (3 (h - a))). The sway buckling load of that column, 2.47 EI / (h - a)^2, is of the same order as the story value 2.55 EI h / (h - a)^3 from the drift, so K and B2 are consistent and K = 2.0 is kept.
+  - Out of plane K = 1.0 on h. The notional loads of Appendix 7 for gravity-only combinations are not applied (the frames are checked under the lateral combinations).
 - Drift: Cd delta_xe / Ie against Table 12.12-1. For a moment frame in SDC D to F, the limit is divided by rho (12.12.1.1).
+- Wind drift (serviceability, a warning only, never sizing): 0.42 x the strength-level wind W through the frame, against h / N (N = `windDriftRatio`, 400 by default). The 0.42 is the IBC factor for deflection of components and cladding (Table 1604.3 footnote f); for Risk Category II it is about the 10 year wind of the ASCE 7 Appendix C Commentary maps, which Commentary CC.1.2 allows (10 to 100 years) for drift. These are secondary sources and the standard text was not available (listed as not verified). `windDrift` of a frame line is the drift under the unfactored strength-level wind and is not compared with any limit.
+
+**Beam** (the long wall beam, wood and steel). The beam is a simple span between posts for gravity, with the trusses as point loads that can sit anywhere (the worst position) and the beam's own weight, as in the Walls & Beams design. The frame moment is linear between the brace points (no load there), and the checks add the ratios (conservative) at three sections:
+
+| Section | Frame moment | Gravity moment |
+|---|---|---|
+| Post top | at the post top | none (a simple span) |
+| Brace point (a from the post) | at the brace point | the worst position of the trusses at x = a. For a uniform load M(x) / Mmax = 4 x (L - x) / L^2 = 0.859 for a = 30 in, L = 96 in |
+| Midspan | the mean of the two brace point moments (signed) | the worst position at L / 2, at most the peak |
+
+The gravity bending use of the gravity design (per lb of post load) is scaled by the section's fraction of the peak and by the gravity load of the combination. The old check added the frame moment at the brace point to the gravity peak at midspan, which do not coincide.
+
+**Search order** (Auto). The gravity post and beam first. When only the beam dependent checks fail (the beam bending with the knee brace moment, and the brace connections to the beam), the next heavier beams of the gravity candidate list (same material and shape: HSS stays HSS, W stays W, a sawn beam stays sawn; each one passing the gravity checks) are tried with that post before a heavier post. Larger posts follow while a post fails its own checks (sway column, brace connections to the post, drift, gable end posts). Of all the combinations that pass, the one with the least weight of post and beam per bay is used (ties: the lighter post). A post the user fixed is the only post tried and is never upsized; its beam can still be upsized, and when nothing passes the lightest beam whose own checks pass is shown, so the report points at the post. The result is `frameBeam`, `frameBeamSize`, `frameBeamPlf` and `frameBeamChanged` of the lateral design, next to `framePost`. The gable end beams are designed separately.
 
 ## Roof diaphragm
 

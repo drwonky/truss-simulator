@@ -141,12 +141,12 @@ describe('designBuilding: gable end posts', () => {
         expect(def.lateral.gableEnd!.mode).toBe('same');
         expect(def.lateral.gableEnd!.bays).toBe(4);
         expect(def.lateral.gableEnd!.intermediatePosts).toBe(3);
-        // Numbers of before the change: base shear V and the long wall (left) brace force.
+        // Base shear V unchanged; the long wall (left) brace force follows the frame post (4x4x1/4 now, it was 6x6x3/16 before the beam check used the gravity moment at the brace point).
         expect(def.lateral.forces.transverse.V).toBeCloseTo(kind === 'steel' ? 9023.279 : 21054.0, 0);
         expect(def.lateral.forces.transverse.rho).toBe(1);
         const left = def.lateral.frames.find((f) => f.line === 'left')!;
-        expect(left.brace.force).toBeCloseTo(kind === 'steel' ? 1814.463 : 4452, 0);
-        expect(def.lateral.framePost).toContain(kind === 'steel' ? 'HSS 6x6x3/16' : '8x8');
+        expect(left.brace.force).toBeCloseTo(kind === 'steel' ? 2036.53 : 4452, 0);
+        expect(def.lateral.framePost).toContain(kind === 'steel' ? 'HSS 4x4x1/4' : '8x8');
         expect(def.foundation.shapes).toHaveLength(18);
         expect(def.connectors.connectors.filter((c) => c.kind === (kind === 'steel' ? 'base-plate' : 'post-base'))).toHaveLength(18);
       });

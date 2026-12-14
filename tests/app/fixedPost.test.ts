@@ -192,8 +192,8 @@ describe('Auto is unchanged', () => {
     expect(none.wd.steelPostBeam!.postChoice).toEqual({ size: 'auto', wall: 'auto' });
     expect(none.b.lateral.fixedPost).toBeNull();
     const both = design(wallsOf('steel'), 'both');
-    expect(both.b.lateral.framePost).toBe('HSS 6x6x3/16 A500C');
-    expect(both.b.lateral.frames[0]!.brace.force).toBeCloseTo(1986.86, 1);
+    expect(both.b.lateral.framePost).toBe('HSS 4x4x1/4 A500C');
+    expect(both.b.lateral.frames[0]!.brace.force).toBeCloseTo(2242.04, 1);
     expect(both.b.lateral.notes.join(' ')).toContain('too light for racking or for the brace connections');
   });
 
@@ -210,12 +210,12 @@ describe('Auto is unchanged', () => {
     expect(both.b.lateral.frames[0]!.brace.force).toBeCloseTo(5548.33, 1);
   });
 
-  it('the 3D view draws the post the design ends up with when the lateral design upsizes it (6x6, not the 2x2 of gravity)', () => {
+  it('the 3D view draws the post the design ends up with when the lateral design upsizes it (4x4, not the 2x2 of gravity)', () => {
     const walls = wallsOf('steel');
     const f = design(walls, 'both');
     expect(postOf(f)).toBe('HSS 2x2x13ga A500C');
-    expect(f.b.lateral.framePost).toBe('HSS 6x6x3/16 A500C');
-    expect(scenePost(f, walls).slice(0, 2)).toEqual([6, 6]);
+    expect(f.b.lateral.framePost).toBe('HSS 4x4x1/4 A500C');
+    expect(scenePost(f, walls).slice(0, 2)).toEqual([4, 4]);
   });
 });
 

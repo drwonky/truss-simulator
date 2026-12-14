@@ -22,7 +22,7 @@ Open **Lateral system** under the wall settings on the Walls & Beams tab.
 | Shear wall edge nailing | The nail spacing at the panel edges: 6, 4, 3 or 2 in. **Auto** picks the widest spacing that passes. The least nailing that passes is shown either way. |
 | Openings | The share of each wall taken by doors and windows. Only the full-height wall at each end of the line counts. |
 | Roof diaphragm | Unblocked or blocked roof sheathing (blocking between the trusses under the panel edges is stronger). |
-| Knee brace leg | 24 to 36 in (default 30 in). A longer brace is less loaded but takes more room. |
+| Knee brace leg | 24 to 48 in (default 30 in). A longer brace is less loaded but takes more room. The leg is limited to half the post spacing less 1 in and to half the post height, so 8 ft posts use at most 47 in. |
 | Knee brace size | Wood brace size, or **Auto** for the lightest that passes. Steel frames always pick the lightest HSS that passes. |
 
 ## The results
@@ -32,7 +32,7 @@ The lateral view shows the following:
 - **The seismic system** and its factors R, Omega0 and Cd from ASCE 7-22 Table 12.2-1. It also says whether that system is permitted for your Seismic Design Category and height.
 - **The load on each wall line**, wind against seismic, and which one governs.
 - **Shear walls**: unit shear against the allowable value, the nailing, hold-down forces at the ends of each segment, the sill anchor bolt load, and the story drift.
-- **Knee-braced frames**: brace force and checks, the brace ends (the side plates and bolts, the direct weld, or the knife plate and its welds), the post (bending and compression together), the long wall beam, and the drift.
+- **Knee-braced frames**: brace force and checks, the brace ends (the side plates and bolts, the direct weld, or the knife plate and its welds), the post (bending and compression together), the long wall beam, and the drift. The seismic drift is checked against the code limit. The wind drift is a warning only (see below).
 - **The gable end wall**: the posts between the corners, the gable end beam and its checks, and the gable end posts (see below).
 - **The roof diaphragm**: unit shear against the table value, and its length to width ratio.
 - **Notes**, and a list of **values not verified** against the code text.
@@ -45,6 +45,14 @@ Knee-braced timber frames resist earthquakes by bending of the posts, which is n
 
 ::: tip Posts chosen by the design, or by you
 Under **Auto** the frames start from the post of the Walls & Beams design and use a bigger one when racking, the drift or the brace connections need it; the Lateral tab says "Posts: ... " and why it changed them, and the 3D view and the base plates use the post the frames end up with. If you fixed the post size (and for steel the wall) in Walls & Beams, the frames never go past your choice: they check that post and report a pass or a fail ("Post fixed at HSS 2x2x3/16 A500C by the user: fails sway column at 221%; choose a larger post or Auto."). With only the size fixed, only the wall of a steel post can still be upsized; with only the wall fixed, only the size.
+:::
+
+::: tip Beams chosen by the design
+The frame moment from the knee braces adds to the gravity bending of the long wall beam, and the beam is checked at three sections: at the post top (frame moment alone), at the brace point (the frame moment there plus the gravity moment at that section, which is about 86% of the peak for 30 in on an 8 ft bay) and at midspan (the gravity peak plus the frame moment there). Under **Auto**, when only the beam checks fail, the design tries the next heavier beam of the Walls & Beams list (the same material and shape, one that passes the gravity checks) before it tries a heavier post. Of the combinations that pass, the one with the least weight of post and beam per bay is used. The Lateral tab says so ("Beams: gravity HSS 2x6x13ga A36; the frames need HSS 2x6x12ga A36"). A post you fixed is never changed; its beam can still be made heavier.
+:::
+
+::: tip Wind drift
+The wind drift is not part of the sizing. ASCE 7 gives no wind drift limit. The Lateral tab shows the drift under the service wind, 0.42 times the strength-level wind (about the 10 year wind), against a limit of h / 400, and warns when it is over. The limit is the `windDriftRatio` of the lateral settings (400 by default; 600 to 400 is the range of practice). The drift under the unfactored strength-level wind is also reported for reference.
 :::
 
 ::: tip Steel posts
