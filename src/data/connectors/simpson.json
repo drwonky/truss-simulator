@@ -1,0 +1,4892 @@
+{
+ "provenance": {
+  "title": "Simpson Strong-Tie wood construction connector catalog (subset for the truss simulator)",
+  "transcribed": "2026-12",
+  "disclaimer": "Educational data transcribed from Simpson Strong-Tie published catalog pages and ICC-ES evaluation reports listed under sources. It is NOT a substitute for the current Simpson Strong-Tie Wood Construction Connectors catalog (C-C-2026 at the time of writing) or the governing code report (ICC-ES ESR / IAPMO UES). Values change between catalog editions; each product carries the edition it was read from. Check every value, the installation requirements (fasteners, member sizes, edge distances, concrete strength, special inspection) and the load direction definitions against the current catalog and the code report before using any result, and have the design reviewed by a licensed engineer.",
+  "durationNote": "Tabulated at the 160 load duration (wind and earthquake, no further increase) unless the allowable carries duration \"100\" or \"fixed\". 160 values are divided by 1.6 and multiplied by the duration factor CD for combinations without wind or earthquake; \"fixed\" values are never adjusted.",
+  "speciesNote": "dfsp = Douglas fir-larch and southern pine; spf = spruce-pine-fir and hemlock-fir. Where a product row has no spf value the selection code applies the 0.86 SPF/HF factor and flags it as assumed.",
+  "spfFallbackFactor": 0.86,
+  "esrReports": {
+   "ESR-2611": "SSTB, SB and SABR cast-in-place anchor bolts (read, April 2026 reissue)"
+  },
+  "esrHints": "ESR numbers of other products were not read and are left out of the entries; the catalog lists the code report per product (IBC, FL, LA columns).",
+  "kneeBraceHardware": "Simpson Strong-Tie has no standard knee-brace or gusset hardware for wood post-and-beam in the catalog sections used here; none is included."
+ },
+ "sources": {
+  "cc2021-hdu": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, HDU/DTT Holdowns",
+   "url": "https://www.fastenersplus.com/cdn/shop/files/HDU-DTT-Load-Table.pdf",
+   "catalog": "C-C-2021"
+  },
+  "cc2026-hdue": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2026, HDUE/DTT Holdowns (product data)",
+   "url": "https://www.buildsite.com/pdf/simpsonstrongtie/HDUEDTT-Holdowns-Product-Data-2970128.pdf",
+   "catalog": "C-C-2026"
+  },
+  "cc2026-htt": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2026, LTT/HTT/HTTH Tension Ties (product data)",
+   "url": "https://www.buildsite.com/pdf/simpsonstrongtie/LTTHTTHTTH-Tension-Ties-Product-Data-2970292.pdf",
+   "catalog": "C-C-2026"
+  },
+  "cc2021-htsp": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, H/TSP Seismic and Hurricane Ties",
+   "url": "https://fastenersplus.com/cdn/shop/files/H-TSP_Seismic_and_Hurricane_Ties.pdf",
+   "catalog": "C-C-2021"
+  },
+  "cc2021-lts": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, LTS/MTS/HTS Twist Straps",
+   "url": "https://www.fastenersplus.com/cdn/shop/files/LTS_MTS_HTS_Load_Tables.pdf",
+   "catalog": "C-C-2021"
+  },
+  "cc2026-a35": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2026, LTP4/LTP5/A34/A35 Framing Angles and Plates (product data)",
+   "url": "https://www.buildsite.com/pdf/simpsonstrongtie/LTP4LTP5A34A35-Framing-Angles-Plates-Product-Data-2969626.pdf",
+   "catalog": "C-C-2026"
+  },
+  "esr2611": {
+   "title": "ICC-ES ESR-2611 (reissued April 2026), Simpson Strong-Tie SSTB, SB and SABR cast-in-place anchor bolts, Tables 1 and 2",
+   "url": "https://www.floridabuilding.org/upload/PR_Tech_Docs/FL13628_R9_AE_ESR-2611 CIP Anchor Bolts Nov 2026.pdf",
+   "catalog": "ESR-2611"
+  },
+  "cc2021-sstb": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, SSTB Anchor Bolt (stem wall, slab and CMU tables)",
+   "url": "https://www.fastenersplus.com/cdn/shop/files/SSTB_Anchor_Bolt.pdf",
+   "catalog": "C-C-2021"
+  },
+  "cc2024-masa": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2024, MASA/MASAP Mudsill Anchors",
+   "url": "https://www.fastenersplus.com/cdn/shop/files/masa_-_masap_product_guide.pdf",
+   "catalog": "C-C-2024"
+  },
+  "cc2021-aba": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, ABA/ABU/ABW Adjustable and Standoff Post Bases",
+   "url": "https://cdn.shopify.com/s/files/1/0761/8854/9424/files/ABA_ABU_ABW_Adjustable_and_Standoff_Post_Bases.pdf",
+   "catalog": "C-C-2021"
+  },
+  "cc2021-cbsq": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, CBS/CBSQ Column Bases",
+   "url": "https://www.fastenersplus.com/cdn/shop/files/CBSQ_Load_Tables.pdf",
+   "catalog": "C-C-2021"
+  },
+  "cc2021-bc": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, BC/BCS Post Caps",
+   "url": "https://www.fastenersplus.com/cdn/shop/files/BC-BCS_Post_Caps.pdf",
+   "catalog": "C-C-2021"
+  },
+  "cc2021-ccq": {
+   "title": "Simpson Strong-Tie Wood Construction Connectors C-C-2021, CCQ/ECCQ Column Caps",
+   "url": "https://www.fastenersplus.com/cdn/shop/files/CCQ_ECCQ_Load_Table.pdf",
+   "catalog": "C-C-2021"
+  }
+ },
+ "products": [
+  {
+   "id": "H1",
+   "model": "H1",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, truss to double top plate",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "productPage": "https://strongtie.com/seismicandhurricaneties_strapsandties/h1a_htie/p/h1a",
+   "variants": [
+    {
+     "id": "H1",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 4,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 480,
+       "spf": 425
+      },
+      "f1": {
+       "dfsp": 510,
+       "spf": 440
+      },
+      "f2": {
+       "dfsp": 190,
+       "spf": 165
+      }
+     }
+    },
+    {
+     "id": "H1-short-nails",
+     "label": "H1 with 0.131 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 4,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 455,
+       "spf": 370
+      },
+      "f1": {
+       "dfsp": 510,
+       "spf": 440
+      },
+      "f2": {
+       "dfsp": 190,
+       "spf": 165
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Listed page is the H1A page of the same hurricane-tie family; the H1 row of the C-C-2021 table is used."
+   ]
+  },
+  {
+   "id": "H2A",
+   "model": "H2A",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, truss to plate and stud",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "variants": [
+    {
+     "id": "H2A",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 2,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "plates"
+      },
+      {
+       "qty": 5,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "studs"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 525,
+       "spf": 495
+      },
+      "f1": {
+       "dfsp": 130,
+       "spf": 130
+      },
+      "f2": {
+       "dfsp": 55,
+       "spf": 55
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "H2.5A",
+   "model": "H2.5A",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, truss to double top plate (the common residential tie)",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "productPage": "https://strongtie.com/seismicandhurricaneties_strapsandties/h25a_htie/p/h25a",
+   "variants": [
+    {
+     "id": "H2.5A",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 5,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 700,
+       "spf": 615
+      },
+      "f1": {
+       "dfsp": 110,
+       "spf": 110
+      },
+      "f2": {
+       "dfsp": 110,
+       "spf": 110
+      }
+     }
+    },
+    {
+     "id": "H2.5A-short-nails",
+     "label": "H2.5A with 0.131 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 5,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 625,
+       "spf": 540
+      },
+      "f1": {
+       "dfsp": 110,
+       "spf": 110
+      },
+      "f2": {
+       "dfsp": 110,
+       "spf": 110
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Southern pine uplift 730 lb with 0.131 x 2-1/2 nails (footnote 7).",
+    "Stud to bottom plate installation uplift 390 lb (DF/SP), SPF/HF x 0.86 (footnote 3)."
+   ]
+  },
+  {
+   "id": "H2.5T",
+   "model": "H2.5T",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, right/left versions for truss",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "variants": [
+    {
+     "id": "H2.5T",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 5,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 590,
+       "spf": 565
+      },
+      "f1": {
+       "dfsp": 135,
+       "spf": 135
+      },
+      "f2": {
+       "dfsp": 145,
+       "spf": 145
+      }
+     }
+    },
+    {
+     "id": "H2.5T-short-nails",
+     "label": "H2.5T with 0.131 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 5,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 480,
+       "spf": 475
+      },
+      "f1": {
+       "dfsp": 135,
+       "spf": 135
+      },
+      "f2": {
+       "dfsp": 145,
+       "spf": 145
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "H3",
+   "model": "H3",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "variants": [
+    {
+     "id": "H3",
+     "fasteners": [
+      {
+       "qty": 4,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 4,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 400,
+       "spf": 365
+      },
+      "f1": {
+       "dfsp": 210,
+       "spf": 180
+      },
+      "f2": {
+       "dfsp": 170,
+       "spf": 145
+      }
+     }
+    },
+    {
+     "id": "H3-short-nails",
+     "label": "H3 with 0.131 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 4,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 4,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 400,
+       "spf": 290
+      },
+      "f1": {
+       "dfsp": 210,
+       "spf": 180
+      },
+      "f2": {
+       "dfsp": 170,
+       "spf": 145
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "H8",
+   "model": "H8",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, truss to double top plate with 0.148 nails",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "productPage": "https://strongtie.com/seismicandhurricaneties_strapsandties/h8_htie/p/h8",
+   "variants": [
+    {
+     "id": "H8",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 5,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 780,
+       "spf": 710
+      },
+      "f1": {
+       "dfsp": 95,
+       "spf": 95
+      },
+      "f2": {
+       "dfsp": 90,
+       "spf": 90
+      }
+     }
+    },
+    {
+     "id": "H8-short-nails",
+     "label": "H8 with 0.131 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 5,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 630,
+       "spf": 510
+      },
+      "f1": {
+       "dfsp": 95,
+       "spf": 95
+      },
+      "f2": {
+       "dfsp": 90,
+       "spf": 90
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Stud to bottom plate installation uplift 310 lb (DF/SP), SPF/HF x 0.86 (footnote 3)."
+   ]
+  },
+  {
+   "id": "H10A",
+   "model": "H10A",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, truss to double top plate (higher uplift and lateral); straight installation",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "productPage": "https://strongtie.com/seismicandhurricaneties_strapsandties/h10a_htie/p/h10a",
+   "variants": [
+    {
+     "id": "H10A",
+     "fasteners": [
+      {
+       "qty": 9,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 9,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1040,
+       "spf": 1015
+      },
+      "f1": {
+       "dfsp": 565,
+       "spf": 485
+      },
+      "f2": {
+       "dfsp": 285,
+       "spf": 285
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Field bent for slopes up to 6:12: uplift 780 DF/SP, 760 SPF/HF, F1 590 / 505, F2 285 (use 75% of table uplift, bend one time only).",
+    "Southern pine uplift 1,105 lb (footnote 7)."
+   ]
+  },
+  {
+   "id": "H10S",
+   "model": "H10S",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, truss to plate and stud",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "variants": [
+    {
+     "id": "H10S",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 8,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "plates"
+      },
+      {
+       "qty": 8,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "studs"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 910,
+       "spf": 785
+      },
+      "f1": {
+       "dfsp": 660,
+       "spf": 570
+      },
+      "f2": {
+       "dfsp": 215,
+       "spf": 185
+      }
+     }
+    },
+    {
+     "id": "H10S-short-nails",
+     "label": "H10S with 0.131 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 8,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "plates"
+      },
+      {
+       "qty": 8,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "studs"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 550,
+       "spf": 475
+      },
+      "f1": {
+       "dfsp": 660,
+       "spf": 570
+      },
+      "f2": {
+       "dfsp": 215,
+       "spf": 185
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Stud offset up to 1 in reduces uplift to 890 lb DF/SP, 765 lb SPF (footnote 9)."
+   ]
+  },
+  {
+   "id": "H10A-2",
+   "model": "H10A-2",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, high capacity",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "variants": [
+    {
+     "id": "H10A-2",
+     "fasteners": [
+      {
+       "qty": 9,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 9,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1080,
+       "spf": 930
+      },
+      "f1": {
+       "dfsp": 680,
+       "spf": 585
+      },
+      "f2": {
+       "dfsp": 260,
+       "spf": 225
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "H11Z",
+   "model": "H11Z",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, ZMAX",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "variants": [
+    {
+     "id": "H11Z",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "0.162 x 2-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 6,
+       "type": "0.162 x 2-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 830,
+       "spf": 715
+      },
+      "f1": {
+       "dfsp": 525,
+       "spf": 450
+      },
+      "f2": {
+       "dfsp": 760,
+       "spf": 655
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "H14",
+   "model": "H14",
+   "family": "truss-tie",
+   "description": "Hurricane tie, 18 ga, highest capacity of the H series",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-htsp",
+    "page": 277
+   },
+   "variants": [
+    {
+     "id": "H14-13",
+     "label": "H14 with (12) truss + (13) plate nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 13,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1275,
+       "spf": 1050
+      },
+      "f1": {
+       "dfsp": 725,
+       "spf": 480
+      },
+      "f2": {
+       "dfsp": 285,
+       "spf": 245
+      }
+     }
+    },
+    {
+     "id": "H14-15",
+     "label": "H14 with (12) truss + (15) plate nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.131 x 1-1/2 nail",
+       "to": "truss/rafter"
+      },
+      {
+       "qty": 15,
+       "type": "0.131 x 2-1/2 nail",
+       "to": "plates"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1340,
+       "spf": 1050
+      },
+      "f1": {
+       "dfsp": 670,
+       "spf": 480
+      },
+      "f2": {
+       "dfsp": 230,
+       "spf": 230
+      }
+     }
+    }
+   ],
+   "notes": [
+    "The C-C-2021 table prints an SPF/HF F2 of 245 lb on the (15)-nail row, above the DF/SP value 230 lb: capped at 230 lb here (check the catalog)."
+   ]
+  },
+  {
+   "id": "LTS12",
+   "model": "LTS12",
+   "family": "twist-strap",
+   "description": "LTS12 twist strap, 18 ga, 12 in long (half the nails in each member)",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/lts_strap/p/lts",
+   "variants": [
+    {
+     "id": "LTS12-3",
+     "label": "LTS12 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 660,
+       "spf": 570
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "LTS12-1.5",
+     "label": "LTS12 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 645,
+       "spf": 515
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "LTS16",
+   "model": "LTS16",
+   "family": "twist-strap",
+   "description": "LTS16 twist strap, 18 ga, 16 in long (half the nails in each member)",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/lts_strap/p/lts",
+   "variants": [
+    {
+     "id": "LTS16-3",
+     "label": "LTS16 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 660,
+       "spf": 570
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "LTS16-1.5",
+     "label": "LTS16 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 645,
+       "spf": 515
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "LTS20",
+   "model": "LTS20",
+   "family": "twist-strap",
+   "description": "LTS20 twist strap, 18 ga, 20 in long (half the nails in each member)",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/lts_strap/p/lts",
+   "variants": [
+    {
+     "id": "LTS20-3",
+     "label": "LTS20 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 660,
+       "spf": 570
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "LTS20-1.5",
+     "label": "LTS20 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 645,
+       "spf": 515
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "MTS12",
+   "model": "MTS12",
+   "family": "twist-strap",
+   "description": "MTS12 twist strap, 16 ga, 12 in long (half the nails in each member)",
+   "gauge": 16,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/mts_strap/p/mts",
+   "variants": [
+    {
+     "id": "MTS12-3",
+     "label": "MTS12 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "MTS12-1.5",
+     "label": "MTS12 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "MTS16",
+   "model": "MTS16",
+   "family": "twist-strap",
+   "description": "MTS16 twist strap, 16 ga, 16 in long (half the nails in each member)",
+   "gauge": 16,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/mts_strap/p/mts",
+   "variants": [
+    {
+     "id": "MTS16-3",
+     "label": "MTS16 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "MTS16-1.5",
+     "label": "MTS16 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "MTS20",
+   "model": "MTS20",
+   "family": "twist-strap",
+   "description": "MTS20 twist strap, 16 ga, 20 in long (half the nails in each member)",
+   "gauge": 16,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/mts_strap/p/mts",
+   "variants": [
+    {
+     "id": "MTS20-3",
+     "label": "MTS20 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "MTS20-1.5",
+     "label": "MTS20 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "MTS24C",
+   "model": "MTS24C",
+   "family": "twist-strap",
+   "description": "MTS24C twist strap, 16 ga, 24 in long (half the nails in each member)",
+   "gauge": 16,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/mts_strap/p/mts",
+   "variants": [
+    {
+     "id": "MTS24C-3",
+     "label": "MTS24C with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "MTS24C-1.5",
+     "label": "MTS24C with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "MTS30",
+   "model": "MTS30",
+   "family": "twist-strap",
+   "description": "MTS30 twist strap, 16 ga, 30 in long (half the nails in each member)",
+   "gauge": 16,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/mts_strap/p/mts",
+   "variants": [
+    {
+     "id": "MTS30-3",
+     "label": "MTS30 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "MTS30-1.5",
+     "label": "MTS30 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 990,
+       "spf": 850
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "HTS16",
+   "model": "HTS16",
+   "family": "twist-strap",
+   "description": "HTS16 twist strap, 14 ga, 16 in long (half the nails in each member)",
+   "gauge": 14,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/hts_strap/p/hts",
+   "variants": [
+    {
+     "id": "HTS16-3",
+     "label": "HTS16 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "HTS16-1.5",
+     "label": "HTS16 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "HTS20",
+   "model": "HTS20",
+   "family": "twist-strap",
+   "description": "HTS20 twist strap, 14 ga, 20 in long (half the nails in each member)",
+   "gauge": 14,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/hts_strap/p/hts",
+   "variants": [
+    {
+     "id": "HTS20-3",
+     "label": "HTS20 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "HTS20-1.5",
+     "label": "HTS20 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "HTS24",
+   "model": "HTS24",
+   "family": "twist-strap",
+   "description": "HTS24 twist strap, 14 ga, 24 in long (half the nails in each member)",
+   "gauge": 14,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/hts_strap/p/hts",
+   "variants": [
+    {
+     "id": "HTS24-3",
+     "label": "HTS24 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "HTS24-1.5",
+     "label": "HTS24 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "HTS30",
+   "model": "HTS30",
+   "family": "twist-strap",
+   "description": "HTS30 twist strap, 14 ga, 30 in long (half the nails in each member)",
+   "gauge": 14,
+   "source": {
+    "ref": "cc2021-lts",
+    "page": 283
+   },
+   "productPage": "https://strongtie.com/twiststraps_specialtystraps/hts_strap/p/hts",
+   "variants": [
+    {
+     "id": "HTS30-3",
+     "label": "HTS30 with 0.148 x 3 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    },
+    {
+     "id": "HTS30-1.5",
+     "label": "HTS30 with 0.148 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1415,
+       "spf": 1215
+      },
+      "f1": {
+       "dfsp": 75,
+       "spf": 75
+      },
+      "f2": {
+       "dfsp": 125,
+       "spf": 125
+      }
+     }
+    }
+   ],
+   "notes": [
+    "F1 = 75 lb and F2 = 125 lb only when the first seven nail holes on each side of the bend are filled with 0.148 x 1-1/2 minimum nails (footnote 6)."
+   ]
+  },
+  {
+   "id": "LTP4",
+   "model": "LTP4",
+   "family": "lateral-clip",
+   "description": "Lateral tie plate, 20 ga: shear transfer from the top plate to rim board or blocking (diaphragm to wall), may be installed over sheathing",
+   "gauge": 20,
+   "source": {
+    "ref": "cc2026-a35",
+    "page": 310
+   },
+   "variants": [
+    {
+     "id": "LTP4-nails",
+     "label": "LTP4 with (12) 0.131 x 1-1/2 nails",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.131 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "lateralG": {
+       "dfsp": 715,
+       "spf": 615
+      },
+      "lateralH": {
+       "dfsp": 525,
+       "spf": 450
+      }
+     }
+    },
+    {
+     "id": "LTP4-SD",
+     "label": "LTP4 with (12) #9 x 1-1/2 SD screws",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "#9 x 1-1/2 SD screw"
+      }
+     ],
+     "allowable": {
+      "lateralG": {
+       "dfsp": 910,
+       "spf": 780
+      },
+      "lateralH": {
+       "dfsp": 800,
+       "spf": 690
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Direction G / H as drawn in the catalog; the smaller of the two is used when the direction is unknown.",
+    "Over 3/8 in sheathing with tabulated fasteners 0.72 of the load, over 1/2 in 0.64; 0.131 x 2-1/2 nails or #9 x 2-1/2 SD screws give the full load (footnote 3)."
+   ]
+  },
+  {
+   "id": "A35",
+   "model": "A35",
+   "family": "lateral-clip",
+   "description": "Framing angle, 18 ga, truss or joist to top plate (type of connection 4 of the catalog table)",
+   "gauge": 18,
+   "source": {
+    "ref": "cc2026-a35",
+    "page": 310
+   },
+   "productPage": "https://strongtie.com/framinganglesandplates_anglesandplates/a35_angle/p/a35",
+   "variants": [
+    {
+     "id": "A35-4",
+     "label": "A35 (12) 0.131 x 1-1/2 nails, connection type 4",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.131 x 1-1/2 nail"
+      }
+     ],
+     "allowable": {
+      "f1": {
+       "dfsp": 650,
+       "spf": 560
+      },
+      "f2": {
+       "dfsp": 670,
+       "spf": 575
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Connectors are required on both sides to achieve F2 in both directions (footnote 5).",
+    "The row-to-figure mapping of the catalog table (type 4) was read from the text table; check the figure for the framing condition."
+   ]
+  },
+  {
+   "id": "HDUE3-SDS3",
+   "model": "HDUE3-SDS3",
+   "family": "holddown",
+   "description": "HDUE hold-down, 14 ga (replaces HDU2)",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "HDUE3-SDS3-1",
+     "label": "HDUE3-SDS3 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 7,
+       "type": "1/4 x 3 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.127,
+     "footprint": {
+      "width": 2.875,
+      "length": 3.375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 3790,
+       "spf": 3340
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HDUE5-SDS3",
+   "model": "HDUE5-SDS3",
+   "family": "holddown",
+   "description": "HDUE hold-down, 14 ga (replaces HDU4)",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "HDUE5-SDS3-1",
+     "label": "HDUE5-SDS3 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 10,
+       "type": "1/4 x 3 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.146,
+     "footprint": {
+      "width": 2.875,
+      "length": 3.375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 5375,
+       "spf": 4700
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HDUE7-SDS3",
+   "model": "HDUE7-SDS3",
+   "family": "holddown",
+   "description": "HDUE hold-down, 14 ga (replaces HDU5)",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "HDUE7-SDS3-1",
+     "label": "HDUE7-SDS3 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 13,
+       "type": "1/4 x 3 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.154,
+     "footprint": {
+      "width": 2.875,
+      "length": 3.375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 7015,
+       "spf": 6030
+      }
+     }
+    }
+   ],
+   "notes": [
+    "The tabulated 7,015 lb exceeds the tensile strength of an ASTM F1554 Grade 36 5/8 in rod (footnote 3): specify a higher strength rod, designer responsibility."
+   ]
+  },
+  {
+   "id": "HDUE9-SDS3.5",
+   "model": "HDUE9-SDS3.5",
+   "family": "holddown",
+   "description": "HDUE hold-down, 12 ga",
+   "gauge": 12,
+   "anchorDia": 0.875,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "HDUE9-SDS3.5-1",
+     "label": "HDUE9-SDS3.5 on 3.5 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 3-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 3.5
+     },
+     "deflection": 0.159,
+     "footprint": {
+      "width": 3,
+      "length": 4.3125
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 8425,
+       "spf": 7305
+      }
+     }
+    },
+    {
+     "id": "HDUE9-SDS3.5-2",
+     "label": "HDUE9-SDS3.5 on 3.5 x 4.5 min post",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 3-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 4.5
+     },
+     "deflection": 0.134,
+     "footprint": {
+      "width": 3,
+      "length": 4.3125
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 9390,
+       "spf": 7995
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HDUE13-SDS3.5",
+   "model": "HDUE13-SDS3.5",
+   "family": "holddown",
+   "description": "HDUE hold-down, 12 ga, requires the supplied heavy-hex anchor nut",
+   "gauge": 12,
+   "anchorDia": 1,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "HDUE13-SDS3.5-1",
+     "label": "HDUE13-SDS3.5 on 3.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 23,
+       "type": "1/4 x 3-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 5.5
+     },
+     "deflection": 0.164,
+     "footprint": {
+      "width": 3,
+      "length": 4.3125
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 11900,
+       "spf": 10215
+      }
+     }
+    },
+    {
+     "id": "HDUE13-SDS3.5-2",
+     "label": "HDUE13-SDS3.5 on 3.5 x 7.25 min post",
+     "fasteners": [
+      {
+       "qty": 23,
+       "type": "1/4 x 3-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 7.25
+     },
+     "deflection": 0.145,
+     "footprint": {
+      "width": 3,
+      "length": 4.3125
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 12950,
+       "spf": 11030
+      }
+     }
+    },
+    {
+     "id": "HDUE13-SDS3.5-3",
+     "label": "HDUE13-SDS3.5 on 5.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 23,
+       "type": "1/4 x 3-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 5.5,
+      "w": 5.5
+     },
+     "deflection": 0.135,
+     "footprint": {
+      "width": 3,
+      "length": 4.3125
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 13110,
+       "spf": 10980
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads exceed the tensile strength of F1554 Grade 36 rods of the listed size in some rows (footnote 3); the designer specifies the rod."
+   ]
+  },
+  {
+   "id": "HDUE17-SDS4.5",
+   "model": "HDUE17-SDS4.5",
+   "family": "holddown",
+   "description": "HDUE hold-down, 10 ga",
+   "gauge": 10,
+   "anchorDia": 1,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "HDUE17-SDS4.5-1",
+     "label": "HDUE17-SDS4.5 on 3.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 28,
+       "type": "1/4 x 4-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 5.5
+     },
+     "deflection": 0.094,
+     "footprint": {
+      "width": 3,
+      "length": 5.1875
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 16040,
+       "spf": 13545
+      }
+     }
+    },
+    {
+     "id": "HDUE17-SDS4.5-2",
+     "label": "HDUE17-SDS4.5 on 5.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 28,
+       "type": "1/4 x 4-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 5.5,
+      "w": 5.5
+     },
+     "deflection": 0.111,
+     "footprint": {
+      "width": 3,
+      "length": 5.1875
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 17685,
+       "spf": 14775
+      }
+     }
+    }
+   ],
+   "notes": [
+    "The 17,685 lb value exceeds the strength of a F1554 Grade 36 1 in rod (footnote 3); specify a higher strength rod."
+   ]
+  },
+  {
+   "id": "HDU2-SDS2.5",
+   "model": "HDU2-SDS2.5",
+   "family": "holddown",
+   "description": "HDU hold-down, 14 ga (legacy: replaced by HDUE3 in the C-C-2026 catalog)",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2021-hdu",
+    "page": 53
+   },
+   "productPage": "https://www.strongtie.com/holdowns-tiedowns/hdu_holdown/p/hdu",
+   "variants": [
+    {
+     "id": "HDU2-SDS2.5-1",
+     "label": "HDU2-SDS2.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.088,
+     "footprint": {
+      "width": 3,
+      "length": 3.25
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 3075,
+       "spf": 2215
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Value cross-checked in the 2026 HDUE conversion table (3,075 / 2,215)."
+   ]
+  },
+  {
+   "id": "HDU4-SDS2.5",
+   "model": "HDU4-SDS2.5",
+   "family": "holddown",
+   "description": "HDU hold-down, 14 ga (legacy)",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2021-hdu",
+    "page": 53
+   },
+   "variants": [
+    {
+     "id": "HDU4-SDS2.5-1",
+     "label": "HDU4-SDS2.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 10,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.114,
+     "footprint": {
+      "width": 3,
+      "length": 3.25
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4565,
+       "spf": 3285
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HDU5-SDS2.5",
+   "model": "HDU5-SDS2.5",
+   "family": "holddown",
+   "description": "HDU hold-down, 14 ga (legacy)",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2021-hdu",
+    "page": 53
+   },
+   "variants": [
+    {
+     "id": "HDU5-SDS2.5-1",
+     "label": "HDU5-SDS2.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.115,
+     "footprint": {
+      "width": 3,
+      "length": 3.25
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 5645,
+       "spf": 4340
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HDU8-SDS2.5",
+   "model": "HDU8-SDS2.5",
+   "family": "holddown",
+   "description": "HDU hold-down, 10 ga (legacy)",
+   "gauge": 10,
+   "anchorDia": 0.875,
+   "source": {
+    "ref": "cc2021-hdu",
+    "page": 53
+   },
+   "variants": [
+    {
+     "id": "HDU8-SDS2.5-1",
+     "label": "HDU8-SDS2.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 20,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.11,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 6765,
+       "spf": 5820
+      }
+     }
+    },
+    {
+     "id": "HDU8-SDS2.5-2",
+     "label": "HDU8-SDS2.5 on 3.5 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 20,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 3.5
+     },
+     "deflection": 0.116,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 6970,
+       "spf": 5995
+      }
+     }
+    },
+    {
+     "id": "HDU8-SDS2.5-3",
+     "label": "HDU8-SDS2.5 on 3.5 x 4.5 min post",
+     "fasteners": [
+      {
+       "qty": 20,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 4.5
+     },
+     "deflection": 0.113,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 7870,
+       "spf": 6580
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HDU11-SDS2.5",
+   "model": "HDU11-SDS2.5",
+   "family": "holddown",
+   "description": "HDU hold-down, 10 ga (legacy)",
+   "gauge": 10,
+   "anchorDia": 1,
+   "source": {
+    "ref": "cc2021-hdu",
+    "page": 53
+   },
+   "variants": [
+    {
+     "id": "HDU11-SDS2.5-1",
+     "label": "HDU11-SDS2.5 on 3.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 30,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 5.5
+     },
+     "deflection": 0.137,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 9535,
+       "spf": 8030
+      }
+     }
+    },
+    {
+     "id": "HDU11-SDS2.5-2",
+     "label": "HDU11-SDS2.5 on 3.5 x 7.25 min post",
+     "fasteners": [
+      {
+       "qty": 30,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 7.25
+     },
+     "deflection": 0.137,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 11175,
+       "spf": 9610
+      }
+     }
+    }
+   ],
+   "notes": [
+    "The 9,535 lb value is printed in red in the C-C-2021 table (a revised value)."
+   ]
+  },
+  {
+   "id": "HDU14-SDS2.5",
+   "model": "HDU14-SDS2.5",
+   "family": "holddown",
+   "description": "HDU hold-down, 7 ga (legacy), requires heavy-hex anchor nut",
+   "gauge": 7,
+   "anchorDia": 1,
+   "source": {
+    "ref": "cc2021-hdu",
+    "page": 53
+   },
+   "variants": [
+    {
+     "id": "HDU14-SDS2.5-1",
+     "label": "HDU14-SDS2.5 on 3.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 36,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 5.5
+     },
+     "deflection": 0.122,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 10770,
+       "spf": 9260
+      }
+     }
+    },
+    {
+     "id": "HDU14-SDS2.5-2",
+     "label": "HDU14-SDS2.5 on 3.5 x 7.25 min post",
+     "fasteners": [
+      {
+       "qty": 36,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3.5,
+      "w": 7.25
+     },
+     "deflection": 0.177,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 14390,
+       "spf": 12375
+      }
+     }
+    },
+    {
+     "id": "HDU14-SDS2.5-3",
+     "label": "HDU14-SDS2.5 on 5.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 36,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 5.5,
+      "w": 5.5
+     },
+     "deflection": 0.172,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 14445,
+       "spf": 12425
+      }
+     }
+    }
+   ],
+   "notes": [
+    "HDU14 loads on a 4x6 post apply to the narrow or the wide face (footnote 2)."
+   ]
+  },
+  {
+   "id": "DTT2Z",
+   "model": "DTT2Z",
+   "family": "holddown",
+   "description": "DTT tension tie, 14 ga, ZMAX, single 2x post (lighter-duty hold-down); 1/2 in anchor",
+   "gauge": 14,
+   "anchorDia": 0.5,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "productPage": "https://www.strongtie.com/holdowns-tiedowns/hdu_holdown/p/hdu",
+   "variants": [
+    {
+     "id": "DTT2Z-1",
+     "label": "DTT2Z on 1.5 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "1/4 x 1-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 3.5
+     },
+     "deflection": 0.105,
+     "footprint": {
+      "width": 3.25,
+      "length": 1.625
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 1825,
+       "spf": 1800
+      }
+     }
+    },
+    {
+     "id": "DTT2Z-2",
+     "label": "DTT2Z on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "1/4 x 1-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.128,
+     "footprint": {
+      "width": 3.25,
+      "length": 1.625
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2145,
+       "spf": 1835
+      }
+     }
+    }
+   ],
+   "notes": [
+    "A standard cut washer (included) is required between nut and seat."
+   ]
+  },
+  {
+   "id": "DTT2Z-SDS2.5",
+   "model": "DTT2Z-SDS2.5",
+   "family": "holddown",
+   "description": "DTT2Z with 2-1/2 in SDS screws",
+   "gauge": 14,
+   "anchorDia": 0.5,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "DTT2Z-SDS2.5-1",
+     "label": "DTT2Z-SDS2.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "1/4 x 2-1/2 SDS screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.128,
+     "footprint": {
+      "width": 3.25,
+      "length": 1.625
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2145,
+       "spf": 2105
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "DTT1Z",
+   "model": "DTT1Z",
+   "family": "holddown",
+   "description": "DTT1Z tension tie, 14 ga, single 2x post; 3/8 in anchor",
+   "gauge": 14,
+   "anchorDia": 0.375,
+   "source": {
+    "ref": "cc2026-hdue",
+    "page": 61
+   },
+   "variants": [
+    {
+     "id": "DTT1Z-1",
+     "label": "DTT1Z on 1.5 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "#9 x 1-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 3.5
+     },
+     "deflection": 0.17,
+     "footprint": {
+      "width": 1.5,
+      "length": 1.4375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 840,
+       "spf": 840
+      }
+     }
+    },
+    {
+     "id": "DTT1Z-2",
+     "label": "DTT1Z on 1.5 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 3.5
+     },
+     "deflection": 0.167,
+     "footprint": {
+      "width": 1.5,
+      "length": 1.4375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 910,
+       "spf": 640
+      }
+     }
+    },
+    {
+     "id": "DTT1Z-3",
+     "label": "DTT1Z on 1.5 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 3.5
+     },
+     "deflection": 0.167,
+     "footprint": {
+      "width": 1.5,
+      "length": 1.4375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 910,
+       "spf": 850
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HTT4",
+   "model": "HTT4",
+   "family": "holddown",
+   "description": "HTT4 tension tie, 11 ga, nailed or screwed",
+   "gauge": 11,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2026-htt",
+    "page": 63
+   },
+   "productPage": "https://strongtie.com/tensionties_holdownsandtensionties/htt_tie/p/htt",
+   "variants": [
+    {
+     "id": "HTT4-1",
+     "label": "HTT4 on 1.5 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 18,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 3.5
+     },
+     "deflection": 0.09,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 3000,
+       "spf": 2580
+      }
+     }
+    },
+    {
+     "id": "HTT4-2",
+     "label": "HTT4 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 18,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.086,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 3610,
+       "spf": 3105
+      }
+     }
+    },
+    {
+     "id": "HTT4-3",
+     "label": "HTT4 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 18,
+       "type": "0.162 x 2-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.123,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4235,
+       "spf": 3640
+      }
+     }
+    },
+    {
+     "id": "HTT4-4",
+     "label": "HTT4 on 1.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 18,
+       "type": "#10 x 1-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 5.5
+     },
+     "deflection": 0.112,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4455,
+       "spf": 3830
+      }
+     }
+    },
+    {
+     "id": "HTT4-5",
+     "label": "HTT4 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 18,
+       "type": "#10 x 1-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.112,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4455,
+       "spf": 3830
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HTT5",
+   "model": "HTT5",
+   "family": "holddown",
+   "description": "HTT5 tension tie, 11 ga, nailed or screwed",
+   "gauge": 11,
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "cc2026-htt",
+    "page": 63
+   },
+   "productPage": "https://strongtie.com/tensionties_holdownsandtensionties/htt_tie/p/htt",
+   "variants": [
+    {
+     "id": "HTT5-1",
+     "label": "HTT5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 26,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.12,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4350,
+       "spf": 3740
+      }
+     }
+    },
+    {
+     "id": "HTT5-2",
+     "label": "HTT5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 26,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.116,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4670,
+       "spf": 4015
+      }
+     }
+    },
+    {
+     "id": "HTT5-3",
+     "label": "HTT5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 26,
+       "type": "0.162 x 2-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.135,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 5090,
+       "spf": 4375
+      }
+     }
+    },
+    {
+     "id": "HTT5-4",
+     "label": "HTT5 on 1.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 26,
+       "type": "#10 x 1-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 5.5
+     },
+     "deflection": 0.114,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4555,
+       "spf": 3915
+      }
+     }
+    }
+   ],
+   "notes": [
+    "With a BP5/8-2 bearing plate washer and 0.162 x 2-1/2 nails: 5,295 lb DF/SP, 4,555 lb SPF/HF (footnote 2)."
+   ]
+  },
+  {
+   "id": "HTT5-3/4",
+   "model": "HTT5-3/4",
+   "family": "holddown",
+   "description": "HTT5-3/4 tension tie, 11 ga, nailed or screwed",
+   "gauge": 11,
+   "anchorDia": 0.75,
+   "source": {
+    "ref": "cc2026-htt",
+    "page": 63
+   },
+   "productPage": "https://strongtie.com/tensionties_holdownsandtensionties/htt_tie/p/htt",
+   "variants": [
+    {
+     "id": "HTT5-3/4-1",
+     "label": "HTT5-3/4 on 1.5 x 5.5 min post",
+     "fasteners": [
+      {
+       "qty": 26,
+       "type": "0.148 x 1-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 5.5
+     },
+     "deflection": 0.103,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4065,
+       "spf": 3495
+      }
+     }
+    },
+    {
+     "id": "HTT5-3/4-2",
+     "label": "HTT5-3/4 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 26,
+       "type": "0.162 x 2-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.121,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 5090,
+       "spf": 4375
+      }
+     }
+    },
+    {
+     "id": "HTT5-3/4-3",
+     "label": "HTT5-3/4 on 1.5 x 7.25 min post",
+     "fasteners": [
+      {
+       "qty": 26,
+       "type": "#10 x 1-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 7.25
+     },
+     "deflection": 0.1,
+     "footprint": {
+      "width": 2.5,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4830,
+       "spf": 4155
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  {
+   "id": "HTTH6.5",
+   "model": "HTTH6.5",
+   "family": "holddown",
+   "description": "HTTH6.5 tension tie, 10 ga, nailed or screwed",
+   "gauge": 10,
+   "anchorDia": 0.75,
+   "source": {
+    "ref": "cc2026-htt",
+    "page": 63
+   },
+   "productPage": "https://strongtie.com/tensionties_holdownsandtensionties/htt_tie/p/htt",
+   "variants": [
+    {
+     "id": "HTTH6.5-1",
+     "label": "HTTH6.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 34,
+       "type": "0.148 x 2-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.136,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 6115,
+       "spf": 5640
+      }
+     }
+    },
+    {
+     "id": "HTTH6.5-2",
+     "label": "HTTH6.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 34,
+       "type": "0.162 x 2-1/2 nail"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.14,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 6505,
+       "spf": 5675
+      }
+     }
+    },
+    {
+     "id": "HTTH6.5-3",
+     "label": "HTTH6.5 on 1.5 x 7.25 min post",
+     "fasteners": [
+      {
+       "qty": 34,
+       "type": "#10 x 1-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 1.5,
+      "w": 7.25
+     },
+     "deflection": 0.128,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 5375,
+       "spf": 5010
+      }
+     }
+    },
+    {
+     "id": "HTTH6.5-4",
+     "label": "HTTH6.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 34,
+       "type": "#10 x 1-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.136,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 6390,
+       "spf": 5795
+      }
+     }
+    },
+    {
+     "id": "HTTH6.5-5",
+     "label": "HTTH6.5 on 3 x 3.5 min post",
+     "fasteners": [
+      {
+       "qty": 34,
+       "type": "#10 x 2-1/2 SD screw"
+      }
+     ],
+     "minMember": {
+      "t": 3,
+      "w": 3.5
+     },
+     "deflection": 0.147,
+     "footprint": {
+      "width": 3,
+      "length": 3.5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 7650,
+       "spf": 6760
+      }
+     }
+    }
+   ],
+   "notes": [
+    "A 3/4 in cut washer is required for the tabulated loads; without it 5,935 lb (nails) / 6,350 lb (SD screws) DF/SP (footnotes 7, 8)."
+   ]
+  },
+  {
+   "id": "SSTB16",
+   "model": "SSTB16",
+   "family": "holddown-anchor",
+   "description": "SSTB16 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.625 in diameter, 17.625 in long",
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "esr2611",
+    "page": 5
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sstb_bolt/p/sstb",
+   "anchor": {
+    "diameter": 0.625,
+    "threadLength": null,
+    "length": 17.625,
+    "minStemWidth": 6,
+    "embedment": 12.625,
+    "minEdge": 1.75,
+    "minEndContinuous": 18.9375,
+    "endCorner": 5,
+    "minSpacing": 37.875,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 3465,
+      "sdcCF": 2550,
+      "sdcAB": 3465
+     },
+     "corner": {
+      "wind": 3465,
+      "sdcCF": 2550,
+      "sdcAB": 3465
+     },
+     "end": {
+      "wind": 3465,
+      "sdcCF": 2550,
+      "sdcAB": 3465
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SSTB16",
+     "label": "SSTB16",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 3465,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind)."
+   ]
+  },
+  {
+   "id": "SSTB20",
+   "model": "SSTB20",
+   "family": "holddown-anchor",
+   "description": "SSTB20 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.625 in diameter, 21.625 in long",
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "esr2611",
+    "page": 5
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sstb_bolt/p/sstb",
+   "anchor": {
+    "diameter": 0.625,
+    "threadLength": null,
+    "length": 21.625,
+    "minStemWidth": 6,
+    "embedment": 16.625,
+    "minEdge": 1.75,
+    "minEndContinuous": 24.9375,
+    "endCorner": 5,
+    "minSpacing": 49.875,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 4145,
+      "sdcCF": 3145,
+      "sdcAB": 4145
+     },
+     "corner": {
+      "wind": 3880,
+      "sdcCF": 2960,
+      "sdcAB": 3880
+     },
+     "end": {
+      "wind": 3880,
+      "sdcCF": 2960,
+      "sdcAB": 3880
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SSTB20",
+     "label": "SSTB20",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 4145,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind)."
+   ]
+  },
+  {
+   "id": "SSTB24",
+   "model": "SSTB24",
+   "family": "holddown-anchor",
+   "description": "SSTB24 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.625 in diameter, 25.625 in long",
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "esr2611",
+    "page": 5
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sstb_bolt/p/sstb",
+   "anchor": {
+    "diameter": 0.625,
+    "threadLength": null,
+    "length": 25.625,
+    "minStemWidth": 6,
+    "embedment": 20.625,
+    "minEdge": 1.75,
+    "minEndContinuous": 30.9375,
+    "endCorner": 5,
+    "minSpacing": 61.875,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 4825,
+      "sdcCF": 3740,
+      "sdcAB": 4825
+     },
+     "corner": {
+      "wind": 4295,
+      "sdcCF": 3325,
+      "sdcAB": 4295
+     },
+     "end": {
+      "wind": 4295,
+      "sdcCF": 3325,
+      "sdcAB": 4295
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SSTB24",
+     "label": "SSTB24",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 4825,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind)."
+   ]
+  },
+  {
+   "id": "SSTB28",
+   "model": "SSTB28",
+   "family": "holddown-anchor",
+   "description": "SSTB28 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.875 in diameter, 29.875 in long",
+   "anchorDia": 0.875,
+   "source": {
+    "ref": "esr2611",
+    "page": 5
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sstb_bolt/p/sstb",
+   "anchor": {
+    "diameter": 0.875,
+    "threadLength": null,
+    "length": 29.875,
+    "minStemWidth": 8,
+    "embedment": 24.875,
+    "minEdge": 1.75,
+    "minEndContinuous": 37.3125,
+    "endCorner": 5,
+    "minSpacing": 74.625,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 9505,
+      "sdcCF": 8315,
+      "sdcAB": 9505
+     },
+     "corner": {
+      "wind": 8360,
+      "sdcCF": 7315,
+      "sdcAB": 8360
+     },
+     "end": {
+      "wind": 7310,
+      "sdcCF": 6395,
+      "sdcAB": 7310
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SSTB28",
+     "label": "SSTB28",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 9505,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind)."
+   ]
+  },
+  {
+   "id": "SSTB34",
+   "model": "SSTB34",
+   "family": "holddown-anchor",
+   "description": "SSTB34 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.875 in diameter, 34.875 in long",
+   "anchorDia": 0.875,
+   "source": {
+    "ref": "esr2611",
+    "page": 5
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sstb_bolt/p/sstb",
+   "anchor": {
+    "diameter": 0.875,
+    "threadLength": 4.5,
+    "length": 34.875,
+    "minStemWidth": 8,
+    "embedment": 28.875,
+    "minEdge": 1.75,
+    "minEndContinuous": 43.3125,
+    "endCorner": 5,
+    "minSpacing": 86.625,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 9505,
+      "sdcCF": 8315,
+      "sdcAB": 9505
+     },
+     "corner": {
+      "wind": 8360,
+      "sdcCF": 7315,
+      "sdcAB": 8360
+     },
+     "end": {
+      "wind": 7310,
+      "sdcCF": 6395,
+      "sdcAB": 7310
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SSTB34",
+     "label": "SSTB34",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 9505,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind)."
+   ]
+  },
+  {
+   "id": "SSTB36",
+   "model": "SSTB36",
+   "family": "holddown-anchor",
+   "description": "SSTB36 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.875 in diameter, 36.875 in long",
+   "anchorDia": 0.875,
+   "source": {
+    "ref": "esr2611",
+    "page": 5
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sstb_bolt/p/sstb",
+   "anchor": {
+    "diameter": 0.875,
+    "threadLength": 6.5,
+    "length": 36.875,
+    "minStemWidth": 8,
+    "embedment": 28.875,
+    "minEdge": 1.75,
+    "minEndContinuous": 43.3125,
+    "endCorner": 5,
+    "minSpacing": 86.625,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 9505,
+      "sdcCF": 8315,
+      "sdcAB": 9505
+     },
+     "corner": {
+      "wind": 8360,
+      "sdcCF": 7315,
+      "sdcAB": 8360
+     },
+     "end": {
+      "wind": 7310,
+      "sdcCF": 6395,
+      "sdcAB": 7310
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SSTB36",
+     "label": "SSTB36",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 9505,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind)."
+   ]
+  },
+  {
+   "id": "SB5/8x24",
+   "model": "SB5/8x24",
+   "family": "holddown-anchor",
+   "description": "SB5/8x24 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.625 in diameter, 24 in long",
+   "anchorDia": 0.625,
+   "source": {
+    "ref": "esr2611",
+    "page": 6
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sb_bolt/p/sb",
+   "anchor": {
+    "diameter": 0.625,
+    "threadLength": 6,
+    "length": 24,
+    "minStemWidth": 6,
+    "embedment": 18,
+    "minEdge": 1.75,
+    "minEndContinuous": 27,
+    "endCorner": 4.5,
+    "minSpacing": 54,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 6675,
+      "sdcCF": 6675,
+      "sdcAB": 6675
+     },
+     "corner": {
+      "wind": 6550,
+      "sdcCF": 5730,
+      "sdcAB": 6550
+     },
+     "end": {
+      "wind": 6550,
+      "sdcCF": 5730,
+      "sdcAB": 6550
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SB5/8x24",
+     "label": "SB5/8x24",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 6675,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind)."
+   ]
+  },
+  {
+   "id": "SB7/8x24",
+   "model": "SB7/8x24",
+   "family": "holddown-anchor",
+   "description": "SB7/8x24 cast-in-place anchor bolt, ASTM F1554 Grade 36, 0.875 in diameter, 24 in long",
+   "anchorDia": 0.875,
+   "source": {
+    "ref": "esr2611",
+    "page": 6
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sb_bolt/p/sb",
+   "anchor": {
+    "diameter": 0.875,
+    "threadLength": 6,
+    "length": 24,
+    "minStemWidth": 8,
+    "embedment": 18,
+    "minEdge": 1.75,
+    "minEndContinuous": 27,
+    "endCorner": 4.5,
+    "minSpacing": 54,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 10055,
+      "sdcCF": 8795,
+      "sdcAB": 10055
+     },
+     "corner": {
+      "wind": 8980,
+      "sdcCF": 7855,
+      "sdcAB": 8980
+     },
+     "end": {
+      "wind": 6550,
+      "sdcCF": 5730,
+      "sdcAB": 6550
+     }
+    },
+    "fcBoost": {
+     "minFc": 3000,
+     "continuous": {
+      "sdcAB": 11205,
+      "sdcCF": 9415
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SB7/8x24",
+     "label": "SB7/8x24",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 10055,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind).",
+    "For f'c >= 3,000 psi the seismic continuous-wall values may be raised to 11,205 lb (SDC A, B) and 9,415 lb (SDC C-F) (Table 2 footnote 7)."
+   ]
+  },
+  {
+   "id": "SB1x30",
+   "model": "SB1x30",
+   "family": "holddown-anchor",
+   "description": "SB1x30 cast-in-place anchor bolt, ASTM F1554 Grade 36, 1 in diameter, 30 in long",
+   "anchorDia": 1,
+   "source": {
+    "ref": "esr2611",
+    "page": 6
+   },
+   "productPage": "https://strongtie.com/bolts_anchorbolts/sb_bolt/p/sb",
+   "anchor": {
+    "diameter": 1,
+    "threadLength": 6,
+    "length": 30,
+    "minStemWidth": 8,
+    "embedment": 24,
+    "minEdge": 1.75,
+    "minEndContinuous": 36,
+    "endCorner": 5,
+    "minSpacing": 72,
+    "minConcreteFc": 2500,
+    "rebar": "one No. 4 bar 3 to 5 in below the top of the stem wall, extended at least 4 x le (2 x le beyond the bolt)",
+    "tension": {
+     "continuous": {
+      "wind": 13110,
+      "sdcCF": 11470,
+      "sdcAB": 13110
+     },
+     "corner": {
+      "wind": 9505,
+      "sdcCF": 8315,
+      "sdcAB": 9505
+     },
+     "end": {
+      "wind": 6930,
+      "sdcCF": 6065,
+      "sdcAB": 6930
+     }
+    }
+   },
+   "variants": [
+    {
+     "id": "SB1x30",
+     "label": "SB1x30",
+     "fasteners": [],
+     "allowable": {
+      "tension": {
+       "dfsp": 13110,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Tabulated loads are for f'c = 2,500 psi and no further increase is permitted for higher strength unless stated (fcBoost); minimum center-to-center spacing 3 x le when loaded at the same time; ASD loads include phi (LRFD = ASD x 1.43 seismic, x 1.67 wind).",
+    "The corner wind value is printed 9,595 in one column and 9,505 in the SDC A,B column of ESR-2611 Table 2; the lower 9,505 is used for both."
+   ]
+  },
+  {
+   "id": "MASA",
+   "model": "MASA",
+   "family": "sill-anchor",
+   "description": "MASA / MASAP mudsill anchor, 16 ga: cast-in-place strap anchor, replaces 1/2 in or 5/8 in sill anchor bolts on 2x, double 2x and 3x sill plates",
+   "gauge": 16,
+   "source": {
+    "ref": "cc2024-masa",
+    "page": 31
+   },
+   "productPage": "https://strongtie.com/mudsillanchors_concreteconnectorsandanchors/masa_anchor/p/masa",
+   "anchor": {
+    "embedment": 4.25,
+    "minEndDistance": 4,
+    "minSpacing": 8,
+    "minStemWidth": 6,
+    "minConcreteFc": 2500,
+    "embedmentNote": "Strap embedded to the embedment line; loads for stem wall width 6 in minimum (note 3)."
+   },
+   "variants": [
+    {
+     "id": "MASA-2x",
+     "label": "MASA on 2x4 to 2x10 sill (3 side + 6 top 0.148 x 1-1/2 nails)",
+     "fasteners": [
+      {
+       "qty": 3,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "sides"
+      },
+      {
+       "qty": 6,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "top"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 750,
+       "sdcCF": 660,
+       "spf": 650,
+       "spfSdcCF": 570,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 920,
+        "sdcCF": 745
+       }
+      },
+      "f1": {
+       "dfsp": 1475,
+       "sdcCF": 1235,
+       "spf": 1250,
+       "spfSdcCF": 1060,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 1475,
+        "sdcCF": 1235
+       }
+      },
+      "f2": {
+       "dfsp": 875,
+       "sdcCF": 765,
+       "spf": 755,
+       "spfSdcCF": 660,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 1095,
+        "sdcCF": 1045
+       }
+      }
+     }
+    },
+    {
+     "id": "MASA-3x",
+     "label": "MASA on 3x4 / 3x6 sill (5 side + 4 top nails)",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "sides"
+      },
+      {
+       "qty": 4,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "top"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 475,
+       "sdcCF": 415,
+       "spf": 410,
+       "spfSdcCF": 355,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 630,
+        "sdcCF": 550
+       }
+      },
+      "f1": {
+       "dfsp": 1165,
+       "sdcCF": 1020,
+       "spf": 1005,
+       "spfSdcCF": 875,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 1165,
+        "sdcCF": 1020
+       }
+      },
+      "f2": {
+       "dfsp": 725,
+       "sdcCF": 640,
+       "spf": 625,
+       "spfSdcCF": 550,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 725,
+        "sdcCF": 725
+       }
+      }
+     }
+    },
+    {
+     "id": "MASA-d2x",
+     "label": "MASA on double 2x4 / 2x6 sill (5 side + 2 top nails)",
+     "fasteners": [
+      {
+       "qty": 5,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "sides"
+      },
+      {
+       "qty": 2,
+       "type": "0.148 x 1-1/2 nail",
+       "to": "top"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 635,
+       "sdcCF": 555,
+       "spf": 545,
+       "spfSdcCF": 475,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 840,
+        "sdcCF": 735
+       }
+      },
+      "f1": {
+       "dfsp": 1030,
+       "sdcCF": 900,
+       "spf": 890,
+       "spfSdcCF": 775,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 1030,
+        "sdcCF": 900
+       }
+      },
+      "f2": {
+       "dfsp": 785,
+       "sdcCF": 785,
+       "spf": 675,
+       "spfSdcCF": 675,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 785,
+        "sdcCF": 785
+       }
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Values are the cracked-concrete wind / SDC A-B and SDC C-F columns; the uncracked values are kept in the uncracked field. F1 is parallel to the plate, F2 perpendicular.",
+    "Prescriptive replacement spacing for a DF/SP 2x sill (wind and SDC A-B): MASA 6 ft o.c. replaces 1/2 in bolts at 6 ft; 5 ft 4 in replaces 5/8 in bolts at 6 ft (SDC C-E: 4 ft 6 in)."
+   ]
+  },
+  {
+   "id": "ABA44Z",
+   "model": "ABA44Z",
+   "family": "post-base",
+   "description": "ABA44Z adjustable post base for 4x4 (1 in standoff), anchor 0.5 in",
+   "gauge": 16,
+   "anchorDia": 0.5,
+   "anchorQty": 1,
+   "postNominal": "4x4",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABA44Z-nails",
+     "label": "ABA44Z nailed",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "0.148 x 3 nail"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 3.375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 690,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 5925,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABU44Z",
+   "model": "ABU44Z",
+   "family": "post-base",
+   "description": "ABU44Z adjustable post base for 4x4 (1 in standoff), anchor 0.625 in",
+   "gauge": 16,
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "4x4",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABU44Z-nails",
+     "label": "ABU44Z nailed",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 3
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 1900,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 7570,
+       "duration": "fixed"
+      }
+     }
+    },
+    {
+     "id": "ABU44Z-bolts",
+     "label": "ABU44Z bolted",
+     "fasteners": [
+      {
+       "qty": 2,
+       "type": "1/2 in machine bolt"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 3
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2300,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 7570,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABA46Z",
+   "model": "ABA46Z",
+   "family": "post-base",
+   "description": "ABA46Z adjustable post base for 4x6 (1 in standoff), anchor 0.625 in",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "4x6",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABA46Z-nails",
+     "label": "ABA46Z nailed",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 5.1875
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 870,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 10500,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABU46Z",
+   "model": "ABU46Z",
+   "family": "post-base",
+   "description": "ABU46Z adjustable post base for 4x6 (1 in standoff), anchor 0.625 in",
+   "gauge": 12,
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "4x6",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABU46Z-nails",
+     "label": "ABU46Z nailed",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2405,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 12520,
+       "duration": "fixed"
+      }
+     }
+    },
+    {
+     "id": "ABU46Z-bolts",
+     "label": "ABU46Z bolted",
+     "fasteners": [
+      {
+       "qty": 2,
+       "type": "1/2 in machine bolt"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2265,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 12520,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABA66Z",
+   "model": "ABA66Z",
+   "family": "post-base",
+   "description": "ABA66Z adjustable post base for 6x6 (1 in standoff), anchor 0.625 in",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "6x6",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABA66Z-nails",
+     "label": "ABA66Z nailed",
+     "fasteners": [
+      {
+       "qty": 8,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 5.5,
+      "length": 5.375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 850,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 10245,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABU66Z",
+   "model": "ABU66Z",
+   "family": "post-base",
+   "description": "ABU66Z adjustable post base for 6x6 (1 in standoff), anchor 0.625 in",
+   "gauge": 12,
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "6x6",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABU66Z-nails",
+     "label": "ABU66Z nailed",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 5.5,
+      "length": 5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2475,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 18205,
+       "duration": "fixed"
+      }
+     }
+    },
+    {
+     "id": "ABU66Z-bolts",
+     "label": "ABU66Z bolted",
+     "fasteners": [
+      {
+       "qty": 2,
+       "type": "1/2 in machine bolt"
+      }
+     ],
+     "footprint": {
+      "width": 5.5,
+      "length": 5
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2190,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 18205,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABU88Z",
+   "model": "ABU88Z",
+   "family": "post-base",
+   "description": "ABU88Z adjustable post base for 8x8 (1 in standoff), anchor (2) 0.625 in",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "anchorQty": 2,
+   "postNominal": "8x8",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABU88Z-nails",
+     "label": "ABU88Z nailed",
+     "fasteners": [
+      {
+       "qty": 18,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 7.5,
+      "length": 7
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2570,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 22405,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABU1010Z",
+   "model": "ABU1010Z",
+   "family": "post-base",
+   "description": "ABU1010Z adjustable post base for 10x10 (1 in standoff), anchor (2) 0.625 in",
+   "gauge": 14,
+   "anchorDia": 0.625,
+   "anchorQty": 2,
+   "postNominal": "10x10",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABU1010Z-nails",
+     "label": "ABU1010Z nailed",
+     "fasteners": [
+      {
+       "qty": 22,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 9.5,
+      "length": 9
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2270,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 32020,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "ABU1212Z",
+   "model": "ABU1212Z",
+   "family": "post-base",
+   "description": "ABU1212Z adjustable post base for 12x12 (1 in standoff), anchor (2) 0.625 in",
+   "gauge": 12,
+   "anchorDia": 0.625,
+   "anchorQty": 2,
+   "postNominal": "12x12",
+   "source": {
+    "ref": "cc2021-aba",
+    "page": 69
+   },
+   "productPage": "https://www.strongtie.com/retrofitpostbases_postbases/abu_base/p/abu",
+   "variants": [
+    {
+     "id": "ABU1212Z-nails",
+     "label": "ABU1212Z nailed",
+     "fasteners": [
+      {
+       "qty": 22,
+       "type": "0.162 x 3-1/2 nail"
+      }
+     ],
+     "footprint": {
+      "width": 11.5,
+      "length": 11
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 3000,
+       "duration": "160"
+      },
+      "down": {
+       "dfsp": 34745,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift is at the 160 duration; downloads may not be increased for short-term loading. Anchor and concrete designed by the specifier. SPF/HF post values are not tabulated for post installations."
+   ]
+  },
+  {
+   "id": "CBSQ44-SDS2",
+   "model": "CBSQ44-SDS2",
+   "family": "post-base",
+   "description": "CBSQ44-SDS2 column base, quick-install SDS screws, 1 in standoff, for 4x4 post (12 ga strap base)",
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "4x4",
+   "source": {
+    "ref": "cc2021-cbsq",
+    "page": 77
+   },
+   "productPage": "https://strongtie.com/standoffcolumnbases_columnbases/cbsq_base/p/cbsq",
+   "variants": [
+    {
+     "id": "CBSQ44-SDS2",
+     "label": "CBSQ44-SDS2",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "1/4 x 2 SDS screw"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 3.5
+     },
+     "dims": {
+      "W1": 3.5625,
+      "W2": 3.5,
+      "D": 7.125,
+      "H": 8.375
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4650,
+       "sdcCF": 4070,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 5390,
+        "sdcCF": 5390
+       }
+      },
+      "down": {
+       "dfsp": 10975,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Loads may not be increased for duration of load. Concrete f'c >= 2,500 psi; 3 in minimum side cover (2 in for CBSQ86 and CBSQ88). The designer is responsible for the concrete design and anchor.",
+    "Uplift of the catalog table: cracked concrete value is used; the uncracked value is stored in the uncracked field."
+   ]
+  },
+  {
+   "id": "CBSQ46-SDS2",
+   "model": "CBSQ46-SDS2",
+   "family": "post-base",
+   "description": "CBSQ46-SDS2 column base, quick-install SDS screws, 1 in standoff, for 4x6 post (12 ga strap base)",
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "4x6",
+   "source": {
+    "ref": "cc2021-cbsq",
+    "page": 77
+   },
+   "productPage": "https://strongtie.com/standoffcolumnbases_columnbases/cbsq_base/p/cbsq",
+   "variants": [
+    {
+     "id": "CBSQ46-SDS2",
+     "label": "CBSQ46-SDS2",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "1/4 x 2 SDS screw"
+      }
+     ],
+     "footprint": {
+      "width": 3.5625,
+      "length": 5.3125
+     },
+     "dims": {
+      "W1": 3.5625,
+      "W2": 5.3125,
+      "D": 7.8125,
+      "H": 8.6875
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 4650,
+       "sdcCF": 4070,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 5390,
+        "sdcCF": 5390
+       }
+      },
+      "down": {
+       "dfsp": 14420,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Loads may not be increased for duration of load. Concrete f'c >= 2,500 psi; 3 in minimum side cover (2 in for CBSQ86 and CBSQ88). The designer is responsible for the concrete design and anchor.",
+    "Uplift of the catalog table: cracked concrete value is used; the uncracked value is stored in the uncracked field."
+   ]
+  },
+  {
+   "id": "CBSQ66-SDS2",
+   "model": "CBSQ66-SDS2",
+   "family": "post-base",
+   "description": "CBSQ66-SDS2 column base, quick-install SDS screws, 1 in standoff, for 6x6 post (12 ga strap base)",
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "6x6",
+   "source": {
+    "ref": "cc2021-cbsq",
+    "page": 77
+   },
+   "productPage": "https://strongtie.com/standoffcolumnbases_columnbases/cbsq_base/p/cbsq",
+   "variants": [
+    {
+     "id": "CBSQ66-SDS2",
+     "label": "CBSQ66-SDS2",
+     "fasteners": [
+      {
+       "qty": 14,
+       "type": "1/4 x 2 SDS screw"
+      }
+     ],
+     "footprint": {
+      "width": 5.5,
+      "length": 5.5
+     },
+     "dims": {
+      "W1": 5.5,
+      "W2": 5.5,
+      "D": 6.875,
+      "H": 8.75
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 3060,
+       "sdcCF": 2680,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 4375,
+        "sdcCF": 3830
+       }
+      },
+      "down": {
+       "dfsp": 14420,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Loads may not be increased for duration of load. Concrete f'c >= 2,500 psi; 3 in minimum side cover (2 in for CBSQ86 and CBSQ88). The designer is responsible for the concrete design and anchor.",
+    "Uplift of the catalog table: cracked concrete value is used; the uncracked value is stored in the uncracked field."
+   ]
+  },
+  {
+   "id": "CBSQ86-SDS2",
+   "model": "CBSQ86-SDS2",
+   "family": "post-base",
+   "description": "CBSQ86-SDS2 column base, quick-install SDS screws, 1 in standoff, for 6x8 post (12 ga strap base)",
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "6x8",
+   "source": {
+    "ref": "cc2021-cbsq",
+    "page": 77
+   },
+   "productPage": "https://strongtie.com/standoffcolumnbases_columnbases/cbsq_base/p/cbsq",
+   "variants": [
+    {
+     "id": "CBSQ86-SDS2",
+     "label": "CBSQ86-SDS2",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "1/4 x 2 SDS screw"
+      }
+     ],
+     "footprint": {
+      "width": 7.5,
+      "length": 5.375
+     },
+     "dims": {
+      "W1": 7.5,
+      "W2": 5.375,
+      "D": 6.125,
+      "H": 8.6875
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2670,
+       "sdcCF": 2335,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 3815,
+        "sdcCF": 3340
+       }
+      },
+      "down": {
+       "dfsp": 20915,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Loads may not be increased for duration of load. Concrete f'c >= 2,500 psi; 3 in minimum side cover (2 in for CBSQ86 and CBSQ88). The designer is responsible for the concrete design and anchor.",
+    "Uplift of the catalog table: cracked concrete value is used; the uncracked value is stored in the uncracked field."
+   ]
+  },
+  {
+   "id": "CBSQ88-SDS2",
+   "model": "CBSQ88-SDS2",
+   "family": "post-base",
+   "description": "CBSQ88-SDS2 column base, quick-install SDS screws, 1 in standoff, for 8x8 post (12 ga strap base)",
+   "anchorDia": 0.625,
+   "anchorQty": 1,
+   "postNominal": "8x8",
+   "source": {
+    "ref": "cc2021-cbsq",
+    "page": 77
+   },
+   "productPage": "https://strongtie.com/standoffcolumnbases_columnbases/cbsq_base/p/cbsq",
+   "variants": [
+    {
+     "id": "CBSQ88-SDS2",
+     "label": "CBSQ88-SDS2",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "1/4 x 2 SDS screw"
+      }
+     ],
+     "footprint": {
+      "width": 7.5,
+      "length": 7.375
+     },
+     "dims": {
+      "W1": 7.5,
+      "W2": 7.375,
+      "D": 6.125,
+      "H": 8.6875
+     },
+     "allowable": {
+      "uplift": {
+       "dfsp": 2670,
+       "sdcCF": 2335,
+       "duration": "fixed",
+       "uncracked": {
+        "dfsp": 3815,
+        "sdcCF": 3340
+       }
+      },
+      "down": {
+       "dfsp": 22225,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Loads may not be increased for duration of load. Concrete f'c >= 2,500 psi; 3 in minimum side cover (2 in for CBSQ86 and CBSQ88). The designer is responsible for the concrete design and anchor.",
+    "Uplift of the catalog table: cracked concrete value is used; the uncracked value is stored in the uncracked field."
+   ]
+  },
+  {
+   "id": "BC4",
+   "model": "BC4",
+   "family": "post-cap",
+   "description": "BC4 post cap / base, 18 ga, 4x4 post to 4x beam",
+   "gauge": 18,
+   "postNominal": "4x4",
+   "source": {
+    "ref": "cc2021-bc",
+    "page": 83
+   },
+   "variants": [
+    {
+     "id": "BC4",
+     "label": "BC4",
+     "fasteners": [
+      {
+       "qty": 6,
+       "type": "0.162 x 3-1/2 nail",
+       "to": "beam"
+      },
+      {
+       "qty": 6,
+       "type": "0.162 x 3-1/2 nail",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 605
+      },
+      "lateral": {
+       "dfsp": 1000
+      }
+     }
+    }
+   ],
+   "notes": [
+    "DF/SP only; SPF/HF not tabulated. Loads already increased for wind or earthquake, no further increase allowed."
+   ]
+  },
+  {
+   "id": "BC6",
+   "model": "BC6",
+   "family": "post-cap",
+   "description": "BC6 post cap / base, 18 ga, 6x6 post to 6x beam",
+   "gauge": 18,
+   "postNominal": "6x6",
+   "source": {
+    "ref": "cc2021-bc",
+    "page": 83
+   },
+   "variants": [
+    {
+     "id": "BC6",
+     "label": "BC6",
+     "fasteners": [
+      {
+       "qty": 12,
+       "type": "0.162 x 3-1/2 nail",
+       "to": "beam"
+      },
+      {
+       "qty": 12,
+       "type": "0.162 x 3-1/2 nail",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 1185
+      },
+      "lateral": {
+       "dfsp": 1825
+      }
+     }
+    }
+   ],
+   "notes": [
+    "DF/SP only; SPF/HF not tabulated. Loads already increased for wind or earthquake, no further increase allowed."
+   ]
+  },
+  {
+   "id": "CCQ44SDS2.5",
+   "model": "CCQ44SDS2.5",
+   "family": "post-cap",
+   "description": "CCQ44SDS2.5 column cap, quick-install SDS screws (7 gauge), beam 3.5 in x post 3.625 in; ECCQ end-cap version in the same row",
+   "gauge": 7,
+   "postNominal": "4x4",
+   "source": {
+    "ref": "cc2021-ccq",
+    "page": 89
+   },
+   "productPage": "https://www.strongtie.com/sdsscrewcolumncaps_columncaps/ccq_cap/p/ccq",
+   "variants": [
+    {
+     "id": "CCQ44SDS2.5",
+     "label": "CCQ44SDS2.5 (continuous beam / post)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 5370
+      },
+      "down": {
+       "dfsp": 19020,
+       "duration": "fixed"
+      }
+     }
+    },
+    {
+     "id": "ECCQ44SDS2.5",
+     "label": "ECCQ44SDS2.5 (end cap)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 3785
+      },
+      "down": {
+       "dfsp": 7655,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift (160) does not apply to spliced conditions; downloads reduced where limited by the post. Beam depth 7 in minimum. DF/SP only."
+   ]
+  },
+  {
+   "id": "CCQ46SDS2.5",
+   "model": "CCQ46SDS2.5",
+   "family": "post-cap",
+   "description": "CCQ46SDS2.5 column cap, quick-install SDS screws (7 gauge), beam 3.5 in x post 5.5 in; ECCQ end-cap version in the same row",
+   "gauge": 7,
+   "postNominal": "4x6",
+   "source": {
+    "ref": "cc2021-ccq",
+    "page": 89
+   },
+   "productPage": "https://www.strongtie.com/sdsscrewcolumncaps_columncaps/ccq_cap/p/ccq",
+   "variants": [
+    {
+     "id": "CCQ46SDS2.5",
+     "label": "CCQ46SDS2.5 (continuous beam / post)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 6785
+      },
+      "down": {
+       "dfsp": 24065,
+       "duration": "fixed"
+      }
+     }
+    },
+    {
+     "id": "ECCQ46SDS2.5",
+     "label": "ECCQ46SDS2.5 (end cap)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 3785
+      },
+      "down": {
+       "dfsp": 12030,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift (160) does not apply to spliced conditions; downloads reduced where limited by the post. Beam depth 7 in minimum. DF/SP only."
+   ]
+  },
+  {
+   "id": "CCQ66SDS2.5",
+   "model": "CCQ66SDS2.5",
+   "family": "post-cap",
+   "description": "CCQ66SDS2.5 column cap, quick-install SDS screws (7 gauge), beam 5.5 in x post 5.5 in; ECCQ end-cap version in the same row",
+   "gauge": 7,
+   "postNominal": "6x6",
+   "source": {
+    "ref": "cc2021-ccq",
+    "page": 89
+   },
+   "productPage": "https://www.strongtie.com/sdsscrewcolumncaps_columncaps/ccq_cap/p/ccq",
+   "variants": [
+    {
+     "id": "CCQ66SDS2.5",
+     "label": "CCQ66SDS2.5 (continuous beam / post)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 6785
+      },
+      "down": {
+       "dfsp": 30250,
+       "duration": "fixed"
+      }
+     }
+    },
+    {
+     "id": "ECCQ66SDS2.5",
+     "label": "ECCQ66SDS2.5 (end cap)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 3785
+      },
+      "down": {
+       "dfsp": 18905,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift (160) does not apply to spliced conditions; downloads reduced where limited by the post. Beam depth 7 in minimum. DF/SP only."
+   ]
+  },
+  {
+   "id": "CCQ88SDS2.5",
+   "model": "CCQ88SDS2.5",
+   "family": "post-cap",
+   "description": "CCQ88SDS2.5 column cap, quick-install SDS screws (7 gauge), beam 7.5 in x post 7.5 in; ECCQ end-cap version in the same row",
+   "gauge": 7,
+   "postNominal": "8x8",
+   "source": {
+    "ref": "cc2021-ccq",
+    "page": 89
+   },
+   "productPage": "https://www.strongtie.com/sdsscrewcolumncaps_columncaps/ccq_cap/p/ccq",
+   "variants": [
+    {
+     "id": "CCQ88SDS2.5",
+     "label": "CCQ88SDS2.5 (continuous beam / post)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 6785
+      },
+      "down": {
+       "dfsp": 51565,
+       "duration": "fixed"
+      }
+     }
+    },
+    {
+     "id": "ECCQ88SDS2.5",
+     "label": "ECCQ88SDS2.5 (end cap)",
+     "fasteners": [
+      {
+       "qty": 16,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "beam"
+      },
+      {
+       "qty": 14,
+       "type": "1/4 x 2-1/2 SDS screw",
+       "to": "post"
+      }
+     ],
+     "allowable": {
+      "uplift": {
+       "dfsp": 5355
+      },
+      "down": {
+       "dfsp": 35155,
+       "duration": "fixed"
+      }
+     }
+    }
+   ],
+   "notes": [
+    "Uplift (160) does not apply to spliced conditions; downloads reduced where limited by the post. Beam depth 7 in minimum. DF/SP only."
+   ]
+  }
+ ]
+}
