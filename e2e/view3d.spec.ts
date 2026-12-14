@@ -218,3 +218,30 @@ test('without WebGL the app says so and stays in 2D', async ({ page }) => {
   await expect(page.locator('#game canvas')).toBeVisible();
   await expect(page.locator('.v3-host')).toBeHidden();
 });
+
+for (const [name, url] of Object.entries(targets)) {
+  test.describe(`${name}: roof covering`, () => {
+    test('switching the covering in the 3D view changes the roof items', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      if (!(await enter3D(page))) return;
+      type Model = { items: { id: string; layer: string; material?: { key: string; color: number } }[] } | null;
+      const roof = async (): Promise<{ id: string; layer: string; material?: { key: string; color: number } }[]> => {
+        const m = await page.evaluate(() => (window as unknown as { __view3d: { sceneModel(): Promise<Model> } }).__view3d.sceneModel());
+        return (m?.items ?? []).filter((i) => i.layer === 'roofCovering');
+      };
+      const ribbed = await roof();
+      expect(ribbed.some((i) => i.material?.key === 'ribbed')).toBe(true);
+      await page.getByRole('button', { name: 'Roof', exact: true }).click();
+      await page.locator('.v3-roofpanel select').nth(0).selectOption('shingles');
+      await expect.poll(async () => (await roof()).some((i) => i.material?.key === 'shingles')).toBe(true);
+      expect((await roof()).some((i) => i.material?.key === 'deck')).toBe(true);
+      await page.locator('.v3-roofpanel select').nth(1).selectOption('brown');
+      await expect.poll(async () => (await roof()).find((i) => i.material?.key === 'shingles')?.material?.color).toBe(0x5b4331);
+      await page.locator('.v3-roofpanel select').nth(0).selectOption('corrugated');
+      await expect.poll(async () => (await roof()).some((i) => i.material?.key === 'corrugated')).toBe(true);
+      await expect.poll(() => modelShare(page)).toBeGreaterThan(0.03);
+      expect(errors).toEqual([]);
+    });
+  });
+}

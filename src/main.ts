@@ -18,6 +18,7 @@ import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/desig
 import { runChecks, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
 import { PLATE_GRADES } from '@/steel';
 import { renderAutoLumber, renderLateralDesign, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { DEFAULT_ROOF_COVERING, normalizeRoofCovering, type RoofCoveringInput } from '@/render3d/roofCovering';
 import { createView3D, type View3DHandle } from '@/render3d';
 import '@/ui/ui.css';
 
@@ -100,6 +101,8 @@ interface AppState {
   lateral: LateralInput;
   /** Foundation tab inputs (concrete, soil, frost depth, type). */
   foundation: FoundationInput;
+  /** Roof covering of the 3D view (rendering only). */
+  roofCovering: RoofCoveringInput;
 }
 
 /** Pause before the building-level designs (lateral system, connectors, foundation) run after the last change, so a slider drag stays smooth. */
@@ -136,7 +139,13 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     steelJoint: structuredClone(DEFAULT_STEEL_JOINT_SPEC),
     lateral: defaultLateralInput(),
     foundation: { ...DEFAULT_FOUNDATION_INPUT },
+    roofCovering: { ...DEFAULT_ROOF_COVERING },
   };
+  view3d.onRoofCoveringChange((c) => {
+    state.roofCovering = c;
+    designsPanel?.notifyChanged();
+    scheduleAutosave();
+  });
   const status = document.createElement('p');
   status.className = 'app-status';
   status.setAttribute('role', 'status');
@@ -169,6 +178,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     ...(JSON.stringify(state.lateral) !== JSON.stringify(defaultLateralInput()) ? { lateral: state.lateral } : {}),
     // Absent in a design that never touched the foundation (older designs open with the defaults).
     ...(JSON.stringify(normalizeFoundationInput(state.foundation)) !== JSON.stringify(normalizeFoundationInput(DEFAULT_FOUNDATION_INPUT)) ? { foundation: state.foundation } : {}),
+  // Absent in a design that never changed the roof covering (older designs open with the default).
+  ...(JSON.stringify(state.roofCovering) !== JSON.stringify(DEFAULT_ROOF_COVERING) ? { roofCovering: state.roofCovering } : {}),
   });
   // Report downloads (PDF and JSON): built from the same inputs the panels hold.
   createReportButtons(reportBox, {
@@ -517,6 +528,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     state.lateral = structuredClone(input.lateral ?? defaultLateralInput());
     loadsPanel.setLateral(state.lateral);
     state.foundation = normalizeFoundationInput(input.foundation);
+    state.roofCovering = normalizeRoofCovering(input.roofCovering);
+    view3d.setRoofCovering(state.roofCovering);
     state.heelFixity = input.heelFixity;
     state.heelStiffness = input.heelStiffness;
     state.connection = input.connection;

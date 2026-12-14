@@ -97,7 +97,7 @@ describe('scene model: stud wall building', () => {
     }
     expect(m.bounds.min[2]).toBeCloseTo(-8);
     expect(m.bounds.max[2]).toBeGreaterThan(b.eaveHeight);
-    expect(m.bounds.max[2]).toBeLessThanOrEqual(b.ridgeHeight + 1);
+    expect(m.bounds.max[2]).toBeLessThanOrEqual(b.ridgeHeight + 3); // the ridge cap of the roof covering stands a little above the chords
   });
 
   it('counts the studs: both long walls, and the end walls between their corner studs', () => {

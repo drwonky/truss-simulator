@@ -13,6 +13,7 @@
  *    placed the same way. A truss member is one profile, repeated along y by its instances.
  */
 import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, wallThickness } from '@/building/wallPlane';
+import { DEFAULT_ROOF_COVERING, RIBBED, CORRUGATED, roofColorHex, type RoofCoveringInput } from './roofCovering';
 import type { BracingElement, BuildingGeometry, FoundationConnector, FootingShape, BaseReactions } from '@/building/contract';
 
 export type Vec3 = [number, number, number];
@@ -23,7 +24,7 @@ export interface Vec2 {
 }
 
 /** Toggle groups of the view. */
-export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'foundation' | 'bracing' | 'connectors' | 'ground';
+export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'roofCovering' | 'foundation' | 'bracing' | 'connectors' | 'ground';
 /** Colour families: warm wood tones for lumber, grey-blue for steel, grey for concrete. */
 export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'plate' | 'ground';
 
@@ -34,7 +35,7 @@ export interface SceneInstance {
 
 export interface SceneItem {
   id: string;
-  kind: 'box' | 'extrude' | 'cylinder';
+  kind: 'box' | 'extrude' | 'cylinder' | 'panel';
   layer: LayerKey;
   color: ColorKey;
   /** Box: local size (x, y, z). */
@@ -53,7 +54,13 @@ export interface SceneItem {
   translucent?: boolean;
   /** Draw outline edges (default true). */
   edges?: boolean;
+  /** Panel (a roof covering sheet laid over a whole roof plane): local x runs up the slope, y along the building, z is the outward normal; the sheet starts at the instance position. */
+  panel?: { shape: 'flat' | 'corrugated' | 'ribbed'; length: number; width: number };
+  /** What the roof covering looks like (it overrides `color`): a material key and an sRGB hex. */
+  material?: { key: RoofMaterialKey; color: number };
 }
+
+export type RoofMaterialKey = 'shingles' | 'corrugated' | 'ribbed' | 'deck' | 'capShingles' | 'capSteel';
 
 export interface SceneCounts {
   trusses: number;
@@ -155,6 +162,8 @@ export interface SceneInput {
   postBeam?: PostBeamSpec;
   /** Foundation, bracing and connectors; the footings default to placeholders under the walls and posts. */
   extras?: BuildingExtras;
+  /** The roof covering to draw over the top chords (default: ribbed steel panels, galvalume). */
+  roofCovering?: RoofCoveringInput;
 }
 
 /* ------------------------------------------------------------------ */
@@ -385,6 +394,8 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     items.push({ id: `roof:${i}`, kind: 'extrude', layer: 'roofSheathing', color: 'roof', profile, depth: b.length, instances: [at(0, b.length / 2, 0, TRUSS_FRAME)], translucent: true, edges: false });
   });
 
+  items.push(...roofCoveringItems(input.roofCovering ?? DEFAULT_ROOF_COVERING, roofStrips.map((s) => ({ a: toLocal(s.a), b: toLocal(s.b), depth: s.depth })), b.length));
+
   /* Walls. */
   const ex = input.extras ?? {};
   // The lateral design supplies the real shear wall panels (only the full-height segments, with the openings left out): the generic sheathing would draw them twice.
@@ -558,6 +569,159 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   items.push(box('ground', 'ground', 'ground', [b.span + 2 * pad, b.length + 2 * pad, 0.05], [at(b.span / 2, b.length / 2, -(ex.reveal ?? 0) - 0.03)], { translucent: true, edges: false }));
 
   return { items, bounds: boundsOf(items), counts, eaveHeight: eave };
+}
+
+/* ------------------------------------------------------------------ */
+/* Roof covering                                                       */
+/* ------------------------------------------------------------------ */
+
+interface RoofSeg {
+  /** Lower-x end and higher-x end, building x and height above the wall top. */
+  a: Vec2;
+  b: Vec2;
+  depth: number;
+}
+
+/** Overhang of the covering past the gable ends and the drip at the eave, in. */
+const ROOF_END_OVERHANG = 1;
+/** Clearance of a steel sheet above the top chord, in (it lies on the chords; no purlins are modelled). */
+const STEEL_CLEARANCE = 0.1;
+const SHINGLE_THICKNESS = 0.25;
+
+function orient(s: RoofSeg): RoofSeg {
+  return s.a.x <= s.b.x ? s : { ...s, a: s.b, b: s.a };
+}
+
+/** A line of the offset surface of a segment: point, unit direction (up the slope) and unit outward normal. */
+function offsetLine(s: RoofSeg, o: number): { p: Vec2; d: Vec2; n: Vec2 } {
+  const dx = s.b.x - s.a.x;
+  const dy = s.b.y - s.a.y;
+  const l = Math.hypot(dx, dy) || 1;
+  const d = { x: dx / l, y: dy / l };
+  const n = { x: -d.y, y: d.x };
+  return { p: { x: s.a.x + n.x * o, y: s.a.y + n.y * o }, d, n };
+}
+
+/** Where the offset lines of two segments meet, as the distance along the first one from its point; null when they are parallel. */
+function meetAlong(a: { p: Vec2; d: Vec2 }, b: { p: Vec2; d: Vec2 }): number | null {
+  const den = a.d.x * b.d.y - a.d.y * b.d.x;
+  if (Math.abs(den) < 1e-6) return null;
+  return ((b.p.x - a.p.x) * b.d.y - (b.p.y - a.p.y) * b.d.x) / den;
+}
+
+const near = (p: Vec2, q: Vec2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 0.05;
+
+/** The ends of each segment's offset line, mitred with the neighbour that shares the node (so a bend of the roof leaves no gap). */
+function mitredEnds(segs: RoofSeg[], off: (s: RoofSeg) => number): { p0: Vec2; p1: Vec2 }[] {
+  const lines = segs.map((s) => offsetLine(s, off(s)));
+  const len = segs.map((s) => Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y));
+  return segs.map((s, i) => {
+    const li = lines[i]!;
+    const ends = [0, len[i]!];
+    ([s.a, s.b] as Vec2[]).forEach((node, k) => {
+      for (let j = 0; j < segs.length; j++) {
+        if (j === i) continue;
+        const t = near(node, segs[j]!.a) || near(node, segs[j]!.b);
+        if (!t) continue;
+        const m = meetAlong(li, lines[j]!);
+        if (m !== null && Math.abs(m - ends[k]!) < 30) ends[k] = m;
+        break;
+      }
+    });
+    const at = (t: number): Vec2 => ({ x: li.p.x + li.d.x * t, y: li.p.y + li.d.y * t });
+    return { p0: at(ends[0]!), p1: at(ends[1]!) };
+  });
+}
+
+/** The covering over every top chord of the truss profile (whatever the template: gable, dual pitch, gambrel, mono ...). */
+export function roofCoveringItems(cov: RoofCoveringInput, strips: RoofSeg[], length: number): SceneItem[] {
+  const segs = strips.map(orient).filter((s) => Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) > 1e-6 && s.b.x - s.a.x > 1e-6);
+  if (!segs.length) return [];
+  const items: SceneItem[] = [];
+  const color = roofColorHex(cov);
+  const width = length + 2 * ROOF_END_OVERHANG;
+  const frameAt = (x: number, z: number): SceneInstance => at(x, length / 2, z, TRUSS_FRAME);
+  const upper = (s: RoofSeg): number => s.depth / 2;
+  const shingles = cov.type === 'shingles';
+  // The sheet sits on the OSB deck (shingles) or just above the chords (steel).
+  const base = (s: RoofSeg): number => upper(s) + (shingles ? SHEATHING_THICKNESS + 0.08 : STEEL_CLEARANCE);
+  const height = shingles ? SHINGLE_THICKNESS : cov.type === 'corrugated' ? CORRUGATED.depth : RIBBED.ribHeight;
+
+  if (shingles) {
+    const mid = mitredEnds(segs, (s) => upper(s) + SHEATHING_THICKNESS / 2);
+    segs.forEach((_s, i) => {
+      const { p0, p1 } = mid[i]!;
+      const l = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const d = { x: (p1.x - p0.x) / l, y: (p1.y - p0.y) / l };
+      items.push({
+        id: `roofcover:deck:${i}`,
+        kind: 'box',
+        layer: 'roofCovering',
+        color: 'sheathing',
+        size: [l, width, SHEATHING_THICKNESS],
+        instances: [at((p0.x + p1.x) / 2, length / 2, (p0.y + p1.y) / 2, quatFromBasis([d.x, 0, d.y], [0, 1, 0], [-d.y, 0, d.x]))],
+        material: { key: 'deck', color: 0xc9a56a },
+        edges: false,
+      });
+    });
+  }
+  const ends = mitredEnds(segs, base);
+  segs.forEach((_s, i) => {
+    const { p0, p1 } = ends[i]!;
+    const l = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const d = { x: (p1.x - p0.x) / l, y: (p1.y - p0.y) / l };
+    items.push({
+      id: `roofcover:${cov.type}:${i}`,
+      kind: 'panel',
+      layer: 'roofCovering',
+      color: 'roof',
+      panel: { shape: shingles ? 'flat' : (cov.type as 'corrugated' | 'ribbed'), length: l, width },
+      instances: [at(p0.x, -ROOF_END_OVERHANG, p0.y, quatFromBasis([d.x, 0, d.y], [0, 1, 0], [-d.y, 0, d.x]))],
+      material: { key: cov.type, color },
+      edges: false,
+    });
+  });
+
+  // Ridge cap: where a rising chord meets a falling one at the highest node.
+  let best: { i: number; j: number; z: number } | null = null;
+  segs.forEach((l, i) => {
+    segs.forEach((r, j) => {
+      if (i === j || !near(l.b, r.a) || !(l.b.y > l.a.y) || !(r.b.y < r.a.y)) return;
+      if (!best || l.b.y > best.z) best = { i, j, z: l.b.y };
+    });
+  });
+  if (best) {
+    const { i, j } = best as { i: number; j: number; z: number };
+    const L = segs[i]!;
+    const R = segs[j]!;
+    const th = shingles ? 0.5 : 0.4;
+    const oTop = (s: RoofSeg): number => base(s) + height;
+    const lines = [offsetLine(L, oTop(L)), offsetLine(R, oTop(R))] as const;
+    const m = meetAlong(lines[0], lines[1]);
+    const lines2 = [offsetLine(L, oTop(L) + th), offsetLine(R, oTop(R) + th)] as const;
+    const m2 = meetAlong(lines2[0], lines2[1]);
+    if (m !== null && m2 !== null) {
+      const V = { x: lines[0].p.x + lines[0].d.x * m, y: lines[0].p.y + lines[0].d.y * m };
+      const V2 = { x: lines2[0].p.x + lines2[0].d.x * m2, y: lines2[0].p.y + lines2[0].d.y * m2 };
+      const w = 8;
+      const P1 = { x: V.x - lines[0].d.x * w, y: V.y - lines[0].d.y * w };
+      const P3 = { x: V.x + lines[1].d.x * w, y: V.y + lines[1].d.y * w };
+      const P1t = { x: P1.x + lines[0].n.x * th, y: P1.y + lines[0].n.y * th };
+      const P3t = { x: P3.x + lines[1].n.x * th, y: P3.y + lines[1].n.y * th };
+      items.push({
+        id: 'roofcover:ridge',
+        kind: 'extrude',
+        layer: 'roofCovering',
+        color: 'roof',
+        profile: [P1, V, P3, P3t, V2, P1t],
+        depth: width,
+        instances: [frameAt(0, 0)],
+        material: { key: shingles ? 'capShingles' : 'capSteel', color },
+        edges: false,
+      });
+    }
+  }
+  return items;
 }
 
 /** Bounds of every item's instances (the ground plane is left out so it does not set the view). */

@@ -26,6 +26,8 @@ import { normalizeFoundationInput } from '@/building/foundation/design';
 import { getTemplate, migrateParams, resolveParams, type TemplateParams } from '@/templates';
 import { formatLength } from '@/units';
 
+import { normalizeRoofCovering, type RoofCoveringInput } from '@/render3d/roofCovering';
+
 export const PROFILE_SCHEMA = 'truss-simulator-profile/1';
 export const COLLECTION_SCHEMA = 'truss-simulator-profiles/1';
 export const REPORT_SCHEMA_PREFIX = 'truss-simulator-design/';
@@ -62,6 +64,8 @@ export interface DesignInput {
   lateral?: LateralInput;
   /** Foundation tab inputs (concrete, soil, frost depth, type). Absent in older designs: the defaults. */
   foundation?: FoundationInput;
+  /** The roof covering drawn in the 3D view (rendering only). Absent in older designs: ribbed steel panels, galvalume. */
+  roofCovering?: RoofCoveringInput;
 }
 
 export interface Profile {
@@ -228,7 +232,10 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
   // Foundation: absent means the defaults (older designs); present values are merged over the defaults and clamped.
   const foundation = isObj(raw.foundation) ? normalizeFoundationInput(mergeKnown({ ...DEFAULT_FOUNDATION_INPUT }, raw.foundation, 'foundation.', notices)) : undefined;
 
-  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}) }, notices };
+  // Roof covering (3D view): absent means the default; an unknown type or colour falls back to it.
+  const roofCovering = raw.roofCovering !== undefined ? normalizeRoofCovering(raw.roofCovering, notices) : undefined;
+
+  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}), ...(roofCovering ? { roofCovering } : {}) }, notices };
 }
 
 /** The `lateral` input of a saved design: defaults for what is missing, a notice for what is dropped, sane ranges. */

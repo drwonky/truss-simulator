@@ -56,3 +56,4 @@
 .v3-range { width: 110px; }
 .v3-out { min-width: 3ch; font-variant-numeric: tabular-nums; }
 .v3-hud { flex-basis: 100%; margin: 0; color: var(--ink-soft, #6b665a); font-size: 12px; }
+.v3-roofhint { flex-basis: 100%; max-width: 420px; margin: 0; color: var(--ink-soft, #6b665a); font-size: 12px; }
