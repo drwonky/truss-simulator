@@ -49,6 +49,8 @@ export default defineConfig({
             { text: 'Walls and beams', link: '/reference/walls' },
             { text: 'Lateral checks', link: '/reference/lateral-checks' },
             { text: 'Foundation checks', link: '/reference/foundation-checks' },
+            { text: 'Connectors to the foundation', link: '/reference/connectors' },
+            { text: 'Base plates and anchors', link: '/reference/base-plates' },
             { text: 'Data sources', link: '/reference/data-sources' },
             { text: 'Verification', link: '/reference/verification' },
           ],
