@@ -74,7 +74,8 @@ function anchorNeeds(connectors: FoundationConnector[], ids: string[]): Anchor {
     edge = Math.max(edge, c.edge ?? 0);
     caMin = Math.max(caMin, c.caMin ?? 0);
     rod = Math.max(rod, c.rodRadius ?? 0);
-    if (c.caMin) da = Math.max(da, c.caMin / 6);
+    if (c.rodDiameter) da = Math.max(da, c.rodDiameter);
+    else if (c.caMin) da = Math.max(da, c.caMin / 6);
   }
   return { edge, caMin: caMin || 3.75, rodRadius: rod, da: da || 0.625 };
 }
@@ -402,7 +403,20 @@ export function designPier(inp: PierInput, ctx: Ctx): FootingDesign {
   const reinforcementPad = g ? (g.plain ? 'plain footing' : `${g.n} #${g.size} each way at ${g.spacing.toFixed(1)} in${g.hooked ? ', hooked' : ''}`) : '';
   const width = fin.kind === 'straight' ? D : fin.footingSize;
   const thickness = fin.kind === 'straight' ? fin.tubeLen : fin.footingThickness;
-  const shape: FootingShape = { id: inp.id, kind: 'spread', x0: point.x, y0: point.y, x1: point.x, y1: point.y, width, length: width, depth: thickness };
+  const shape: FootingShape = {
+    id: inp.id,
+    kind: 'pier',
+    x0: point.x,
+    y0: point.y,
+    x1: point.x,
+    y1: point.y,
+    width,
+    length: width,
+    depth: fin.depth + input.reveal,
+    diameter: D,
+    height: fin.kind === 'straight' ? fin.tubeLen : fin.shaftLen,
+    base: fin.kind === 'straight' ? { shape: 'none', width: D, depth: 0 } : { shape: fin.kind === 'bell' ? 'bell' : 'square', width: fin.footingSize, depth: fin.footingThickness },
+  };
   const loads: LoadsByType = {};
   for (const [k, v] of Object.entries(point.loads)) loads[k as keyof LoadsByType] = { ...v };
   const out: FootingDesign = {

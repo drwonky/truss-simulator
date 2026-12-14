@@ -69,17 +69,19 @@ export function distanceToSegment(px: number, py: number, line: Pick<BaseReactio
 export const lineLength = (l: Pick<BaseReactionLine, 'x0' | 'y0' | 'x1' | 'y1'>): number => Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
 
 /** The largest embedment and footprint of the connectors at the given ids (anchor bolts default to 7 in, IRC R403.1.6). */
-export function connectorNeeds(connectors: FoundationConnector[], ids: string[]): { embedment: number; footprint: { width: number; length: number }; labels: string[] } {
+export function connectorNeeds(connectors: FoundationConnector[], ids: string[]): { embedment: number; footprint: { width: number; length: number }; labels: string[]; edge: number } {
   const mine = connectors.filter((c) => ids.includes(c.at));
   let embedment = 0;
   let width = 0;
   let length = 0;
+  let edge = 0;
   for (const c of mine) {
+    if (c.kind === 'base-plate') edge = Math.max(edge, c.edge ?? 0);
     embedment = Math.max(embedment, c.embedment);
     width = Math.max(width, c.footprint.width);
     length = Math.max(length, c.footprint.length);
   }
-  return { embedment: mine.length ? embedment : 7, footprint: { width, length }, labels: mine.map((c) => c.label) };
+  return { embedment: mine.length ? embedment : 7, footprint: { width, length }, labels: mine.map((c) => c.label), edge };
 }
 
 /** Position of a point's footing frame along with the line it belongs to, when it is within `tol` in of a line. */

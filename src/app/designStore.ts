@@ -210,6 +210,17 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
     notices.push(`Ignored "walls.postBeam.steel.postWall": ${JSON.stringify(st.postWall)} is not a steel post wall; Auto is used.`);
     st.postWall = 'auto';
   }
+  // Post base choices (absent in older designs: Auto, snug-tight): an unknown value falls back.
+  for (const [key, allowed] of [['plateSize', ['6', '8', '10', '12', '14']], ['plateThickness', ['0.375', '0.5', '0.625', '0.75', '1']], ['rodDiameter', ['0.5', '0.625', '0.75', '0.875', '1']]] as const) {
+    if (st[key] !== 'auto' && !(allowed as readonly string[]).includes(String(st[key]))) {
+      notices.push(`Ignored "walls.postBeam.steel.${key}": ${JSON.stringify(st[key])} is not a choice; Auto is used.`);
+      st[key] = 'auto';
+    }
+  }
+  if (st.anchorInstall !== 'snug' && st.anchorInstall !== 'torqued') {
+    notices.push(`Ignored "walls.postBeam.steel.anchorInstall": ${JSON.stringify(st.anchorInstall)} is not an installation; snug-tight is used.`);
+    st.anchorInstall = 'snug';
+  }
 
   // Wind and seismic: absent means off (older designs); present values are merged over the defaults.
   const lateral = isObj(raw.lateral) ? normalizeLateral(raw.lateral, notices) : undefined;

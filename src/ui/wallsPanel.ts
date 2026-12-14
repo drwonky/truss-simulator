@@ -10,12 +10,13 @@ import type { AnalysisRun } from '@/analysis/types';
 import { getPostsFile, getWallDesignData, listLumber } from '@/data';
 import { STEEL_GRADES } from '@/steel/grades';
 import { nearestWall, STEEL_WALLS, wallsForSize } from '@/steel';
-import { assemblyFactLines, beamName, STEEL_POST_SIZES, DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, gableEndOf, type GableEndMode, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
+import { assemblyFactLines, beamName, STEEL_POST_SIZES, DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, gableEndOf, type GableEndMode, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, withBuiltPost, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
 import type { TrussModel } from '@/model/types';
 import type { ParamSchema, TemplateParams } from '@/templates/types';
 import { trimNumber, withThousands } from '@/units';
 import { el, nextId } from './dom';
 import { createSchemaForm, type SchemaForm } from './schemaForm';
+import { PLATE_SIZE_CHOICES, PLATE_THICKNESS_CHOICES, ROD_DIAMETER_CHOICES, plateSizeFits } from '@/building/connectors';
 import { createWallSketch } from './wallSketch';
 import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, SHEAR_WALL_SHEATHING, type LateralWallInput } from '@/building/lateral';
 
@@ -31,6 +32,8 @@ export interface WallsPanel {
   /** Replace the inputs (does not fire onChange) and recompute. */
   setInput(next: WallInput): void;
   getDesign(): WallDesign | null;
+  /** The post as built when the knee-braced frames upsize the gravity post (null: the gravity post is built). The headline, the cap plate, the post checks and the ratios are then those of the built post; `getDesign()` stays the gravity design. */
+  setBuiltPost(post: { section: string; gravityLabel: string } | null): void;
   /** Wind wall pressure, psf, from the lateral loads (null: no wind; the studs and posts carry no bending). Does nothing when unchanged; `rerender` false defers the redraw to the next update(). */
   setWindPressure(psf: number | null, rerender?: boolean): void;
   destroy(): void;
@@ -304,12 +307,13 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   const systemHost = el('div');
   const woodHost = el('div');
   const steelHost = el('div');
+  const baseHost = el('div');
   const sharedHost = el('div');
   const gableHost = el('div');
   const sheathingHost = el('div');
   const lateralHost = el('details', { class: 'ui-walls-lateral' });
   lateralHost.append(el('summary', {}, 'Lateral system: shear walls, knee braces, roof diaphragm'));
-  postHost.append(systemHost, woodHost, steelHost, sharedHost, gableHost, sheathingHost);
+  postHost.append(systemHost, woodHost, steelHost, baseHost, sharedHost, gableHost, sheathingHost);
   formHost.append(commonHost, lumberHost, wallPick, studHost, postHost, lateralHost);
   const results = el('div', { class: 'ui-walls-results' });
   root.append(formHost, results);
@@ -319,6 +323,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     postHost.hidden = input.option !== 'postBeam';
     woodHost.hidden = input.postBeam.system === 'steel';
     steelHost.hidden = input.postBeam.system !== 'steel';
+    baseHost.hidden = input.postBeam.system !== 'steel';
   };
   const changed = (): void => {
     sync();
@@ -397,7 +402,8 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
           wall = nearestWall(size, wall);
           steelForm()?.setValues({ postWall: wall });
         }
-        input.postBeam.steel = { beamShape: v.beamShape as SteelWallInput['beamShape'], grade: v.grade as string, postSize: size, postWall: wall };
+        input.postBeam.steel = { ...input.postBeam.steel, beamShape: v.beamShape as SteelWallInput['beamShape'], grade: v.grade as string, postSize: size, postWall: wall };
+        keepPlateFit();
         changed();
       },
       { reset: { title: 'Steel post and beam' } },
@@ -416,6 +422,76 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       },
     ),
   );
+  // Post base (steel): the plate sizes offered are those that hold the four rods of the chosen diameter on the post (the smallest post when the post is Auto).
+  const baseRod = (): number => (input.postBeam.steel.rodDiameter && input.postBeam.steel.rodDiameter !== 'auto' ? Number(input.postBeam.steel.rodDiameter) : 0.625);
+  const basePost = (): { H: number; B: number; tNom: number } => {
+    const size = STEEL_POST_SIZES.find((x) => x.id === input.postBeam.steel.postSize);
+    const wall = input.postBeam.steel.postWall && input.postBeam.steel.postWall !== 'auto' ? Number(input.postBeam.steel.postWall) : 0.1875;
+    return { H: size?.short ?? 2, B: size?.short ?? 2, tNom: Number.isFinite(wall) ? wall : 0.1875 };
+  };
+  const platesFor = (rod: number): number[] => PLATE_SIZE_CHOICES.filter((sz) => plateSizeFits(basePost(), rod, sz));
+  const postBase: ParamSchema = {
+    type: 'object',
+    properties: {
+      rodDiameter: {
+        type: 'string',
+        title: 'Anchor rod diameter',
+        description: 'Auto steps up from 5/8 in until the rods pass. A diameter you pick is used exactly (four rods; OSHA 1926.755(a)(1)) and checked: the result says pass or fail, it is never enlarged. AISC Design Guide 1 suggests 3/4 in as the smallest column rod, but 5/8 in is common for light posts.',
+        enum: ['auto', ...ROD_DIAMETER_CHOICES.map(String)],
+        enumLabels: ['Auto (smallest that passes)', '1/2 in', '5/8 in', '3/4 in', '7/8 in', '1 in'],
+        default: 'auto',
+      },
+      plateSize: {
+        type: 'string',
+        title: 'Base plate size',
+        description: 'Square plate. Auto sizes it from the post, the rods and the bearing on the concrete. Only the sizes that hold the post and the four rods are listed. A size you pick is used exactly and checked (bearing, plate thickness); it is never enlarged.',
+        enum: ['auto', ...PLATE_SIZE_CHOICES.map(String)],
+        enumLabels: ['Auto', ...PLATE_SIZE_CHOICES.map((x) => `${x} x ${x} in`)],
+        default: 'auto',
+        optionsFor: { param: 'rodDiameter', allowed: (rod) => ['auto', ...platesFor(rod === 'auto' ? 0.625 : Number(rod)).map(String)] },
+      },
+      plateThickness: {
+        type: 'string',
+        title: 'Base plate thickness',
+        description: 'Auto picks the thinnest standard plate that passes. A thickness you pick is used exactly and checked.',
+        enum: ['auto', ...PLATE_THICKNESS_CHOICES.map(String)],
+        enumLabels: ['Auto', '3/8 in', '1/2 in', '5/8 in', '3/4 in', '1 in'],
+        default: 'auto',
+      },
+      anchorInstall: {
+        type: 'string',
+        title: 'Anchor installation',
+        description: 'Snug-tight (not torqued, the default for light post bases): the edge distance of the rods needs only the specified cover (ACI 318-19 17.9.2 with 20.5.1.3). Torqued: ca,min = 6 da. Breakout and blowout are checked with the actual edge distances either way.',
+        enum: ['snug', 'torqued'],
+        enumLabels: ['Snug-tight (not torqued)', 'Torqued (ca,min = 6 da)'],
+        default: 'snug',
+      },
+    },
+  };
+  const baseValues = (): TemplateParams => ({ rodDiameter: input.postBeam.steel.rodDiameter ?? 'auto', plateSize: input.postBeam.steel.plateSize ?? 'auto', plateThickness: input.postBeam.steel.plateThickness ?? 'auto', anchorInstall: input.postBeam.steel.anchorInstall ?? 'snug' });
+  const baseForm: SchemaForm = createSchemaForm(
+    baseHost,
+    postBase,
+    baseValues(),
+    (v) => {
+      const st = input.postBeam.steel;
+      st.rodDiameter = v.rodDiameter as string;
+      st.plateSize = v.plateSize as string;
+      st.plateThickness = v.plateThickness as string;
+      st.anchorInstall = v.anchorInstall as 'snug' | 'torqued';
+      keepPlateFit();
+      changed();
+    },
+    { reset: { title: 'Steel post base' } },
+  );
+  /** A plate size that no longer holds the post and the rods goes back to Auto. */
+  function keepPlateFit(): void {
+    const st = input.postBeam.steel;
+    if (st.plateSize && st.plateSize !== 'auto' && !platesFor(baseRod()).includes(Number(st.plateSize))) {
+      st.plateSize = 'auto';
+      baseForm.setValues(baseValues());
+    } else baseForm.setValues({ plateSize: st.plateSize ?? 'auto' });
+  }
   const steelForm = (): SchemaForm | undefined => forms[4];
   const lat = (): LateralWallInput => (input.lateral ??= defaultLateralInput());
   const lateralValues = (l: LateralWallInput): TemplateParams => ({ sheathing: l.sheathing, nailSpacing: l.nailSpacing, openingPercent: l.openingPercent, diaphragm: l.diaphragm, braceLeg: l.braceLeg, braceDetail: l.braceDetail ?? 'direct', braceSize: l.braceSize });
@@ -458,6 +534,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       { reset: { title: 'Wall lumber' } },
     ),
   );
+  forms.push(baseForm); // index 10: after the forms that setInput addresses by position
   wallSelect.addEventListener('change', () => {
     input.wall = wallSelect.value;
     changed();
@@ -646,6 +723,8 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     return out;
   }
 
+  let builtPost: { section: string; gravityLabel: string } | null = null;
+
   function render(): void {
     results.replaceChildren();
     if (!run || !truss) {
@@ -662,13 +741,15 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     input.wall = wallSelect.value;
     wallPick.hidden = design.walls.length < 2;
 
-    const banner = el('div', { class: `ui-checks-banner ${design.ok ? 'ok' : 'fails'}`, role: 'status' });
-    banner.append(el('span', { class: 'ui-checks-verdict' }, design.ok ? 'OK' : 'FAILS'), el('span', { class: 'ui-checks-headline' }, design.summary));
-    results.append(banner, loadsSection(design));
-    if (design.stud) results.append(...studSection(design));
-    else if (design.steelPostBeam) results.append(...steelSection(design));
-    else if (design.postBeam) results.append(...postBeamSection(design));
-    const sketch = createWallSketch(design);
+    // The post that is built (the knee-braced frames may need a larger one than gravity does): the headline, the checks and the sketch describe it.
+    const shown = builtPost ? withBuiltPost(design, input, builtPost, windPressure) : design;
+    const banner = el('div', { class: `ui-checks-banner ${shown.ok ? 'ok' : 'fails'}`, role: 'status' });
+    banner.append(el('span', { class: 'ui-checks-verdict' }, shown.ok ? 'OK' : 'FAILS'), el('span', { class: 'ui-checks-headline' }, shown.summary));
+    results.append(banner, loadsSection(shown));
+    if (shown.stud) results.append(...studSection(shown));
+    else if (shown.steelPostBeam) results.append(...steelSection(shown));
+    else if (shown.postBeam) results.append(...postBeamSection(shown));
+    const sketch = createWallSketch(shown);
     if (sketch) results.append(el('h4', { class: 'ui-heading' }, 'Sketch'), sketch);
 
     const notes = el('details', { class: 'ui-checks-help' });
@@ -724,6 +805,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         lateralPercent: p.lateralPercent,
       });
       forms[4]?.setValues({ beamShape: p.steel.beamShape, grade: p.steel.grade, postSize: p.steel.postSize ?? 'auto', postWall: p.steel.postWall ?? 'auto' });
+      baseForm.setValues(baseValues());
       forms[5]?.setValues({ postSpacing: p.postSpacing, postHeight: p.postHeight, liveLimit: p.liveLimit, totalLimit: p.totalLimit });
       input.postBeam.sheathing = p.sheathing ?? 'open';
       input.lateral = { ...defaultLateralInput(), ...n.lateral };
@@ -734,6 +816,11 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       render();
     },
     getDesign: () => design,
+    setBuiltPost(post) {
+      if (post?.section === builtPost?.section && post?.gravityLabel === builtPost?.gravityLabel) return;
+      builtPost = post;
+      render();
+    },
     setWindPressure(psf, rerender = true) {
       const next = psf && psf > 0 ? psf : null;
       if (next === windPressure) return;

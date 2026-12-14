@@ -9,7 +9,7 @@ import { SOIL_CLASSES } from './codes';
 import { TUBE_DIAMETERS, TUBE_STOCK_LENGTH } from './codes2';
 import { withSoilClass } from './design';
 import { planSketch, sectionSketch } from './sketch';
-import { CONCRETE_STRENGTHS, type FootingDesign, type FoundationInput, type FoundationResult, type SoilClassId } from './types';
+import { CONCRETE_STRENGTHS, pilasterText, type FootingDesign, type FoundationInput, type FoundationResult, type SoilClassId } from './types';
 
 type OnChange = (next: FoundationInput) => void;
 
@@ -81,7 +81,7 @@ function sizeText(f: FootingDesign): string {
     const p = f.pier;
     return p.footing === 'straight' ? `${nd(p.diameter, 0)} in straight pier, ${nd(f.dims.totalDepth, 0)} in deep` : `${nd(p.diameter, 0)} in pier on a ${nd(p.footingSize, 0)} in ${p.footing === 'bell' ? 'round' : 'square'} footing, ${nd(f.dims.thickness, 0)} in thick`;
   }
-  if (f.kind === 'grade-beam') return `${nd(f.dims.width, 0)} in wide x ${nd(f.dims.thickness, 0)} in slab, ${nd(f.dims.stemWidth, 0)} in stem, ${nd(f.dims.totalDepth, 0)} in deep`;
+  if (f.kind === 'grade-beam') return `${nd(f.dims.width, 0)} in wide x ${nd(f.dims.thickness, 0)} in slab, ${nd(f.dims.stemWidth, 0)} in stem${f.pilasters?.length ? ` (${pilasterText(f)})` : ''}, ${nd(f.dims.totalDepth, 0)} in deep`;
   return f.kind === 'spread' ? `${nd(f.dims.width, 0)} x ${nd(f.dims.length, 0)} x ${nd(f.dims.thickness, 0)} in` : `${nd(f.dims.width, 0)} in wide, ${nd(f.dims.thickness, 0)} in ${f.kind === 'strip' ? 'slab' : 'deep'}`;
 }
 

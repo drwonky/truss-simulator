@@ -19,10 +19,14 @@ export interface ConnectorOptions {
   postNominal?: string;
   /** Steel post (HSS outside H x B, nominal wall, grade id); default HSS 4x4x1/4 A500 Gr C. */
   steelPost?: { H: number; B: number; tNom: number; gradeId?: string };
+  /** What the user fixed about the steel post base (undefined = Auto): the square plate side, the plate thickness and the anchor rod diameter, in. Used exactly and checked. */
+  basePlate?: { plateSize?: number; plateThickness?: number; rodDiameter?: number };
+  /** Anchor installation of the post base rods: 'snug' (default: not torqued, ca,min is the cover) or 'torqued' (ca,min = 6 da). */
+  anchorInstall?: 'snug' | 'torqued';
   /** Base plate grade and anchor rod grade (steel). */
   plateGrade?: 'a36' | 'a572_50';
   rodGrade?: 'f1554-36' | 'f1554-55' | 'f1554-105';
-  /** Distance from the post / hold-down anchor centre to the nearest concrete edge, in (default 12 for a pier or footing; stem wall: half its width). */
+  /** Distance from the post / hold-down anchor centre to the nearest concrete edge, in (a steel base: used exactly when given, else the smallest that works is found; hold-down anchors default 12 for a pier or footing; stem wall: half its width). */
   footingEdge?: number;
   /** Stem wall width under the sill, in (default 6; wood sill anchors). */
   stemWidth?: number;

@@ -160,15 +160,14 @@ describe('frameBracing: braces and plates in the plane through the member centre
     expect(k.points[3]!.z).toBeCloseTo(96, 9);
   });
 
-  it('wood: two side plates per end, one on each face, centred at +-(member width / 2 + t / 2); the brace runs to the face', () => {
+  it('wood: two side plates per end, one on each face of the beam, symmetric about the beam centre plane at +-(member width / 2 + t / 2); the brace runs to the face', () => {
     const wood: BraceGeometry = { material: 'wood', detail: 'side-plates', brace: { t: 3.5, d: 3.5 }, gusset: { thickness: 0.25, length: 8.125, width: 3.5 }, clearance: 2, plane };
     const out = frameBracing(left, pos, 96, 30, wood);
     expect(out.filter((e) => e.kind === 'gusset')).toHaveLength(16);
     const xs = (id: string): number => out.find((e) => e.id === id)!.points[0]!.x;
-    // Post end: post across 6 (wider than the brace 3.5): +-(3 + 0.125) about x = 3.
-    expect(xs('gusset-left-0-R-post-a')).toBeCloseTo(3 - 3.125, 9);
-    expect(xs('gusset-left-0-R-post-b')).toBeCloseTo(3 + 3.125, 9);
-    // Beam end: the beam is 3 wide, the brace 3.5: the plates clear the thicker member (the beam is packed).
+    // Both ends: the plates are symmetric about the centre plane of the BEAM (x = 3 here) and clear the thicker of the beam (3) and the brace (3.5).
+    expect(xs('gusset-left-0-R-post-a')).toBeCloseTo(3 - (1.75 + 0.125), 9);
+    expect(xs('gusset-left-0-R-post-b')).toBeCloseTo(3 + (1.75 + 0.125), 9);
     expect(xs('gusset-left-0-R-beam-a')).toBeCloseTo(3 - (1.75 + 0.125), 9);
     expect(xs('gusset-left-0-R-beam-b')).toBeCloseTo(3 + (1.75 + 0.125), 9);
     // Each plate lies in a plane (constant x), 0.25 thick; the brace runs to the faces.

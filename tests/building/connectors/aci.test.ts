@@ -114,7 +114,7 @@ describe('ACI 318-19 Chapter 17 hand calculations', () => {
   });
 
   it('minimum edge distance and spacing of torqued cast-in anchors are 6 da (17.9)', () => {
-    expect(minimumEdgeAndSpacing(0.75)).toEqual({ caMin: 4.5, spacing: 4.5 });
+    expect(minimumEdgeAndSpacing(0.75)).toMatchObject({ caMin: 4.5, spacing: 4.5 });
   });
 
   it('phi factors: ductile steel 0.75 / 0.65, concrete 0.70 (B) or 0.75 (A)', () => {

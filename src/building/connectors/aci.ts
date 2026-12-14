@@ -327,9 +327,28 @@ export function interactionRatio(Nua: number, phiNn: number, Vua: number, phiVn:
   return (rn + rv) / 1.2; // 17.8.3: Nua/phiNn + Vua/phiVn <= 1.2
 }
 
-/** 17.9.2: minimum edge distance of a torqued cast-in anchor 6 da (cover per 20.5.1.3 governs a bolt that is not torqued), and the spacing 6 da (17.9.1). */
-export function minimumEdgeAndSpacing(da: number): { caMin: number; spacing: number } {
-  return { caMin: 6 * da, spacing: 6 * da };
+/** How the anchors are installed: 'snug' (nuts snug tight, not torqued: the light post base default) or 'torqued'. */
+export type AnchorInstall = 'snug' | 'torqued';
+
+/**
+ * Specified concrete cover for formed concrete exposed to weather or in contact with the ground (ACI 318-19 Table 20.5.1.3.1, cast-in-place
+ * nonprestressed): 1-1/2 in for bars No. 5 and smaller, 2 in for No. 6 and larger, taken here by the rod diameter (a rod of 3/4 in or more
+ * is read as a No. 6 or larger bar). Applying the bar cover to an anchor rod is the reading of 17.9.2, not a table of the code.
+ */
+export function anchorCover(da: number): number {
+  return da <= 0.625 + 1e-9 ? 1.5 : 2;
+}
+
+/**
+ * Minimum edge distance and spacing of cast-in headed anchors, ACI 318-19 17.9.1 and 17.9.2 (as recalled; the standard text was not
+ * available to check): anchors that will be torqued, ca,min = 6 da and s,min = 6 da; anchors that will not be torqued, the edge distance
+ * follows the specified cover of 20.5.1.3 (the cover to the surface of the rod: ca,min = cover + da/2) and the spacing is 4 da.
+ * The default is the torqued rule so that callers that do not say keep the stricter one.
+ */
+export function minimumEdgeAndSpacing(da: number, install: AnchorInstall = 'torqued'): { caMin: number; spacing: number; rule: string } {
+  if (install === 'torqued') return { caMin: 6 * da, spacing: 6 * da, rule: 'ca,min = 6 da (ACI 318-19 17.9.2, torqued cast-in anchors), s,min = 6 da (17.9.1)' };
+  const cover = anchorCover(da);
+  return { caMin: cover + da / 2, spacing: 4 * da, rule: `ca,min = specified cover ${cover} in + da/2 (ACI 318-19 17.9.2 with 20.5.1.3, anchors not torqued), s,min = 4 da (17.9.1)` };
 }
 
 export interface AnchorGroupInput {

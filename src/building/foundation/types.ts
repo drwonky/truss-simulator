@@ -221,6 +221,8 @@ export interface FootingDesign {
     totalDepth: number;
   };
   plain: boolean;
+  /** Continuous footing: where the stem widens under a steel post (a pilaster W x W, centred on the post) because the base plate and its rods need more concrete than the stem. Absent when no post needs one. */
+  pilasters?: { at: string; along: number; width: number; length: number; height: number }[];
   concreteCuYd: number;
   bars: BarGroup[];
   rebarLb: number;
@@ -257,4 +259,13 @@ export interface FoundationResult {
   notes: string[];
   warnings: string[];
   sdc: SeismicDesignCategory;
+}
+
+/** The pilasters of a continuous footing as text ('' when there are none): 'pilasters 8 x 12 in at 4 of 5 posts'. */
+export function pilasterText(f: Pick<FootingDesign, 'pilasters' | 'carries'>): string {
+  const q = f.pilasters;
+  if (!q?.length) return '';
+  const w = Math.max(...q.map((x) => x.width));
+  const l = Math.max(...q.map((x) => x.length));
+  return `pilasters ${w} x ${l} in under ${q.length === f.carries.length ? 'every post' : `${q.length} of ${f.carries.length} posts`}`;
 }

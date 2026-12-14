@@ -295,8 +295,10 @@ export function sheathingPanel(l: WallLineGeometry, s0: number, s1: number, h: n
 
 /** Where the posts and the beam of a frame line stand, in the plane of the wall (inches). */
 export interface FramePlane {
-  /** Distance from the outside face to the centre line plane of the posts and the beam. */
+  /** Distance from the outside face to the plane the braces and their plates are drawn in: the centre plane of the beam (held within the post face). */
   offset: number;
+  /** Distance from the outside face to the centre of the post (outside faces of the post and the beam are flush); the brace foot is off the post centre by |offset - postCentre|. */
+  postCentre?: number;
   /** Half the post size along the line; the end posts are `endInset` from the ends of the line (centre). */
   postHalf: number;
   endInset: number;
@@ -349,9 +351,9 @@ export function frameBracing(l: WallLineGeometry, pos: number[], h: number, a: n
           ['post', ends.post, plane.postAcross, 2 * plane.postHalf],
           ['beam', ends.beam, plane.beamAcross, plane.beamDepth],
         ];
-        for (const [name, end, across, depth] of ends2) {
+        for (const [name, end, , depth] of ends2) {
           const poly = sidePlate(end, gusset.width, gusset.length, Math.min(depth, gusset.length));
-          const off = Math.max(across, brace.t) / 2 + gusset.thickness / 2;
+          const off = Math.max(plane.beamAcross, brace.t) / 2 + gusset.thickness / 2; // symmetric about the beam centre plane, on each face of the beam and of the brace
           [-1, 1].forEach((sign, k) => out.push({ id: `gusset-${id}-${name}-${k === 0 ? 'a' : 'b'}`, kind: 'gusset', points: toPts(l, c + sign * off, poly), thickness: gusset.thickness, width: gusset.width, material: 'steel' }));
         }
       }

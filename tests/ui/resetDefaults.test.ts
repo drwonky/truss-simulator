@@ -91,7 +91,7 @@ describe('schema form: reset to defaults', () => {
 });
 
 describe('walls panel: reset to defaults', () => {
-  const sections = ['Wall lumber', 'Stud wall', 'Wood or steel construction', 'Wood post and beam', 'Steel post and beam', 'Lateral system'];
+  const sections = ['Wall lumber', 'Stud wall', 'Wood or steel construction', 'Wood post and beam', 'Steel post and beam', 'Steel post base', 'Lateral system'];
 
   it('every material section has a button; each restores its own defaults, saves through onChange and leaves the others alone', () => {
     const changes: WallInput[] = [];
@@ -143,6 +143,25 @@ describe('walls panel: reset to defaults', () => {
     button('Lateral system')!.click();
     expect(p.getInput().lateral).toEqual(defaultLateralInput());
     expect(p.getInput().postBeam.sheathing).toBe('sheathed');
+  });
+
+  it('the steel post base section: its own button, its own fields (plate, thickness, rods, installation), the other steel fields stay', () => {
+    const p = createWallsPanel(host);
+    pick('Wall type', 'postBeam');
+    pick('Post and beam construction', 'steel');
+    pick('HSS steel grade', 'a1085');
+    pick('Base plate size', '8');
+    pick('Base plate thickness', '0.5');
+    pick('Anchor rod diameter', '0.625');
+    pick('Anchor installation', 'torqued');
+    expect(p.getInput().postBeam.steel).toMatchObject({ grade: 'a1085', plateSize: '8', plateThickness: '0.5', rodDiameter: '0.625', anchorInstall: 'torqued' });
+    button('Steel post base')!.click();
+    expect(p.getInput().postBeam.steel).toMatchObject({ grade: 'a1085', plateSize: 'auto', plateThickness: 'auto', rodDiameter: 'auto', anchorInstall: 'snug' });
+    // The steel construction reset leaves a base choice alone.
+    pick('Base plate thickness', '0.75');
+    button('Steel post and beam')!.click();
+    expect(p.getInput().postBeam.steel.plateThickness).toBe('0.75');
+    expect(p.getInput().postBeam.steel.grade).toBe(defaultWallInput().postBeam.steel.grade);
   });
 
   it('the form defaults are the defaults of defaultWallInput (what a reset restores is what a new design starts with)', () => {

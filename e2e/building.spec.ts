@@ -189,6 +189,68 @@ for (const [targetName, url] of Object.entries(targets)) {
       expect(errors).toEqual([]);
     });
 
+    test('a 2x2 steel post: a 6 x 6 base plate, a small Sonotube, round piers in the 3D scene, and the base plate choices with a reset button', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await open(page, 'Walls & Beams');
+      await panel(page).getByLabel('Wall type', { exact: true }).first().selectOption('postBeam');
+      await panel(page).getByLabel('Post and beam construction', { exact: true }).first().selectOption('steel');
+      await panel(page).getByLabel('Post size', { exact: true }).nth(1).selectOption('2x2');
+      await panel(page).getByLabel('Post wall thickness', { exact: true }).selectOption('0.1875');
+      // The base plate choices: sizes that fit the post and the rods, snug tight by default, a reset button for the section.
+      await expect(panel(page).getByLabel('Base plate size', { exact: true })).toHaveValue('auto');
+      await expect(panel(page).getByLabel('Anchor installation', { exact: true })).toHaveValue('snug');
+      await panel(page).getByLabel('Base plate size', { exact: true }).selectOption('6');
+      await panel(page).getByLabel('Base plate thickness', { exact: true }).selectOption('0.5');
+      await open(page, 'Foundation');
+      await expect(panel(page).locator('.baseplate-detail').first()).toContainText('Plate 1/2 x 6 x 6 in');
+      await expect(panel(page).locator('.baseplate-detail').first()).toContainText('leg required');
+      await panel(page).getByLabel('Foundation type').selectOption('sonotube');
+      const forms = panel(page).locator('table[aria-label="Cardboard forms"]');
+      await expect(forms).toBeVisible();
+      await expect(forms).toContainText('10 in');
+      await expect(forms).not.toContainText('24 in');
+      // The 3D scene (works without WebGL): round piers, a cylinder per post, no square box in their place.
+      const piers = await page.evaluate(async () => {
+        const v = (window as unknown as { __view3d: { sceneModel(): Promise<{ items: { id: string; kind: string; radius?: number; height?: number }[] } | null> } }).__view3d;
+        const m = await v.sceneModel();
+        const cyl = (m?.items ?? []).filter((i) => i.id.startsWith('footing:') && i.kind === 'cylinder' && !i.id.endsWith(':base'));
+        const boxes = (m?.items ?? []).filter((i) => i.id.startsWith('footing:') && i.kind === 'box' && !i.id.endsWith(':base'));
+        return { cylinders: cyl.length, boxes: boxes.length, radius: cyl[0]?.radius ?? 0 };
+      });
+      expect(piers.cylinders).toBe(18);
+      expect(piers.boxes).toBe(0);
+      expect(piers.radius).toBe(5);
+      // Reset the base section: Auto and snug tight again.
+      await open(page, 'Walls & Beams');
+      await panel(page).getByRole('button', { name: 'Reset Steel post base to defaults' }).click();
+      await expect(panel(page).getByLabel('Base plate size', { exact: true })).toHaveValue('auto');
+      await expect(panel(page).getByLabel('Base plate thickness', { exact: true })).toHaveValue('auto');
+      expect(errors).toEqual([]);
+    });
+
+    test('the Walls & Beams headline names the post that is built (the one of the knee-braced frames), the same as the Lateral tab', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await open(page, 'Walls & Beams');
+      await panel(page).getByLabel('Wall type', { exact: true }).first().selectOption('postBeam');
+      await panel(page).getByLabel('Post and beam construction', { exact: true }).first().selectOption('steel');
+      const banner = panel(page).locator('.ui-checks-headline');
+      await expect(banner).not.toContainText('knee-braced frames');
+      await windAndSeismicOn(page);
+      await open(page, 'Walls & Beams');
+      await expect(banner).toContainText('The post is set by the knee-braced frames', { timeout: 15_000 });
+      const built = ((await banner.innerText()).match(/ on (HSS [^ ]+ [A-Z0-9]+) posts/) ?? [])[1];
+      expect(built).toBeTruthy();
+      expect((await banner.innerText()).match(/gravity alone would need (HSS [^ ]+ [A-Z0-9]+)/)?.[1]).not.toBe(built);
+      // the Lateral tab names the same post
+      await open(page, 'Lateral');
+      await expect(panel(page)).toContainText(`Posts: ${built}`, { timeout: 15_000 });
+      expect(errors).toEqual([]);
+    });
+
     test('the foundation inputs are part of the saved session: a reload keeps the concrete strength', async ({ page }) => {
       const errors = watchErrors(page);
       await page.goto(url);

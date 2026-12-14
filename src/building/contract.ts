@@ -118,13 +118,19 @@ export interface FoundationConnector {
   caMin?: number;
   /** Largest distance from the connector centre to an anchor rod, in (0 for a single central rod). */
   rodRadius?: number;
+  /** What set `edge`, in words: the plate on the concrete, the rod edge distance, or the anchor strength (a steel base plate). */
+  edgeSetBy?: string;
+  /** Anchor rod diameter, in (the clearance to the pier bars uses it). */
+  rodDiameter?: number;
+  /** Base plate thickness, in (the 3D view seats the post on top of the plate). */
+  plateThickness?: number;
 }
 
 /** Footing chosen by the foundation design (for the 3D view and the report). */
 export interface FootingShape {
   id: string;
-  kind: 'strip' | 'spread' | 'grade-beam';
-  /** Plan centre line (strip / grade beam) or centre point (spread: x0 = x1, y0 = y1), in. */
+  kind: 'strip' | 'spread' | 'grade-beam' | 'pier';
+  /** Plan centre line (strip / grade beam) or centre point (spread and pier: x0 = x1, y0 = y1), in. */
   x0: number;
   y0: number;
   x1: number;
@@ -135,6 +141,15 @@ export interface FootingShape {
   length: number;
   /** Thickness / depth, in. Top of footing is z = 0 for spread and strip (the stem wall, if any, is not modelled), and the grade beam top is z = 0. */
   depth: number;
+  /** Round pier (Sonotube) of a 'pier' footing: shaft diameter and height (its top is z = 0), in. */
+  diameter?: number;
+  height?: number;
+  /** Pier base under the shaft: a square pad, a round bell (a frustum from the shaft diameter down to `width`), or none (a straight pier); `depth` is its thickness below the shaft, in. */
+  base?: { shape: 'square' | 'bell' | 'none'; width: number; depth: number };
+  /** Stem wall on a continuous footing (grade beam): its width and its height above the slab, in. The top of the stem is z = 0 and the slab is drawn at the bottom. */
+  stem?: { width: number; height: number };
+  /** Pilasters (local thickening of the stem under a steel post): plan centre, plan sizes in x and y and the height above the slab, in. */
+  pilasters?: { x: number; y: number; sx: number; sy: number; height: number }[];
 }
 
 /** Lateral bracing members for the 3D view (knee braces, gussets, X-bracing, sheathing panels). */

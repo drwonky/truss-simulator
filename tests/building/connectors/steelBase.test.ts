@@ -148,7 +148,10 @@ describe('designSteelBase', () => {
     expect(d.weld.size).toBeCloseTo(3 / 16, 9);
     expect(d.label).toMatch(/^PL 3\/8 x [\d.]+ x [\d.]+ A36, 4 F1554 Gr 36 5\/8 in rods$/);
     expect(d.footing.minDepth).toBeCloseTo(d.rods.hef + 3, 9);
-    expect(d.footing.caMin).toBeCloseTo(6 * d.rods.diameter, 9);
+    // Snug tight (the default): the specified cover (1.5 in for a 5/8 in rod) plus half the rod, ACI 318-19 17.9.2 with 20.5.1.3.
+    expect(d.footing.caMin).toBeCloseTo(1.5 + d.rods.diameter / 2, 9);
+    const t = designSteelBase({ post, fc: 3000, install: 'torqued', cases: [{ name: 'D + S', P: 10000, V: 0, M: 0, seismic: false }] });
+    expect(t.footing.caMin).toBeCloseTo(6 * t.rods.diameter, 9);
     expect(d.calcs.join('\n')).toContain('Pp = 0.85');
   });
 

@@ -28,7 +28,11 @@ export function foundationDrawing(result: FoundationResult, span: number, length
   const footing = (f: FootingShape): void => {
     const fill = ok.get(f.id) === false ? FAIL : CONCRETE;
     let poly: Pt[];
-    if (f.kind === 'spread') {
+    if (f.kind === 'pier' && f.base?.shape !== 'square') {
+      // A round pier or a bell footing: the circle as a polygon.
+      const r = (f.base?.shape === 'bell' ? f.base.width : (f.diameter ?? f.width)) / 2;
+      poly = Array.from({ length: 24 }, (_, i) => ({ x: f.x0 + r * Math.cos((2 * Math.PI * i) / 24), y: f.y0 + r * Math.sin((2 * Math.PI * i) / 24) }));
+    } else if (f.kind === 'spread' || f.kind === 'pier') {
       const hx = f.width / 2;
       const hy = f.length / 2;
       poly = [{ x: f.x0 - hx, y: f.y0 - hy }, { x: f.x0 + hx, y: f.y0 - hy }, { x: f.x0 + hx, y: f.y0 + hy }, { x: f.x0 - hx, y: f.y0 + hy }];
@@ -43,7 +47,11 @@ export function foundationDrawing(result: FoundationResult, span: number, length
     const pts = poly.map((p) => ({ x: p.x, y: Y(p.y) }));
     out.push({ kind: 'fill', polygon: pts, color: fill, alpha: 1, layer: 1 });
     stroke([...pts, pts[0]!], INK, 0.8, 2);
-    if (f.kind !== 'spread') stroke([{ x: f.x0, y: Y(f.y0) }, { x: f.x1, y: Y(f.y1) }], CENTRE, 0.6, 3);
+    if (f.kind === 'strip' || f.kind === 'grade-beam') stroke([{ x: f.x0, y: Y(f.y0) }, { x: f.x1, y: Y(f.y1) }], CENTRE, 0.6, 3);
+    for (const q of f.pilasters ?? []) {
+      const qp = [{ x: q.x - q.sx / 2, y: Y(q.y - q.sy / 2) }, { x: q.x + q.sx / 2, y: Y(q.y - q.sy / 2) }, { x: q.x + q.sx / 2, y: Y(q.y + q.sy / 2) }, { x: q.x - q.sx / 2, y: Y(q.y + q.sy / 2) }];
+      stroke([...qp, qp[0]!], INK, 0.6, 3);
+    }
   };
   for (const f of result.shapes) footing(f);
   for (const d of result.footings) {

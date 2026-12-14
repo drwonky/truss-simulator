@@ -9,8 +9,9 @@ import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design/service';
 import { beamName, type BeamStyle } from './beams';
 import { trimNumber, withThousands } from '@/units';
 import { mostLoadedWall, wallLoads } from './loads';
-import { DEFAULT_GABLE_END, describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
-import { CAP_PLATE_THICKNESS, DEFAULT_STEEL_WALL_INPUT, describeSteelAssembly, designSteelPostBeam, steelPostChoiceText, steelPostFixed, type SteelAssembly, type SteelPostBeamDesign } from './steelPostBeam';
+import { DEFAULT_GABLE_END, describeAssembly, designPostBeam, evaluateAssembly, type Assembly, type PostBeamDesign, type PostBeamInput } from './postBeam';
+import { postSectionsFor } from './posts';
+import { CAP_PLATE_THICKNESS, DEFAULT_STEEL_WALL_INPUT, describeSteelAssembly, designSteelPostBeam, evaluateSteelAssembly, steelPostCandidates, steelPostChoiceText, steelPostFixed, type SteelAssembly, type SteelPostBeamDesign } from './steelPostBeam';
 import { designStudWall, studSummary, type StudWallDesign, type StudWallInput } from './studWall';
 import { inchesText, itemShort, type WallLoad } from './types';
 import { defaultLateralInput, type LateralWallInput } from '@/building/lateral/types';
@@ -190,4 +191,43 @@ export function wallLoadNotes(d: WallDesign): { line: string | null; thrust: str
     line,
     thrust: thrust > 1 ? `Rafter thrust: ${n0(thrust)} lb per rafter outward at the heels (${n0((thrust * 12) / (s?.spacing ?? 24))} plf of wall) - the walls or ties must resist it. It is not included in the checks below.` : null,
   };
+}
+
+/**
+ * The wall design with the post the building is built with. The gravity design picks the lightest post that passes; when the knee-braced
+ * frames need a larger one (racking, the brace connections) the post that is built is `section` (the label the lateral design reports).
+ * The recommended beam stays (the lateral design checked that beam), and its assembly is evaluated again on the built post, so the cap plate
+ * bearing, the post checks, the weight per foot, the ratio and the headline all describe the post that is built. Returns `d` itself when
+ * there is nothing to change.
+ */
+export function withBuiltPost(d: WallDesign, input: WallInput, built: { section: string; gravityLabel: string }, windPressurePsf?: number | null): WallDesign {
+  const p = windPressurePsf ?? 0;
+  const sheathed = input.postBeam.sheathing === 'sheathed';
+  const wind = p > 0 && sheathed ? { pressurePsf: p, tributary: input.postBeam.postSpacing } : undefined;
+  const note = ` The post is set by the knee-braced frames (see Lateral): gravity alone would need ${built.gravityLabel}.`;
+  if (d.steelPostBeam?.recommended) {
+    const sd = d.steelPostBeam;
+    const rec = sd.recommended!;
+    const post = steelPostCandidates(sd.input.steel.grade).find((x) => x.label === built.section);
+    if (!post || post.id === rec.assembly.post.id) return d;
+    const a = evaluateSteelAssembly(rec.beam, post, sd.load, sd.input, wind);
+    const row = { beam: rec.beam, assembly: a, ok: a.ok };
+    const swap = (r: typeof rec): typeof rec => (r.beam.id === rec.beam.id ? row : r);
+    const steel: SteelPostBeamDesign = { ...sd, recommended: row, rows: sd.rows.map(swap), bestByKind: { ...(sd.bestByKind.hss ? { hss: swap(sd.bestByKind.hss) } : {}), ...(sd.bestByKind.w ? { w: swap(sd.bestByKind.w) } : {}) }, posts: sd.posts.map((x) => (x.post.id === post.id ? a : x)) };
+    return { ...d, steelPostBeam: steel, summary: steelSummary(steel) + note, ok: row.ok };
+  }
+  if (d.postBeam?.recommended) {
+    const pd = d.postBeam;
+    const rec = pd.recommended!;
+    const post = postSectionsFor(pd.input.postSpecies).find((x) => x.label === built.section);
+    if (!post || post.id === rec.assembly.post.id) return d;
+    const a = evaluateAssembly(rec.beam, post, pd.load, pd.input, wind);
+    const row = { beam: rec.beam, assembly: a, ok: a.ok };
+    const swap = (r: typeof rec): typeof rec => (r.beam.id === rec.beam.id ? row : r);
+    const best: PostBeamDesign['bestByMaterial'] = {};
+    for (const [k, v] of Object.entries(pd.bestByMaterial) as [keyof PostBeamDesign['bestByMaterial'], typeof rec][]) best[k] = swap(v);
+    const wood: PostBeamDesign = { ...pd, recommended: row, rows: pd.rows.map(swap), bestByMaterial: best, posts: pd.posts.map((x) => (x.post.id === post.id ? a : x)) };
+    return { ...d, postBeam: wood, summary: postBeamSummary(wood) + note, ok: row.ok };
+  }
+  return d;
 }

@@ -82,7 +82,7 @@ describe('report blocks', () => {
     expect(calcs && calcs.kind === 'calcs' && calcs.cards.length).toBe(2);
     if (calcs && calcs.kind === 'calcs') {
       expect(calcs.cards[0]!.lines.join(' ')).toMatch(/Weld/);
-      expect(calcs.cards[0]!.lines.join(' ')).toMatch(/ca,min = 6 da/);
+      expect(calcs.cards[0]!.lines.join(' ')).toMatch(/ca,min = 1\.81 in \(anchors snug tight/);
     }
   });
   it('a failing design is called out', () => {

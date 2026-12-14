@@ -24,7 +24,7 @@ import { designSteelFrame, designWoodFrame, frameCases, GUSSET_CLEARANCE, SIDE_P
 import { bayCount, endBeamCandidates, gableEndBeam, gableLoads, gablePostItems, gablePosts, gableText, minimumGablePost, selectEndBeam, type EndBeamChoice } from './gableEnd';
 import { DIRECTIONS, directionForces, lineDemands, linesOf, redundancy, wallLines } from './forces';
 import { baseReactions, frameBracing, sheathingPanel, type BraceDrawing, type FramePlane, type LateralPoint, type LineGravity, type LineLateral } from './reactions';
-import { gableCentre, postBeamDims, wallThickness } from '@/building/wallPlane';
+import { postBeamDims } from '@/building/wallPlane';
 import { ASD_SEISMIC, ASD_WIND, DIAPHRAGM_ASPECT, DIAPHRAGM_NAILING, getSheathing, specificGravityFactor } from './sdpws';
 import { designShearWallLine, postBaySegments, studSegments } from './shearWalls';
 import { allowableDrift, selectSeismicSystem } from './systems';
@@ -471,10 +471,16 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
           run.lateral.push({ line: l, E: d.E, W: d.W, points: analysis.base.map((b) => ({ s: pos[Math.round(b.s / bayWidth)] ?? b.s, h: b.h, v: b.v, kind: 'post' as const })), sillAsLine: false });
           // The members of this line as the 3D view draws them: the braces and their plates are in the plane through their centre lines.
           const dims = postBeamDims(wd, walls, fmu.post.wood ? { t: fmu.post.wood.t, w: fmu.post.wood.w } : { t: fmu.post.steel!.H, w: fmu.post.steel!.H });
-          const wt = wallThickness(dims);
+          // Outside faces of the posts and of the beams are flush at the corners, so the posts and the beams have different centre lines when their sizes differ.
+          // The braces and their plates are drawn on the centre plane of the BEAM they frame into; the foot of the brace lands within the face of the post
+          // (the offset is held within the post when the beam is wider than the post; the eccentricity to the centre of the post is (post - beam) / 2).
+          const beamAcross = long ? dims.beamB : (endBeam?.beam.b ?? dims.beamB);
+          const postAcross = long ? dims.postT : dims.postW;
+          const wanted = beamAcross / 2;
+          const offset = postAcross >= braceGeo.t ? Math.min(wanted, postAcross - braceGeo.t / 2) : wanted;
           const plane: FramePlane = long
-            ? { offset: wt / 2, postHalf: dims.postW / 2, endInset: dims.postW / 2, postAcross: dims.postT, beamAcross: dims.beamB, beamDepth: dims.beamD }
-            : { offset: gableCentre(dims, endBeam?.beam.b), postHalf: dims.postT / 2, endInset: wt / 2, postAcross: dims.postW, beamAcross: endBeam?.beam.b ?? dims.beamB, beamDepth: endBeam?.beam.d ?? dims.beamD };
+            ? { offset, postHalf: dims.postW / 2, endInset: dims.postW / 2, postAcross, beamAcross, beamDepth: dims.beamD, postCentre: dims.postT / 2 }
+            : { offset, postHalf: dims.postT / 2, endInset: dims.postT / 2, postAcross, beamAcross, beamDepth: endBeam?.beam.d ?? dims.beamD, postCentre: dims.postW / 2 };
           run.bracing.push(...frameBracing(l, pos, h, a, { material, detail, brace: braceGeo, gusset: gussetGeo, clearance: GUSSET_CLEARANCE, plane }));
         }
         return run;
@@ -511,6 +517,11 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       const gravityPost = fm.post.wood?.label ?? fm.post.steel?.label ?? '';
       if (framePost !== gravityPost) {
         notes.push(`Posts: the gravity design's ${gravityPost} posts are too light for racking or for the brace connections; the frames use ${framePost} posts (${best!.worst > 1 ? 'the closest to passing: none in the list passes' : 'the lightest that passes'}).`);
+      }
+      {
+        const pd = postBeamDims(wd, walls, framePostSize);
+        const eccLong = Math.abs(pd.postT - pd.beamB) / 2;
+        if (eccLong > 1e-6) notes.push(`The outside faces of the posts and the beams are flush at the corners, so a ${trimNumber(pd.postT, 2)} in post and a ${trimNumber(pd.beamB, 2)} in beam have centre lines ${trimNumber(eccLong, 2)} in apart. The knee braces and their plates are drawn and designed on the centre plane of the beam; the foot of the brace is ${trimNumber(eccLong, 2)} in off the centre of the post, within its face. That eccentricity (brace force component x ${trimNumber(eccLong, 2)} in, a small out-of-plane moment on the post) is not included in the post checks.`);
       }
       notes.push(
         'Knee-braced frames: every post-to-beam corner of every wall line has a 45 degree knee brace (one each side of an interior post). The long walls resist the longitudinal load; the gable end walls are framed the same way (posts at the spacing chosen for the gable end walls in Walls & Beams, or the corner posts only, a beam at the eave, knee braces) and resist the transverse load, which the roof diaphragm brings to them. The gable end beam is designed on its own (see the gable end notes). The interior trusses need no knee braces.',

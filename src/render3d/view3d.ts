@@ -10,6 +10,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   Color,
+  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
@@ -125,6 +126,12 @@ function geometryOf(item: SceneItem): BufferGeometry {
   if (item.kind === 'box') {
     const [sx, sy, sz] = item.size!;
     return new BoxGeometry(sx, sy, sz);
+  }
+  if (item.kind === 'cylinder') {
+    // Three's cylinder axis is y; the building's is z (up): turn it so the top radius is at +z.
+    const g = new CylinderGeometry(item.radius!, item.radiusBottom ?? item.radius!, item.height!, 32);
+    g.rotateX(Math.PI / 2);
+    return g;
   }
   const g = new ExtrudeGeometry(profileShape(item.profile!), { depth: item.depth!, bevelEnabled: false, curveSegments: 1 });
   g.translate(0, 0, -item.depth! / 2);

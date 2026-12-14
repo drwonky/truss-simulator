@@ -16,7 +16,7 @@ import type { ConnectorDesign, ConnectorDetails, ConnectorOptions, ConnectorRow,
 export * from './types';
 export { NO_CATALOG } from './wood';
 export { ANCHOR_STEELS, basicBreakout, checkAnchorGroup, concreteBreakoutTension, interactionRatio, pulloutStrength, shearBreakout, sideFaceBlowout, solveEmbedment, steelStrength, threadedArea } from './aci';
-export { designHssWeld, designSteelBase, minFilletWeld, plateCompressionHss, plateCompressionW, plateMoment, plateTension, roundUpThickness, bearingStrength } from './steelBase';
+export { PLATE_SIZE_CHOICES, PLATE_THICKNESS_CHOICES, ROD_DIAMETER_CHOICES, plateSizeFits, minimumPlate, SINGLE_PASS_FILLET, designHssWeld, designSteelBase, minFilletWeld, plateCompressionHss, plateCompressionW, plateMoment, plateTension, roundUpThickness, bearingStrength } from './steelBase';
 export { asdCombos, strengthCombos, comboDemands } from './combos';
 export { boltLateralZ, allowableLoad } from './wood';
 export { renderConnectors, connectorReportBlocks } from './view';
@@ -59,7 +59,7 @@ function steelRow(pt: BaseReactionPoint, design: BasePlateDesign, opts: Connecto
   const checks: DirectionCheck[] = [
     { direction: `plate thickness (${design.plate.governing})`, demand: design.plate.tRequired, allowable: design.plate.t, ratio: design.plate.t > 0 ? design.plate.tRequired / design.plate.t : Infinity, combo: 'strength', unit: 'lb-in' },
     { direction: 'bearing on concrete (J8)', demand: design.bearing.fp, allowable: design.bearing.phiFp, ratio: design.bearing.ratio, combo: 'strength', unit: 'lb' },
-    { direction: `HSS-to-plate weld ${design.weld.size.toFixed(4).replace(/0+$/, '')} in fillet all around, E70XX`, demand: design.weld.demandPerIn, allowable: design.weld.phiRnPerIn, ratio: design.weld.ratio, combo: 'strength', unit: 'lb' },
+    { direction: `HSS-to-plate weld ${design.weld.legText}, fillet all around, E70XX`, demand: design.weld.demandPerIn, allowable: design.weld.phiRnPerIn, ratio: design.weld.ratio, combo: 'strength', unit: 'lb' },
   ];
   if (design.aci) checks.push({ direction: `anchor rods (ACI 318-19 Ch. 17: ${design.aci.governing})`, demand: design.aci.ratio, allowable: 1, ratio: design.aci.ratio, combo: 'strength', unit: 'lb' });
   return {
@@ -68,12 +68,12 @@ function steelRow(pt: BaseReactionPoint, design: BasePlateDesign, opts: Connecto
     location: opts.labels?.[pt.id] ?? `Post ${pt.id}`,
     role: 'Steel base plate',
     product: design.label,
-    fasteners: `weld ${(design.weld.size * 16).toFixed(0)}/16 fillet all around E70XX; ${design.rods.count} rods hef ${design.rods.hef.toFixed(1)} in`,
+    fasteners: `weld ${(design.weld.size * 16).toFixed(0)}/16 fillet all around E70XX (${design.weld.passes === 'multi' ? 'multi-pass' : 'single pass'}); ${design.rods.count} rods hef ${design.rods.hef.toFixed(1)} in`,
     checks,
     ratio: design.ratio,
     ok: design.ok,
     source: 'AISC Design Guide 1 (3rd ed.), AISC 360-22 J2, J8, ACI 318-19 Chapter 17',
-    notes: design.failures,
+    notes: [...design.failures, ...design.fixed.map((f) => f.note)],
   };
 }
 
@@ -95,13 +95,15 @@ export function designConnectors(reactions: BaseReactions, trussBearings: TrussB
   } else {
     const post = opts.steelPost ?? DEFAULT_POST;
     for (const pt of reactions.points) {
-      const design = designSteelBase({ post, fc: opts.fc, cases: steelCases(pt, opts), plateGrade: opts.plateGrade, rod: opts.rodGrade, footingEdge: opts.footingEdge, grout: opts.grout, sdcCtoF: sdcColumnIsSeismicCF(opts), condition: opts.condition });
+      const design = designSteelBase({ post, fc: opts.fc, cases: steelCases(pt, opts), plateGrade: opts.plateGrade, rod: opts.rodGrade, footingEdge: opts.footingEdge, grout: opts.grout, sdcCtoF: sdcColumnIsSeismicCF(opts), condition: opts.condition, install: opts.anchorInstall, fixedPlate: opts.basePlate?.plateSize, fixedThickness: opts.basePlate?.plateThickness, fixedRod: opts.basePlate?.rodDiameter });
       basePlates.push({ at: pt.id, design });
       const row = steelRow(pt, design, opts);
       rows.push(row);
-      if (design.ok) {
-        connectors.push({ id: `bp-${pt.id}`, at: pt.id, kind: 'base-plate', label: design.label, embedment: design.rods.embedment, footprint: { width: design.plate.B, length: design.plate.N }, ratio: design.ratio, edge: design.footing.edge, caMin: design.footing.caMin, rodRadius: Math.hypot(design.rods.gauge.x, design.rods.gauge.y) / 2 });
-      } else failures.push(`${row.location}: ${NO_CATALOG} ${design.failures[0] ?? ''}`);
+      // A design that fails still has its plate and rods (a fixed plate that is too small, say): the foundation is sized from it, and the row reports the failure.
+      if (design.rods.hef > 0) {
+        connectors.push({ id: `bp-${pt.id}`, at: pt.id, kind: 'base-plate', label: design.label, embedment: design.rods.embedment, footprint: { width: design.plate.B, length: design.plate.N }, ratio: design.ratio, edge: design.footing.edge, caMin: design.footing.caMin, rodRadius: Math.hypot(design.rods.gauge.x, design.rods.gauge.y) / 2, edgeSetBy: design.footing.edgeSetBy, rodDiameter: design.rods.diameter, plateThickness: design.plate.t });
+      }
+      if (!design.ok) failures.push(`${row.location}: ${design.rods.hef > 0 ? '' : `${NO_CATALOG} `}${design.failures[0] ?? ''}`);
     }
     // Sill anchorage of stud wall lines and the truss ties are the wood hardware even on a steel frame
     const w = designWood([], reactions.lines, trussBearings, opts);

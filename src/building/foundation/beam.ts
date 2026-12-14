@@ -11,7 +11,7 @@
  */
 import type { BaseReactionPoint, FoundationConnector, FootingShape, LoadsByType } from '../contract';
 import { asdCombos, comboName, lrfdCombos, evaluate, sumLoads, type ComboLoad } from './combos';
-import { COVER, PHI, bar, devLength, flexureAs, flexureCapacity, maxSoilPressure, minSteelBeam, oneWayVc, oneWayVcWithStirrups, plainFlexureCapacity, plainShearCapacity } from './codes';
+import { COVER, PHI, bar, devLength, flexureAs, flexureCapacity, minSteelBeam, oneWayVc, oneWayVcWithStirrups, plainFlexureCapacity, plainShearCapacity } from './codes';
 import { plainEffectiveThickness } from './codes2';
 import { barGroup, barLabel, check, connectorNeeds, cuYd, highSeismic, maxRatio, minimum, slidingResistance, spliceAllowance, type Ctx } from './common';
 import { meshNodes, solveWinkler, type WinklerResult } from './winkler';
@@ -106,6 +106,8 @@ interface Cand {
   cost: number;
   /** Soil pressure along the line, for the notes. */
   qMax: number;
+  /** Share of the governing soil pressure that is the tilt of the whole line (0 to 1). */
+  tilt: number;
 }
 
 export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
@@ -120,8 +122,15 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   const lSpan = Math.max(...spans);
   const need = connectorNeeds(inp.connectors, pts.map((p) => p.id));
   const postW = Math.max(6, need.footprint.width, need.footprint.length);
+  // Steel post bases: the concrete under the plate must be at least 2 x the edge distance the base plate was designed for (the plate and the
+  // rod edge distances, or the anchor strength). Where the stem is narrower than that, the stem is widened locally: a pilaster W x W.
+  const baseNeeds = pts.map((p) => {
+    const cs = inp.connectors.filter((c) => c.at === p.id && c.kind === 'base-plate' && (c.edge ?? 0) > 0);
+    const worst = cs.sort((a, b) => (b.edge ?? 0) - (a.edge ?? 0))[0];
+    return worst ? { id: p.id, width: Math.ceil(2 * worst.edge! - 1e-9), why: worst.edgeSetBy ?? '', label: worst.label } : null;
+  });
+  const wBase = Math.max(0, ...baseNeeds.map((n) => n?.width ?? 0));
   const ln = Math.max(12, lSpan - postW);
-  const trib = xp.map((_, i) => ((i > 0 ? xp[i]! - xp[i - 1]! : BEAM_OVERHANG) + (i < xp.length - 1 ? xp[i + 1]! - xp[i]! : BEAM_OVERHANG)) / 2);
   const mesh = meshNodes([0, ...xp, L], 8);
   const postNode = xp.map((x) => mesh.index.get(x)!);
   const ks = input.subgradeModulus > 0 ? input.subgradeModulus : SUBGRADE_PER_PSF * ctx.qa;
@@ -140,9 +149,6 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   const filledRev = pts.map((p, i) => (anyRev ? { ...filled[i]!, ...fill(p.loadsReversed, filled[i]!) } : undefined));
   const asdSets = transpose(pts.map((_, i) => evaluate(asdCombos(ctx.sds), filled[i]!, filledRev[i])));
   const lrfdSets = transpose(pts.map((_, i) => evaluate(lrfdCombos(ctx.sds), filled[i]!, filledRev[i])));
-  const perp = (c: ComboSet, i: number): number => (alongX ? Math.abs(c.fy[i]!) : Math.abs(c.fx[i]!));
-  const mAxis = (c: ComboSet, i: number): number => (alongX ? Math.abs(c.mx[i]!) : Math.abs(c.my[i]!));
-
   const solve = (set: ComboSet, b: number, bw: number, t: number, H: number): WinklerResult | null => {
     const sec = section(b, bw, t, H);
     return solveWinkler({
@@ -154,22 +160,37 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     });
   };
 
-  /** Pressure under the footing at the posts, psf, including the tilt from the lateral load across the line. */
-  const pressureAt = (set: ComboSet, r: WinklerResult, b: number, H: number): { psf: number; node: number } => {
-    let best = { psf: 0, node: 0 };
-    r.q.forEach((q, n) => {
-      const v = (q / b) * 144;
-      if (v > best.psf) best = { psf: v, node: n };
-    });
-    for (let i = 0; i < pts.length; i++) {
-      const q = r.q[postNode[i]!]!;
-      const mt = perp(set, i) * H + mAxis(set, i);
-      if (mt <= 0 || q <= 0) continue;
-      const p = q * trib[i]!;
-      const v = maxSoilPressure(p, b, trib[i]!, mt / p, 0);
-      if (v > best.psf) best = { psf: v, node: postNode[i]! };
+  const sumOf = (xs: number[]): number => xs.reduce((a, v) => a + v, 0);
+
+  /**
+   * Transverse tilt of the whole line as a rigid body (ASD or strength set `c`): the vertical load N on the soil is the posts' downward
+   * load plus the factored footing weight; the overturning moment M about the centre of the base is the net shear across the line at the
+   * top of the concrete (height H above the base) plus the net moments of the posts about the line, less the moment of the passive
+   * pressure on the embedded side about the base (the shear is taken by passive pressure first, up to its capacity, its resultant one third
+   * of the embedded depth above the base; friction at the base takes the rest and has no arm). Both are statically admissible, which is
+   * the usual lower-bound argument; the sliding check separately requires friction plus passive to cover the shear. e = M/N; the pressure over the b x L footing is the trapezoid (e <= b/6) or the triangle
+   * (b/6 < e < b/2) of a rigid footing; its increment over the uniform N/(b L) is added to the Winkler peak. A line in net uplift
+   * (N <= 0) has no tilt pressure: the uplift check governs it.
+   */
+  const lineTilt = (c: ComboSet, b: number, H: number, wBeamLb: number): { N: number; M: number; e: number; incPsf: number } => {
+    const N = -sumOf(c.fz) + c.dFac * wBeamLb;
+    if (N <= 0) return { N, M: 0, e: 0, incPsf: 0 };
+    const V = Math.abs(sumOf(alongX ? c.fy : c.fx));
+    const mAx = Math.abs(sumOf(alongX ? c.mx : c.my));
+    const bottomDepth = Math.max(0, H - input.reveal);
+    let relief = 0;
+    if (c.hasLateral && V > 0 && bottomDepth > 0) {
+      const passiveCap = slidingResistance(input, { n: 0, area: 0, faceWidth: L, bottomDepth, topDepth: 0 });
+      relief = Math.min(passiveCap, V) * (bottomDepth / 3);
     }
-    return best;
+    const M = Math.max(0, V * H + mAx - relief);
+    const e = M / N;
+    const uniform = N / (b * L);
+    let inc: number;
+    if ((6 * e) / b <= 1) inc = uniform * ((6 * e) / b);
+    else if (e >= b / 2) inc = Infinity;
+    else inc = (2 * N) / (3 * L * (b / 2 - e)) - uniform;
+    return { N, M, e, incPsf: inc * 144 };
   };
 
   const pickFlange = (b: number, bw: number, quPsi: number, t0: number, H: number): Flange | undefined => {
@@ -200,11 +221,12 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   };
 
   const evalCand = (b: number, bw: number, H: number): Cand => {
-    const base = { b, bw, H, t: min.thickness, checks: [] as FoundationCheck[], pass: false, nBot: 2, nTop: 2, size: 4, sTie: 12, weightLb: 0, volIn3: 0, cost: Infinity, qMax: 0 };
+    const base = { b, bw, H, t: min.thickness, checks: [] as FoundationCheck[], pass: false, nBot: 2, nTop: 2, size: 4, sTie: 12, weightLb: 0, volIn3: 0, cost: Infinity, qMax: 0, tilt: 0 };
     let t = min.thickness;
     let flange: Flange | undefined;
     let strengthSolutions: { set: ComboSet; r: WinklerResult }[] = [];
     let qLast = 0;
+    let tiltLast = 0;
     let asdChecks: FoundationCheck[] = [];
     for (let iter = 0; iter < 4; iter++) {
       if (H < t + 4) return { ...base, t, checks: [minimum('beam-depth', 'Total depth at least the footing thickness plus 4 in', 'IRC 2024 R403.1.4', t + 4, H, 'in')] };
@@ -213,6 +235,8 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
       // ---- ASD: bearing, uplift, sliding
       const checks: FoundationCheck[] = [];
       let q = { d: 0, name: '', node: 0 };
+      let tiltShare = 0;
+      let tiltNote = '';
       let unsolved = false;
       let upD = 0;
       let upC = 1;
@@ -227,8 +251,17 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
           q = { d: Infinity, name: comboName0(c), node: 0 };
           continue;
         }
-        const pr = pressureAt(c, r, b, H);
-        if (pr.psf > q.d) q = { d: pr.psf, name: comboName0(c), node: pr.node };
+        let peak = 0;
+        r.q.forEach((qq) => {
+          peak = Math.max(peak, (qq / b) * 144);
+        });
+        const tl = lineTilt(c, b, H, wBeam);
+        const pr = peak + tl.incPsf;
+        if (pr > q.d) {
+          q = { d: pr, name: comboName0(c), node: 0 };
+          tiltShare = pr > 0 && Number.isFinite(pr) ? tl.incPsf / pr : 1;
+          tiltNote = tl.N > 0 ? `peak ${peak.toFixed(0)} psf + tilt ${Number.isFinite(tl.incPsf) ? tl.incPsf.toFixed(0) : 'inf'} psf (N ${tl.N.toFixed(0)} lb, M ${tl.M.toFixed(0)} in-lb, e ${tl.e.toFixed(1)} in)` : '';
+        }
         const net = c.fz.reduce((a, v) => a + v, 0);
         if (net > 0) {
           const cap = c.dFac * wBeam;
@@ -253,12 +286,13 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
           }
         }
       }
-      checks.push(check('bearing', 'Soil bearing under the footing (Winkler beam: post loads, footing weight, tilt from the lateral load)', 'IBC 2024 1806.1; ASCE 7-22 2.4', q.d, ctx.qa, 'psf', q.name, `${b} in wide, k = ${ks.toFixed(0)} pci${unsolved ? ' (a case lost all contact)' : ''}`));
+      checks.push(check('bearing', 'Soil bearing under the footing (Winkler peak under the posts plus the transverse tilt of the whole line)', 'IBC 2024 1806.1; ASCE 7-22 2.4', q.d, ctx.qa, 'psf', q.name, `${b} in wide, k = ${ks.toFixed(0)} pci${unsolved ? ' (a case lost all contact)' : ''}${tiltNote ? `; ${tiltNote}` : ''}`));
       if (upD > 0) checks.push(check('uplift', 'Net uplift of the whole line against 0.6D of the footing (local uplift is held by the weight along the line and the bending checks)', 'ASCE 7-22 2.4.1 combinations 7 and 8', upD, upC, 'lb', upName));
       if (sl.d > 0) checks.push(check('sliding', 'Sliding of the whole line (friction or cohesion, plus passive on its side)', 'IBC 2024 1806.3', sl.d, sl.c, 'lb', sl.name));
       asdChecks = checks;
       qLast = q.d;
-      if (!checks.every((x) => x.ok)) return { ...base, t, checks, qMax: q.d };
+      tiltLast = tiltShare;
+      if (!checks.every((x) => x.ok)) return { ...base, t, checks, qMax: q.d, tilt: tiltShare };
 
       // ---- Strength: moments and shears of the beam, pressure on the slab
       strengthSolutions = [];
@@ -267,14 +301,12 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
         const r = solve(c, b, bw, t, H);
         if (!r) return { ...base, t, checks: [...checks, minimum('beam-contact', 'Soil contact under the factored loads', 'ASCE 7-22 2.3', 1, 0, 'springs')] };
         strengthSolutions.push({ set: c, r });
+        // slab pressure: the Winkler pressure plus the tilt of the whole line (a line that cannot tilt within its width is already rejected by the ASD check)
+        const tiltInc = lineTilt(c, b, H, wBeam);
+        const inc = Number.isFinite(tiltInc.incPsf) ? tiltInc.incPsf / 144 : 0;
         r.q.forEach((qq) => {
-          quPsi = Math.max(quPsi, qq / b);
+          quPsi = Math.max(quPsi, qq / b + inc);
         });
-        for (let i = 0; i < pts.length; i++) {
-          const qq = r.q[postNode[i]!]!;
-          const mt = perp(c, i) * H + mAxis(c, i);
-          if (mt > 0 && qq > 0) quPsi = Math.max(quPsi, qq / b + (6 * mt) / (trib[i]! * b * b));
-        }
       }
       flange = pickFlange(b, bw, quPsi, t, H);
       if (!flange) return { ...base, t, checks: [...checks, minimum('flange', 'Footing slab (transverse flexure and shear) passes at some thickness', 'ACI 318-19 Ch. 13, Ch. 14', 1, 0, '')], qMax: q.d };
@@ -370,7 +402,7 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
       const wFl = flange.plain ? 0 : (Math.floor(L / flange.spacing) + 1) * (b - 2 * COVER) * bar(flange.size).lbPerFt / 12;
       const weightLb = wLong + wTie + wFl;
       const volIn3 = sec.area * L;
-      const cand: Cand = { b, bw, H, t, flange, checks: [], pass, nBot, nTop, size, sTie: sProv, weightLb, volIn3, cost: volIn3 + BAR_COST * weightLb, qMax: qLast };
+      const cand: Cand = { b, bw, H, t, flange, checks: [], pass, nBot, nTop, size, sTie: sProv, weightLb, volIn3, cost: volIn3 + BAR_COST * weightLb, qMax: qLast, tilt: tiltLast };
       cand.checks = [...asdChecks, ...ch];
       if (pass && (!choice || !choice.pass || cand.cost < choice.cost)) choice = cand;
       else choice ??= cand;
@@ -380,9 +412,11 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   };
 
   const hMin = Math.max(input.frostDepth + input.reveal, need.embedment + COVER, min.thickness + 4);
-  const bMin = Math.max(min.width, min.stem + 2 * min.projection);
+  // The footing slab extends past a pilaster by at least the projection minimum.
+  const bMin = Math.max(min.width, min.stem + 2 * min.projection, wBase > min.stem ? wBase + 2 * min.projection : 0);
   let best: Cand | undefined;
-  const hRef = Math.max(Math.ceil(hMin), 30);
+  // The screening depth is the deepest stem tried: a width that fails bearing, sliding or uplift even then is skipped, but a narrow width that passes with a deeper stem (weight against uplift) is kept.
+  const hRef = 60;
   for (let b = bMin; b <= 72; b += 2) {
     // A width that fails soil bearing, sliding or uplift even with a deep, stiff footing is skipped at once.
     if (b > bMin && evalCand(b, min.stem, hRef).checks.some((x) => !x.ok && ['bearing', 'sliding', 'uplift'].includes(x.id))) continue;
@@ -405,6 +439,12 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   const { b, bw, H, t } = fin;
   const flange = fin.flange;
   const checks = fin.checks.slice();
+  // Pilasters: only the posts whose base needs more concrete than the stem has.
+  const pilasters = baseNeeds.flatMap((n, i) => (n && n.width > bw + 1e-9 ? [{ at: n.id, along: xp[i]!, width: n.width, length: n.width, height: H - t, why: n.why }] : []));
+  if (wBase > 0) {
+    const have = Math.max(bw, ...pilasters.map((q) => q.width));
+    checks.push(minimum('post-stem', 'Stem or pilaster under each steel post at least the plate width plus its clearance and the rod edge distances', 'ACI 318-19 17.9.2 (ca,min), 20.5.1.3; base plate design', wBase, have, 'in', pilasters.length ? `${pilasters.length} pilaster${pilasters.length > 1 ? 's' : ''} ${Math.max(...pilasters.map((q) => q.width))} in x ${Math.max(...pilasters.map((q) => q.length))} in, ${pilasters[0]!.why}` : `the ${bw} in stem holds the base plates (${baseNeeds.find((n) => n)?.why ?? ''})`));
+  }
   const bottom = H - input.reveal;
   checks.push(minimum('irc-width', `Footing width at least ${min.width} in`, 'IRC 2024 R403.1.1', min.width, b, 'in'));
   checks.push(minimum('irc-thickness', `Footing thickness at least ${min.thickness} in`, min.source, min.thickness, t, 'in'));
@@ -424,14 +464,14 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     if (b <= bMin) return `minimum width (${min.source}, ${min.width} in)`;
     const smaller = evalCand(b - 2, bw, H);
     const bad = smaller.checks.filter((x) => !x.ok && !x.isMinimum).sort((x, y) => y.ratio - x.ratio)[0];
-    return bad ? (bad.id === 'bearing' ? 'soil bearing under the post loads' : bad.id === 'sliding' ? 'sliding' : bad.id === 'uplift' ? 'uplift' : 'flexure and shear of the footing slab') : 'least concrete: a narrower footing would need a thicker slab or a deeper stem';
+    return bad ? (bad.id === 'bearing' ? (smaller.tilt > 0.3 ? 'the transverse tilt of the whole line (shear and moments of the posts over the footing width)' : 'soil bearing under the post loads') : bad.id === 'sliding' ? 'sliding' : bad.id === 'uplift' ? 'uplift: needs the weight of the line (a wider footing)' : 'flexure and shear of the footing slab') : 'least concrete: a narrower footing would need a thicker slab or a deeper stem';
   };
   const depthWhyOf = (): string => {
     if (failed) return 'no depth passes';
     if (H <= Math.ceil(hMin)) return input.frostDepth + input.reveal >= need.embedment + COVER ? `frost depth (IRC R403.1.4) plus ${input.reveal} in above grade` : 'anchor embedment plus cover';
     const shallower = evalCand(b, bw, H - 1);
     const bad = shallower.checks.filter((x) => !x.ok && !x.isMinimum).sort((x, y) => y.ratio - x.ratio)[0];
-    return bad ? (bad.id.startsWith('beam-flexure') ? 'flexure along the footing between and over the posts' : bad.id === 'beam-shear' ? 'shear along the footing' : bad.name.toLowerCase()) : 'bar spacing';
+    return bad ? (bad.id.startsWith('beam-flexure') ? 'flexure along the footing between and over the posts' : bad.id === 'beam-shear' ? 'shear along the footing' : bad.id === 'uplift' ? 'uplift: needs the weight of the line (a deeper stem)' : bad.id === 'bearing' && shallower.tilt > 0.3 ? 'the transverse tilt of the whole line' : bad.name.toLowerCase()) : 'bar spacing';
   };
   const widthWhy = widthWhyOf();
   const depthWhy = depthWhyOf();
@@ -439,7 +479,7 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   const sizeSetBy: SizeSetBy = {
     width: widthWhy,
     depth: depthWhy,
-    text: `Size set by: width ${b} in set by ${widthWhy}; slab thickness ${t} in set by ${slabWhy}; total depth ${H} in (stem ${H - t} in, ${bw} in thick) set by ${depthWhy}.`,
+    text: `Size set by: width ${b} in set by ${widthWhy}; slab thickness ${t} in set by ${slabWhy}; total depth ${H} in (stem ${H - t} in, ${bw} in thick) set by ${depthWhy}.${pilasters.length ? ` Under ${pilasters.length === pts.length ? 'every post' : `${pilasters.length} of ${pts.length} posts`} the stem widens to a ${Math.max(...pilasters.map((q) => q.width))} x ${Math.max(...pilasters.map((q) => q.length))} in pilaster, set by ${pilasters[0]!.why}.` : ''}`,
   };
 
   const bars: BarGroup[] = [];
@@ -466,6 +506,8 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     width: b,
     length: L,
     depth: t,
+    stem: { width: bw, height: H - t },
+    ...(pilasters.length ? { pilasters: pilasters.map((q) => ({ x: pts[xp.indexOf(q.along)]!.x, y: pts[xp.indexOf(q.along)]!.y, sx: alongX ? q.length : q.width, sy: alongX ? q.width : q.length, height: q.height })) } : {}),
   };
   const loads: LoadsByType = sumLoads(pts.map((p) => p.loads));
   const bars0 = bars.reduce((tt, g) => tt + g.weightLb, 0);
@@ -478,7 +520,8 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     shape,
     dims: { width: b, length: L, thickness: t, bottomBelowGrade: bottom, stemHeight: H - t, stemWidth: bw, totalDepth: H },
     plain: !!flange?.plain,
-    concreteCuYd: cuYd(section(b, bw, t, H).area * L),
+    concreteCuYd: cuYd(section(b, bw, t, H).area * L + pilasters.reduce((a, q) => a + (q.width - bw) * q.length * q.height, 0)),
+    ...(pilasters.length ? { pilasters: pilasters.map(({ at, along, width, length, height }) => ({ at, along, width, length, height })) } : {}),
     bars,
     rebarLb: bars0,
     reinforcement: `${fin.nBot} ${barLabel(fin.size)} bottom, ${fin.nTop} ${barLabel(fin.size)} top, #3 closed stirrups at ${fin.sTie} in${flange?.plain ? ', plain slab' : `, ${barLabel(flange?.size ?? 4)} at ${flange?.spacing ?? 12} in across`}`,
@@ -491,6 +534,7 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     notes: [
       `Beam on an elastic foundation (Winkler): subgrade modulus ${ks.toFixed(0)} pci${input.subgradeModulus > 0 ? '' : ' from the allowable bearing (k = 40 x 3 x qa, Bowles)'}, springs in compression only, posts as point loads, footing weight uniform, footing stiffness 0.5 Ec Ig.`,
       `Inverted T: footing ${b} x ${t} in, stem ${bw} x ${(H - t).toFixed(0)} in, top of the stem ${input.reveal} in above grade; ${pts.length} posts at ${spans.map((v) => Math.round((v / 12) * 10) / 10).join(', ')} ft.`,
+      ...(pilasters.length ? [`Pilasters: under ${pilasters.map((q) => q.at).join(', ')} the ${bw} in stem widens locally to ${Math.max(...pilasters.map((q) => q.width))} in across and ${Math.max(...pilasters.map((q) => q.length))} in along the line (${pilasters[0]!.why}), so the plate sits wholly on concrete and the rods have their edge distance; the closed ties go round the thickened part. The rest of the stem stays at the minimum.`] : []),
       'It ties the posts together along the line, so it also serves as the footing tie of ASCE 7-22 12.13 in SDC D to F.',
       'Base moments about the line are carried as a tilt of the soil pressure over each post\'s tributary length; moments in the plane of the line and the torsion of the footing are not carried.',
     ],

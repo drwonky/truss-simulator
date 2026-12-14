@@ -38,8 +38,9 @@ export function plateText(d: BasePlateDesign): string[] {
   return [
     `Plate ${frac(d.plate.t)} x ${frac(d.plate.N)} x ${frac(d.plate.B)} in ${d.plate.grade} (required ${d.plate.tRequired.toFixed(3)} in, ${d.plate.governing})`,
     `Anchor rods: ${d.rods.count} x ${frac(d.rods.diameter)} in ${d.rods.grade}, ${frac(d.rods.length)} in long, embedment hef ${frac(Math.ceil(d.rods.hef * 2) / 2)} in, gauge ${frac(d.rods.gauge.x)} x ${frac(d.rods.gauge.y)} in`,
-    `Weld: ${frac(d.weld.size)} in fillet all around, E70XX (minimum ${frac(d.weld.min)} in, J2.4; maximum ${frac(Math.ceil(d.weld.max * 16) / 16)} in, J2.2b)`,
-    `Footing: depth at least ${frac(Math.ceil(d.footing.minDepth * 2) / 2)} in (hef + 3 in cover), rod edge distance at least ca,min = 6 da = ${frac(d.footing.caMin)} in (ACI 17.9.2), pedestal area A2 ${n0(d.footing.A2)} in2`,
+    `Weld: HSS to plate, fillet all around, E70XX, ${d.weld.legText} (minimum ${frac(d.weld.min)} in, J2.4; maximum ${frac(Math.floor(d.weld.max * 16 + 1e-9) / 16)} in, J2.2b); more passes do not raise the capacity above the tube wall strength`,
+    `Footing: depth at least ${frac(Math.ceil(d.footing.minDepth * 2) / 2)} in (hef + 3 in cover); concrete at least ${frac(Math.ceil(2 * d.footing.minEdge))} in across under the plate (${d.footing.edgeSetBy}); rod edge distance at least ca,min = ${d.footing.caMin.toFixed(2)} in (${d.rods.install === 'snug' ? 'anchors snug tight, not torqued: the cover of ACI 17.9.2 with 20.5.1.3' : 'torqued anchors: 6 da, ACI 17.9.2'}); pedestal area A2 ${n0(d.footing.A2)} in2`,
+    ...d.fixed.map((f) => f.note),
   ];
 }
 

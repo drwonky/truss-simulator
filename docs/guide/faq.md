@@ -1,5 +1,9 @@
 # Frequently asked questions
 
+## Why a 10 x 10 base plate for a 2x2 post?
+
+An early version used a fixed layout (rods at 1-1/2 in from the tube plus a generous edge) that gave a 10 x 10 in plate under any post. The plate is now sized from the rods: the clearance for the socket on the heavy hex nut, the fillet weld leg and 1/8 in from the rod to the tube face, plus the AISC 360-22 edge distance for the hole (with the oversized-hole increment) from the rod to the plate edge. A 2x2 post on 5/8 in rods needs about 1 in and 15/16 in: a **6 x 6 in plate**, 3/8 to 1/2 in thick, fillet welded all round (a single pass for the small leg sizes). You can fix the plate size, thickness and rod diameter yourself; a choice that is too small fails with a note and is not enlarged. The foundation follows the plate: a narrower stem, a pilaster where the stem is narrower than the plate needs, and a much smaller Sonotube. See [Base plates and anchors](/reference/base-plates).
+
 ## Why was my pad so large?
 
 An early version of the foundation design made every pad at least 42 to 49 in square, even with wind and seismic off, and up to 66 x 66 x 17 in in seismic design category D. That was not the soil or the load. It was a detailing artifact: the bars had to be developed straight from the pedestal face (at least 12 in and in practice about 22 in for a #4), plus 3 in of cover on each side, plus the pedestal, so the pad could not be smaller than about 50 in however light the post. A post carrying 4,500 lb on 3,000 psf soil needs about 216 in2 of bearing, a 15 to 18 in square pad.

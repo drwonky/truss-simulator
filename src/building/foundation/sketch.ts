@@ -3,7 +3,7 @@
  * pad and grade beam with the bars and the anchor. Plain lines on paper colours, like the walls sketch.
  */
 import { trimNumber } from '@/units';
-import type { FootingDesign, FoundationInput, FoundationResult } from './types';
+import { pilasterText, type FootingDesign, type FoundationInput, type FoundationResult } from './types';
 
 const NS = 'http://www.w3.org/2000/svg';
 const INK = '#2b2723';
@@ -47,8 +47,8 @@ export function planSketch(result: FoundationResult): SVGSVGElement {
   let minY = Infinity;
   let maxY = -Infinity;
   for (const f of shapes) {
-    const halfW = f.kind === 'spread' ? f.width / 2 : f.width / 2;
-    const halfL = f.kind === 'spread' ? f.length / 2 : f.width / 2;
+    const halfW = f.width / 2;
+    const halfL = f.kind === 'spread' || f.kind === 'pier' ? f.length / 2 : f.width / 2;
     minX = Math.min(minX, f.x0 - halfW, f.x1 - halfW);
     maxX = Math.max(maxX, f.x0 + halfW, f.x1 + halfW);
     minY = Math.min(minY, f.y0 - halfL, f.y1 - halfL);
@@ -85,6 +85,8 @@ export function planSketch(result: FoundationResult): SVGSVGElement {
       ];
       svg.append(node('polygon', { points: pts.map(([x, y]) => `${X(x!)},${Y(y!)}`).join(' '), fill, stroke: INK, 'stroke-width': 1.1 }));
       svg.append(line(X(f.x0), Y(f.y0), X(f.x1), Y(f.y1), { 'stroke-dasharray': '6 3', stroke: ACCENT, 'stroke-width': 1 }));
+      // Pilasters: the local thickening of the stem under a steel post.
+      for (const q of f.pilasters ?? []) svg.append(rect(X(q.x - q.sx / 2), Y(q.y + q.sy / 2), q.sx * scale, q.sy * scale, CONCRETE2));
     }
   }
   // Label: one text per footing near its centre (grade beams and strips at the middle).
@@ -170,6 +172,7 @@ export function sectionSketch(f: FootingDesign, input: FoundationInput): SVGSVGE
   svg.append(text(14, 18, f.label, { 'font-weight': 'bold' }));
   svg.append(text(14, 34, f.reinforcement, { 'font-size': 10 }));
   svg.append(text(14, 48, `bottom ${inch(d.bottomBelowGrade)} below grade (frost ${inch(input.frostDepth)})`, { 'font-size': 10 }));
+  if (f.pilasters?.length) svg.append(text(14, 62, `stem ${inch(d.stemWidth)}; ${pilasterText(f)}`, { 'font-size': 10 }));
   return svg;
 }
 

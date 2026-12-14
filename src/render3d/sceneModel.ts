@@ -12,7 +12,7 @@
  *  - 'extrude': a polygon `profile` in the local x-y plane, extruded `depth` along local z (centred),
  *    placed the same way. A truss member is one profile, repeated along y by its instances.
  */
-import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, gableCentre, wallThickness } from '@/building/wallPlane';
+import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, wallThickness } from '@/building/wallPlane';
 import type { BracingElement, BuildingGeometry, FoundationConnector, FootingShape, BaseReactions } from '@/building/contract';
 
 export type Vec3 = [number, number, number];
@@ -34,11 +34,15 @@ export interface SceneInstance {
 
 export interface SceneItem {
   id: string;
-  kind: 'box' | 'extrude';
+  kind: 'box' | 'extrude' | 'cylinder';
   layer: LayerKey;
   color: ColorKey;
   /** Box: local size (x, y, z). */
   size?: Vec3;
+  /** Cylinder (a round pier, a bell footing as a frustum): axis along local z, top radius, bottom radius (default the same) and height. */
+  radius?: number;
+  radiusBottom?: number;
+  height?: number;
   /** Extrude: outline in the local x-y plane and the thickness along local z. */
   profile?: Vec2[];
   depth?: number;
@@ -132,6 +136,8 @@ export interface BuildingExtras {
   /** The gable end beam (post and beam); absent: the long-wall beam section is used, and the beam is drawn only when the gable walls have posts. */
   endBeam?: EndBeamSpec;
   footings?: FootingShape[];
+  /** Top of the concrete above the finished grade, in (the foundation setting): the grade plane is drawn this far below z = 0. */
+  reveal?: number;
   bracing?: BracingElement[];
   connectors?: FoundationConnector[];
   /** Where the connectors sit: the base reactions their `at` ids refer to. */
@@ -259,7 +265,7 @@ function layoutOf(input: SceneInput): Layout {
 export function placeholderFootings(input: SceneInput): FootingShape[] {
   const b = input.building;
   const lay = layoutOf(input);
-  const cx = [lay.wt / 2, b.span - lay.wt / 2];
+  const cx = lay.pb ? [lay.pb.postT / 2, b.span - lay.pb.postT / 2] : [lay.wt / 2, b.span - lay.wt / 2];
   const out: FootingShape[] = [];
   if (lay.stud) {
     const { width, depth } = PLACEHOLDER_STRIP;
@@ -283,6 +289,11 @@ export function placeholderFootings(input: SceneInput): FootingShape[] {
 
 function box(id: string, layer: LayerKey, color: ColorKey, size: Vec3, instances: SceneInstance[], extra: Partial<SceneItem> = {}): SceneItem {
   return { id, kind: 'box', layer, color, size, instances, ...extra };
+}
+
+/** A round column or a frustum (a pier, a bell footing): axis along z, top radius `rTop`, bottom radius `rBottom`, `height` tall, centred on `instance`. */
+function cylinder(id: string, layer: LayerKey, color: ColorKey, rTop: number, rBottom: number, height: number, instance: SceneInstance): SceneItem {
+  return { id, kind: 'cylinder', layer, color, radius: rTop, radiusBottom: rBottom, height, instances: [instance] };
 }
 
 const at = (x: number, y: number, z: number, q: Quat = IDENTITY): SceneInstance => ({ position: [x, y, z], quaternion: q });
@@ -398,43 +409,51 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   } else if (lay.pb) {
     const pb = lay.pb;
     const postH = Math.max(1, eave - pb.beamD);
+    // Outside faces flush at the corners (the plan origin is the outside face of the left wall and of the front wall): the posts and the beams are
+    // each placed from the outside face, so when a post is wider than its beam their centre lines differ by half the difference.
+    const xsPost = [pb.postT / 2, b.span - pb.postT / 2];
+    const xsBeam = [pb.beamB / 2, b.span - pb.beamB / 2];
     // The long wall posts stand at the base reaction points of the lateral design (the knee braces frame into them); without a design, evenly spaced.
     const reactionYs = [...new Set((ex.reactions?.points ?? []).filter((r) => r.kind === 'post' && (r.x <= 1e-6 || r.x >= b.span - 1e-6)).map((r) => Math.round(Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) * 1000) / 1000))].sort((p, q) => p - q);
     const longPostYs = reactionYs.length > 0 ? reactionYs : lay.longYs;
-    const posts = xs.flatMap((x) => longPostYs.map((y) => at(x, y, postH / 2)));
-    // Posts the foundation design has (the base reactions) that the long walls do not already have: the gable end wall posts.
-    const placed: Vec2[] = xs.flatMap((x) => longPostYs.map((y) => ({ x, y })));
+    // A steel post stands on its base plate: the post starts at the top of the plate.
+    const plateT = Math.max(0, ...(ex.connectors ?? []).filter((c) => c.kind === 'base-plate').map((c) => c.plateThickness ?? 0.75));
+    const post0 = Math.min(plateT, postH - 1);
+    const postLen = postH - post0;
+    const postZ = post0 + postLen / 2;
+    const posts = xsPost.flatMap((x) => longPostYs.map((y) => at(x, y, postZ)));
+    // Posts the foundation design has (the base reactions) that the long walls do not already have: the gable end wall posts, outside face at y = 0 / length.
+    const placed: Vec2[] = xsPost.flatMap((x) => longPostYs.map((y) => ({ x, y })));
     const endPosts: Vec2[] = [];
-    // The gable end beam (its width, when designed) and the posts between the corner posts share one centre line.
-    const gc = gableCentre(pb, ex.endBeam?.width);
     for (const r of ex.reactions?.points ?? []) {
       if (r.kind !== 'post') continue;
       const front = r.y <= 1e-6;
       const back = r.y >= b.length - 1e-6;
-      const gable = (front || back) && r.x > wt && r.x < b.span - wt;
+      const gable = (front || back) && r.x > pb.postT && r.x < b.span - pb.postT;
       const q = gable
-        ? { x: r.x, y: front ? gc : b.length - gc }
-        : { x: Math.min(Math.max(r.x, wt / 2), b.span - wt / 2), y: Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) };
+        ? { x: r.x, y: front ? pb.postW / 2 : b.length - pb.postW / 2 }
+        : { x: Math.min(Math.max(r.x, pb.postT / 2), b.span - pb.postT / 2), y: Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) };
       if (placed.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < pb.postW)) continue;
       placed.push(q);
-      posts.push(at(q.x, q.y, postH / 2));
+      posts.push(at(q.x, q.y, postZ));
       if (gable) endPosts.push(q);
     }
     const postColor: ColorKey = pb.steel ? 'steel' : 'post';
-    items.push(box('posts', 'walls', postColor, [pb.postT, pb.postW, postH], posts));
+    items.push(box('posts', 'walls', postColor, [pb.postT, pb.postW, postLen], posts));
     counts.posts = posts.length;
     const beamColor: ColorKey = pb.steel ? 'steel' : 'beam';
-    items.push(box('beams', 'walls', beamColor, [pb.beamB, b.length, pb.beamD], xs.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
+    items.push(box('beams', 'walls', beamColor, [pb.beamB, b.length, pb.beamD], xsBeam.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
     // A beam along each gable end between the long beams: the designed end beam (its underside on the post tops), drawn even with corner posts only; without a design, the long-wall section when the gable walls have posts.
-    const endBeamLen = b.span - 2 * wt;
+    // Its outside face is flush with the outside face of the building and its ends butt against the inside faces of the long beams.
+    const endBeamLen = b.span - 2 * pb.beamB;
     const eb = ex.endBeam;
     if ((eb || endPosts.length) && endBeamLen > 0) {
       const ebB = eb?.width ?? pb.beamB;
       const ebD = eb?.depth ?? pb.beamD;
-      items.push(box('beams:end', 'walls', eb ? (eb.steel ? 'steel' : 'beam') : beamColor, [endBeamLen, ebB, ebD], [gc, b.length - gc].map((y) => at(b.span / 2, y, postH + ebD / 2))));
+      items.push(box('beams:end', 'walls', eb ? (eb.steel ? 'steel' : 'beam') : beamColor, [endBeamLen, ebB, ebD], [ebB / 2, b.length - ebB / 2].map((y) => at(b.span / 2, y, postH + ebD / 2))));
     }
     if (b.wallSystem === 'post-beam-sheathed' && !realPanels) {
-      // Sheathing between the posts, bay by bay, on the long walls and across each gable end wall.
+      // Sheathing between the posts, bay by bay, on the outside faces of the long walls and across each gable end wall.
       const long: SceneInstance[] = [];
       const bays: { len: number; y: number }[] = [];
       for (let i = 0; i + 1 < lay.longYs.length; i++) {
@@ -445,27 +464,52 @@ export function buildSceneModel(input: SceneInput): SceneModel {
       // Bays differ in length by nothing (even spacing), so one box size serves them all.
       const bay = bays[0];
       if (bay) {
-        for (const x of xs) for (const bb of bays) long.push(at(x, bb.y, postH / 2));
+        for (const x of [-SHEATHING_THICKNESS / 2, b.span + SHEATHING_THICKNESS / 2]) for (const bb of bays) long.push(at(x, bb.y, postH / 2));
         items.push(box('sheathing:long', 'wallSheathing', 'sheathing', [SHEATHING_THICKNESS, bay.len, postH], long, { translucent: true, edges: false }));
       }
-      const endLen = b.span - 2 * wt;
+      const endLen = b.span - 2 * pb.postT;
       if (endLen > 0) {
-        items.push(box('sheathing:end', 'wallSheathing', 'sheathing', [endLen, SHEATHING_THICKNESS, postH], [at(b.span / 2, pb.postW / 2, postH / 2), at(b.span / 2, b.length - pb.postW / 2, postH / 2)], { translucent: true, edges: false }));
+        items.push(box('sheathing:end', 'wallSheathing', 'sheathing', [endLen, SHEATHING_THICKNESS, postH], [at(b.span / 2, -SHEATHING_THICKNESS / 2, postH / 2), at(b.span / 2, b.length + SHEATHING_THICKNESS / 2, postH / 2)], { translucent: true, edges: false }));
       }
     }
   }
 
-  /* Foundation: supplied footings, else the placeholders. */
+  /* Foundation: supplied footings, else the placeholders. The foundation design centres each footing on the wall line (the outside face of the wall); the posts stand
+     half their size inside it, so a post and beam building draws the footings centred under the posts. Top of the concrete at z = 0. */
+  const snapX = (x: number): number => (!lay.pb ? x : Math.abs(x) < 1e-6 ? lay.pb.postT / 2 : Math.abs(x - b.span) < 1e-6 ? b.span - lay.pb.postT / 2 : x);
+  const snapY = (y: number): number => (!lay.pb ? y : Math.abs(y) < 1e-6 ? lay.pb.postW / 2 : Math.abs(y - b.length) < 1e-6 ? b.length - lay.pb.postW / 2 : y);
   const footings = ex.footings ?? placeholderFootings(input);
   counts.footings = footings.length;
   for (const f of footings) {
-    if (f.kind === 'spread') {
-      items.push(box(`footing:${f.id}`, 'foundation', 'concrete', [f.width, f.length, f.depth], [at(f.x0, f.y0, -f.depth / 2)]));
+    const x0 = snapX(f.x0);
+    const y0 = snapY(f.y0);
+    const id = `footing:${f.id}`;
+    if (f.kind === 'pier' && f.diameter !== undefined && f.height !== undefined) {
+      // A round (Sonotube) pier: the shaft down from the top of the concrete, on a square pad, a bell (a frustum) or nothing.
+      const r = f.diameter / 2;
+      items.push(cylinder(id, 'foundation', 'concrete', r, r, f.height, at(x0, y0, -f.height / 2)));
+      const base = f.base;
+      if (base && base.shape === 'square' && base.depth > 0) items.push(box(`${id}:base`, 'foundation', 'concrete', [base.width, base.width, base.depth], [at(x0, y0, -f.height - base.depth / 2)]));
+      if (base && base.shape === 'bell' && base.depth > 0) items.push(cylinder(`${id}:base`, 'foundation', 'concrete', r, base.width / 2, base.depth, at(x0, y0, -f.height - base.depth / 2)));
+    } else if (f.kind === 'spread' || f.kind === 'pier') {
+      items.push(box(id, 'foundation', 'concrete', [f.width, f.length, f.depth], [at(x0, y0, -f.depth / 2)]));
     } else {
-      const dx = f.x1 - f.x0;
-      const dy = f.y1 - f.y0;
+      const x1 = snapX(f.x1);
+      const y1 = snapY(f.y1);
+      const dx = x1 - x0;
+      const dy = y1 - y0;
       const l = Math.hypot(dx, dy) || f.length;
-      items.push(box(`footing:${f.id}`, 'foundation', 'concrete', [l, f.width, f.depth], [at((f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2, -f.depth / 2, yaw(Math.atan2(dy, dx)))]));
+      const q = yaw(Math.atan2(dy, dx));
+      const mx = (x0 + x1) / 2;
+      const my = (y0 + y1) / 2;
+      if (f.stem && f.stem.height > 0) {
+        // A continuous footing: the slab at the bottom of the total depth, the stem wall on it up to the top of the concrete.
+        items.push(box(id, 'foundation', 'concrete', [l, f.width, f.depth], [at(mx, my, -f.stem.height - f.depth / 2, q)]));
+        items.push(box(`${id}:stem`, 'foundation', 'concrete', [l, f.stem.width, f.stem.height], [at(mx, my, -f.stem.height / 2, q)]));
+        (f.pilasters ?? []).forEach((p, i) => items.push(box(`${id}:pilaster-${i + 1}`, 'foundation', 'concrete', [p.sx, p.sy, p.height], [at(snapX(p.x), snapY(p.y), -p.height / 2)])));
+      } else {
+        items.push(box(id, 'foundation', 'concrete', [l, f.width, f.depth], [at(mx, my, -f.depth / 2, q)]));
+      }
     }
   }
 
@@ -492,20 +536,21 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   for (const p of ex.reactions?.points ?? []) where.set(p.id, { x: p.x, y: p.y });
   for (const l of ex.reactions?.lines ?? []) where.set(l.id, { x: (l.x0 + l.x1) / 2, y: (l.y0 + l.y1) / 2 });
   for (const c of ex.connectors ?? []) {
-    const pos = where.get(c.at);
+    const at0 = where.get(c.at);
+    const pos = at0 ? { x: snapX(at0.x), y: snapY(at0.y) } : undefined;
     if (!pos) {
       counts.connectorsSkipped++;
       continue;
     }
-    const h = c.kind === 'holddown' || c.kind === 'strap' ? 12 : c.kind === 'post-base' ? 4 : c.kind === 'base-plate' ? 0.75 : c.kind === 'truss-tie' ? 3 : 2;
+    const h = c.kind === 'holddown' || c.kind === 'strap' ? 12 : c.kind === 'post-base' ? 4 : c.kind === 'base-plate' ? (c.plateThickness ?? 0.75) : c.kind === 'truss-tie' ? 3 : 2;
     const z = c.kind === 'truss-tie' ? eave + h / 2 : h / 2;
     items.push(box(`connector:${c.id}`, 'connectors', 'connector', [Math.max(c.footprint.width, 0.5), Math.max(c.footprint.length, 0.5), h], [at(pos.x, pos.y, z)]));
     counts.connectors++;
   }
 
-  /* Grade: a translucent plane at z = 0 (drawn just under it so it never fights the footing tops). */
+  /* Grade: a translucent plane the reveal below the top of the concrete (z = 0), drawn just under it so it never fights the footing tops. */
   const pad = 120;
-  items.push(box('ground', 'ground', 'ground', [b.span + 2 * pad, b.length + 2 * pad, 0.05], [at(b.span / 2, b.length / 2, -0.03)], { translucent: true, edges: false }));
+  items.push(box('ground', 'ground', 'ground', [b.span + 2 * pad, b.length + 2 * pad, 0.05], [at(b.span / 2, b.length / 2, -(ex.reveal ?? 0) - 0.03)], { translucent: true, edges: false }));
 
   return { items, bounds: boundsOf(items), counts, eaveHeight: eave };
 }
@@ -526,6 +571,9 @@ export function boundsOf(items: SceneItem[]): { min: Vec3; max: Vec3 } {
     if (it.kind === 'box' && it.size) {
       const [sx, sy, sz] = it.size;
       for (const a of [-1, 1]) for (const bb of [-1, 1]) for (const c of [-1, 1]) corners.push([(a * sx) / 2, (bb * sy) / 2, (c * sz) / 2]);
+    } else if (it.kind === 'cylinder' && it.radius !== undefined && it.height !== undefined) {
+      const rr = Math.max(it.radius, it.radiusBottom ?? it.radius);
+      for (const a of [-1, 1]) for (const bb of [-1, 1]) for (const c of [-1, 1]) corners.push([a * rr, bb * rr, (c * it.height) / 2]);
     } else if (it.profile && it.depth !== undefined) {
       for (const p of it.profile) for (const s of [-1, 1]) corners.push([p.x, p.y, (s * it.depth) / 2]);
     }

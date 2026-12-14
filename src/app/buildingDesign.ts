@@ -15,10 +15,11 @@ import { designConnectors, type ConnectorDesign, type ConnectorOptions, type Tru
 import { designFoundation, normalizeFoundationInput, type FoundationInput, type FoundationResult } from '@/building/foundation';
 import { designLateralSystem, type LateralDesign } from '@/building/lateral';
 import { postSectionsFor } from '@/design/walls/posts';
-import { steelPostCandidates } from '@/design/walls/steelPostBeam';
+import { steelBaseChoice, steelPostCandidates } from '@/design/walls/steelPostBeam';
 import { defaultWallInput, wallLoads, type WallDesign, type WallInput } from '@/design/walls';
 import { defaultLateralInput, type LateralInput } from '@/loads';
 import type { TrussModel } from '@/model/types';
+import { postBeamDims } from '@/building/wallPlane';
 import { resolveLateral, type LateralDesignInput, type LateralResolved } from './lateralDesign';
 
 export interface BuildingDesignInput {
@@ -42,10 +43,49 @@ export interface BuildingDesign {
   connectors: ConnectorDesign;
   foundation: FoundationResult;
   foundationInput: FoundationInput;
+  /** The post the building is built with (one answer for the Walls tab, the report and the 3D view). */
+  post: BuiltPost | null;
   /** Everything the 3D view draws of the building design. */
   extras: BuildingExtras;
   /** Roof seismic response for the shake animation; null when seismic is off. */
   response: { periodS: number; driftIn: { transverse: number; longitudinal: number } } | null;
+}
+
+/** The post of a post and beam building as it is built: the gravity post of the wall design, or the larger one the knee-braced frames need. */
+export interface BuiltPost {
+  /** Label of the post that is built, e.g. 'HSS 4x4x1/8' or '4x6'. */
+  label: string;
+  /** Outside size across the wall and along the wall, in. */
+  t: number;
+  w: number;
+  /** The gravity design's post, and whether the lateral design replaced it with a larger one. */
+  gravityLabel: string;
+  upsized: boolean;
+  /** The section label the lateral design reports (what `withBuiltPost` looks the post up by). */
+  section: string;
+  /** One line for the Walls tab and the report. */
+  text: string;
+}
+
+/**
+ * The one answer to 'which post is built': every consumer (the Walls tab, the report, the 3D view, the base plates) reads this.
+ * With wind or seismic on, the knee-braced frames may need a post larger than the gravity design's; with both off the gravity post is built.
+ */
+export function builtPost(wd: WallDesign | null, lateral: LateralDesign | null, walls: WallInput): BuiltPost | null {
+  if (walls.option !== 'postBeam' || !wd) return null;
+  const gravity = wd.postBeam?.recommended?.assembly.post.nominal ?? wd.steelPostBeam?.recommended?.assembly.post.label ?? null;
+  const gd = postBeamDims(wd, walls);
+  const gravityLabel = gravity ?? (walls.postBeam.system === 'steel' ? `HSS ${gd.postT}x${gd.postW}` : `${gd.postT}x${gd.postW}`);
+  const frame = lateral?.framePost && lateral.framePostSize ? lateral : null;
+  // The wood frame post is named by its section label (species and grade); the nominal size is what people read.
+  const frameNominal = frame ? postSectionsFor(walls.postBeam.postSpecies).find((p) => p.label === frame.framePost)?.nominal : undefined;
+  const label = frameNominal ?? frame?.framePost ?? gravityLabel;
+  const size = frame?.framePostSize ?? { t: gd.postT, w: gd.postW };
+  const upsized = !!frame && label !== gravityLabel;
+  const text = upsized
+    ? `Post: ${label} (gravity alone needs ${gravityLabel}; the knee-braced frames need ${label} for racking and the brace connections; see Lateral).`
+    : `Post: ${label}${frame ? ' (the gravity post also passes the knee-braced frames)' : ''}.`;
+  return { label, t: size.t, w: size.w, gravityLabel, upsized, section: frame?.framePost ?? '', text };
 }
 
 /** The nominal wind pressure on the wall (psf) for the studs and posts, or null when wind is off. Needs the geometry only, not the wall design. */
@@ -134,6 +174,10 @@ function connectorOptions(walls: WallInput, resolved: LateralResolved, lateral: 
   if (material === 'steel') {
     const chosen = steelPostCandidates(walls.postBeam.steel.grade).find((p) => p.label === lateral.framePost) ?? wd?.steelPostBeam?.recommended?.assembly.post;
     if (chosen) opts.steelPost = { H: chosen.sec.H, B: chosen.sec.B, tNom: chosen.sec.tNom, gradeId: chosen.gradeId };
+    const base = steelBaseChoice(walls.postBeam.steel);
+    const { anchorInstall, ...fixedBase } = base;
+    opts.anchorInstall = anchorInstall;
+    if (Object.keys(fixedBase).length > 0) opts.basePlate = fixedBase;
   }
   return opts;
 }
@@ -156,7 +200,8 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
   // Tube piers: the anchors' edge distance is half the form diameter. A fixed diameter is used as it is; otherwise the smallest edge distance
   // at which every connector passes (6, 9, then 12 in), which the foundation design turns into the form diameter.
   let connectors = designConnectors(lateral.baseReactions, bearings, opts);
-  if (fdnInput.type === 'sonotube') {
+  // A steel base finds its own smallest edge distance when none is given, so only the wood anchors step through the sizes; a fixed diameter gives the edge exactly.
+  if (fdnInput.type === 'sonotube' && (fdnInput.tubeDiameter > 0 || opts.material === 'wood')) {
     const edges = fdnInput.tubeDiameter > 0 ? [fdnInput.tubeDiameter / 2] : [6, 9, 12];
     for (const edge of edges) {
       connectors = designConnectors(lateral.baseReactions, bearings, { ...opts, footingEdge: edge });
@@ -169,14 +214,17 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
   // Truss ties have no base reaction: give the 3D view a point for each bearing so it can place them.
   const tiePoints = bearings.map((b) => ({ id: b.id, x: b.x, y: b.y, kind: 'post' as const, loads: {} }));
   const eb = lateral.gableEnd?.beam;
+  const post0 = builtPost(wd, lateral, walls);
   const extras: BuildingExtras = {
-    ...(lateral.framePostSize ? { framePost: lateral.framePostSize } : {}),
+    ...(walls.option === 'postBeam' && post0 ? { framePost: { t: post0.t, w: post0.w } } : {}),
     ...(eb ? { endBeam: { width: eb.b, depth: eb.d, steel: eb.kind === 'steel' } } : {}),
     footings: foundation.shapes,
+    reveal: foundation.input.reveal,
     bracing: lateral.bracing,
     connectors: connectors.connectors,
     reactions: { points: [...lateral.baseReactions.points, ...tiePoints], lines: lateral.baseReactions.lines },
   };
   const response = seismic ? { periodS: lateral.response.periodS, driftIn: lateral.response.driftIn } : null;
-  return { resolved: { ...resolved, geometry }, lateralOn, lateral, bearings, connectors, foundation, foundationInput: fdnInput, extras, response };
+  const post = post0;
+  return { resolved: { ...resolved, geometry }, lateralOn, lateral, bearings, connectors, foundation, foundationInput: fdnInput, post, extras, response };
 }

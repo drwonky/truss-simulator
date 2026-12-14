@@ -7,7 +7,7 @@ import { nd, n0, okText, pct } from '@/report/format';
 import type { ReportBlock, RowStatus } from '@/report/types';
 import { SOIL_CLASSES } from './codes';
 import { TUBE_STOCK_LENGTH } from './codes2';
-import type { FoundationCheck, FoundationResult } from './types';
+import { pilasterText, type FoundationCheck, type FoundationResult } from './types';
 
 const KIND: Record<string, string> = { strip: 'Strip', spread: 'Spread', 'grade-beam': 'Continuous footing', pier: 'Tube pier' };
 
@@ -57,7 +57,7 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
         ? `${nd(f.pier.diameter, 0)} form${f.pier.footing === 'straight' ? ', straight' : `, on ${nd(f.pier.footingSize, 0)} ${f.pier.footing === 'bell' ? 'round' : 'square'} x ${nd(f.dims.thickness, 0)} thick`}`
         : f.kind === 'spread'
           ? `${nd(f.dims.width, 0)} x ${nd(f.dims.length, 0)} x ${nd(f.dims.thickness, 0)}`
-          : `${nd(f.dims.width, 0)} wide x ${nd(f.dims.thickness, 0)} slab${f.kind === 'grade-beam' || f.kind === 'strip' ? `, ${nd(f.dims.stemWidth, 0)} stem` : ''}, ${nd(f.dims.length / 12, 1)} ft long`,
+          : `${nd(f.dims.width, 0)} wide x ${nd(f.dims.thickness, 0)} slab${f.kind === 'grade-beam' || f.kind === 'strip' ? `, ${nd(f.dims.stemWidth, 0)} stem` : ''}${f.pilasters?.length ? `, ${pilasterText(f)}` : ''}, ${nd(f.dims.length / 12, 1)} ft long`,
       `${nd(f.dims.bottomBelowGrade, 0)} in`,
       f.reinforcement,
       f.sizeSetBy ? f.sizeSetBy.text : '',

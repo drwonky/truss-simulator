@@ -43,9 +43,29 @@ export interface SteelWallInput {
   postSize?: string;
   /** Post wall fixed by the user: 'auto' (default) or a wall id of the catalog ('0.1875' = 3/16). A wall the size is not made with becomes the nearest one it is made with. */
   postWall?: string;
+  /** Post base plate side fixed by the user: 'auto' (default) or the side of a square plate in inches ('6', '8', '10', '12', '14'). Used exactly and checked. Older designs have none: auto. */
+  plateSize?: string;
+  /** Post base plate thickness fixed by the user: 'auto' or '0.375', '0.5', '0.625', '0.75', '1'. */
+  plateThickness?: string;
+  /** Anchor rod diameter fixed by the user: 'auto' or '0.5', '0.625', '0.75', '0.875', '1'. */
+  rodDiameter?: string;
+  /** Anchor installation: 'snug' (nuts snug tight, not torqued: the default for light post bases) or 'torqued'. */
+  anchorInstall?: 'snug' | 'torqued';
 }
 
-export const DEFAULT_STEEL_WALL_INPUT: SteelWallInput = { beamShape: 'any', grade: 'a500c', postSize: 'auto', postWall: 'auto' };
+export const DEFAULT_STEEL_WALL_INPUT: SteelWallInput = { beamShape: 'any', grade: 'a500c', postSize: 'auto', postWall: 'auto', plateSize: 'auto', plateThickness: 'auto', rodDiameter: 'auto', anchorInstall: 'snug' };
+
+/** What the user fixed about the post base, as numbers (undefined = Auto), and the installation. Unknown values count as Auto / snug. */
+export function steelBaseChoice(steel: Pick<SteelWallInput, 'plateSize' | 'plateThickness' | 'rodDiameter' | 'anchorInstall'>): { plateSize?: number; plateThickness?: number; rodDiameter?: number; anchorInstall: 'snug' | 'torqued' } {
+  const pick = (v: string | undefined, allowed: readonly number[]): number | undefined => {
+    const n = v === undefined || v === 'auto' ? NaN : Number(v);
+    return allowed.includes(n) ? n : undefined;
+  };
+  const plateSize = pick(steel.plateSize, [6, 8, 10, 12, 14]);
+  const plateThickness = pick(steel.plateThickness, [0.375, 0.5, 0.625, 0.75, 1]);
+  const rodDiameter = pick(steel.rodDiameter, [0.5, 0.625, 0.75, 0.875, 1]);
+  return { ...(plateSize !== undefined ? { plateSize } : {}), ...(plateThickness !== undefined ? { plateThickness } : {}), ...(rodDiameter !== undefined ? { rodDiameter } : {}), anchorInstall: steel.anchorInstall === 'torqued' ? 'torqued' : 'snug' };
+}
 
 /** What the user fixed about the steel post: a size and / or a wall (each 'auto' when not fixed). Unknown values count as 'auto'. */
 export interface SteelPostChoice {

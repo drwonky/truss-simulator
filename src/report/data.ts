@@ -1292,6 +1292,7 @@ function wallsSection(d: WallDesign): ReportSection {
       { label: 'Post spacing, post height', value: `${ftIn(sb.postSpacing)}, ${ftIn(sb.postHeight)}` },
       { label: 'Gable end wall posts', value: wallsLib.gableEndText(sb) },
       { label: 'Deflection limits', value: `live L/${sb.liveLimit}, total L/${sb.totalLimit}` },
+      { label: 'Post base plate and anchor rods', value: baseChoiceText(sb.steel) },
     );
   }
   blocks.push({ kind: 'keyvalue', title: 'Wall inputs', items, columns: 3 });
@@ -1525,6 +1526,14 @@ const SKETCH_SETTINGS: VizSettings = {
 };
 
 /** Build the full report of one design. Never throws: a design that cannot be analysed returns `{ ok: false }`. */
+/** The post base choices as words: what the user fixed and the installation. */
+function baseChoiceText(steel: wallsLib.SteelWallInput): string {
+  const c = wallsLib.steelBaseChoice(steel);
+  const fr = (v: number): string => (v === 0.375 ? '3/8' : v === 0.625 ? '5/8' : v === 0.875 ? '7/8' : v === 0.5 ? '1/2' : v === 0.75 ? '3/4' : String(v));
+  const parts = [c.plateSize ? `plate ${c.plateSize} x ${c.plateSize} in (fixed by the user)` : 'plate size Auto', c.plateThickness ? `thickness ${fr(c.plateThickness)} in (fixed by the user)` : 'thickness Auto', c.rodDiameter ? `rods ${fr(c.rodDiameter)} in (fixed by the user)` : 'rod diameter Auto'];
+  return `${parts.join(', ')}; anchors ${c.anchorInstall === 'snug' ? 'snug tight, not torqued' : 'torqued'}`;
+}
+
 export function buildReport(input: ReportInput): ReportResult {
   try {
     return buildReportOrThrow(input);
@@ -1560,6 +1569,8 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   } catch {
     building = null;
   }
+  // The wall tables, headline and checks describe the post that is built (the knee-braced frames may need a larger one than gravity does).
+  const shownWalls = building?.post?.upsized ? wallsLib.withBuiltPost(walls, input.walls ?? defaultWallInput(), { section: building.post.section, gravityLabel: building.post.gravityLabel }, windPsf) : walls;
   const calcs = memberCalcs(run, truss, checks.members);
 
   const when = input.generatedAt ?? new Date();
@@ -1626,8 +1637,9 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
         { label: 'Load combinations', value: String(run.combos.length) },
         ...(steel ? [{ label: 'Steel weight (tube + doublers)', value: `${nd(steel.totalWeightLb, 0)} lb` }] : []),
         { label: 'Highest member stress index', value: checks.summary.worstMember ? `${checks.summary.worstMember.name}: ${ratio(checks.summary.worstMember.ratio)}` : 'n/a' },
-        { label: 'Walls & Beams', value: `${walls.ok ? 'OK' : 'FAILS'}: ${walls.summary}` },
+        { label: 'Walls & Beams', value: `${shownWalls.ok ? 'OK' : 'FAILS'}: ${shownWalls.summary}` },
         ...(building ? [
+          ...(building.post ? [{ label: 'Post as built', value: building.post.text }] : []),
           { label: 'Lateral system', value: building.lateralOn ? `${building.lateral.ok ? 'OK' : 'FAILS'}: ${building.lateral.summary}` : 'Wind and seismic are off (Loads tab)' },
           { label: 'Connectors', value: `${building.connectors.ok ? 'OK' : 'FAILS'}: ${building.connectors.details.rows.length} connectors chosen` },
           { label: 'Foundation', value: `${building.foundation.ok ? 'OK' : 'FAILS'}: ${building.foundation.totals.footings} footings, ${nd(building.foundation.totals.concreteCuYd, 1)} cu yd of concrete` },
@@ -1662,11 +1674,11 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     analysis,
     checksSec,
     calcsSec,
-    wallsSection(walls),
+    wallsSection(shownWalls),
     ...buildingSections(building),
   ];
   sections.push(failureSection({ run, truss, progressive }));
-  sections.push(referencesSection(steel !== null, walls.steelPostBeam !== null));
+  sections.push(referencesSection(steel !== null, shownWalls.steelPostBeam !== null));
 
   const report: Report = {
     meta,
@@ -1674,7 +1686,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     summary: { ok: checks.summary.ok, headline: checks.summary.headline },
     sections,
     drawings: { ...drawings, ...(building ? { foundation: foundationDrawing(building.foundation, building.resolved.geometry.span, building.resolved.geometry.length) } : {}) },
-    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, woodSplices, progressive, walls, cutList, autoLumber: out.auto ?? null, building },
+    data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, woodSplices, progressive, walls: shownWalls, cutList, autoLumber: out.auto ?? null, building },
   };
   return { ok: true, report };
 }

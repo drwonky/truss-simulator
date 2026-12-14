@@ -418,7 +418,9 @@ export function designPad(inp: PadInput, ctx: Ctx): FootingDesign {
   const need = connectorNeeds(inp.connectors, [point.id, ...(inp.alsoIds ?? [])]);
   const fp = { width: need.footprint.width || 6, length: need.footprint.length || 6 };
   const c2 = Math.max(fp.width, fp.length);
-  const pedW = Math.max(8, ceilTo(c2 + 6, 2));
+  // A steel base plate comes with its own edge distance (the plate and its rods, and the anchor strength): the pedestal is twice that from the post centre. Other connectors: the footprint and 3 in either side.
+  const pedNeed = need.edge > 0 ? Math.max(2 * need.edge, c2 + 2) : c2 + 6;
+  const pedW = Math.max(8, ceilTo(pedNeed, 2));
   const asd = evaluate(asdCombos(ctx.sds), point.loads, point.loadsReversed, inp.moment);
   const lrfd = evaluate(lrfdCombos(ctx.sds), point.loads, point.loadsReversed, inp.moment);
   const core: PadCore = { ctx, asd, lrfd, ped: { w: pedW, area: pedW * pedW }, embed: need.embedment, baseArea: fp.width * fp.length, strip: inp.strip };
@@ -427,7 +429,7 @@ export function designPad(inp: PadInput, ctx: Ctx): FootingDesign {
   const { g } = fin;
   const input = ctx.input;
   const checks = sol.checks.slice();
-  checks.push(minimum('pedestal', 'Pedestal holds the connector footprint with 3 in edge', "Connector footprint (edge distance of the anchors is the connector design's)", c2 + 6, pedW, 'in'));
+  checks.push(minimum('pedestal', need.edge > 0 ? 'Pedestal holds the base plate and the anchor edge distance' : 'Pedestal holds the connector footprint with 3 in edge', "Connector footprint and edge distance (the connector design's)", pedNeed, pedW, 'in'));
   checks.push(minimum('pedestal-ratio', 'Plain pedestal height not more than 3 times its least dimension', 'ACI 318-19 Ch. 14 (pedestal, as read; numbering not confirmed)', g.S / 3, pedW, 'in'));
 
   const bars: BarGroup[] = [];
