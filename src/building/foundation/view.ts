@@ -114,11 +114,11 @@ export function renderFoundation(container: HTMLElement, result: FoundationResul
       input.soilClass,
       (v) => onChange(withSoilClass(input, v as SoilClassId)),
     ),
-    numberField('Allowable soil bearing', 'psf', input.soilBearing, 500, 20000, 100, (v) => setSoilNumber({ soilBearing: v }), '1,500 psf is the IBC / IRC presumptive value for CL and ML clays.'),
+    numberField('Allowable soil bearing', 'psf', input.soilBearing, 500, 20000, 100, (v) => setSoilNumber({ soilBearing: v }), 'IBC Table 1806.2 gravel: 3,000 psf; clay: 1,500 psf.'),
     numberField('Frost depth', 'in', input.frostDepth, 0, 96, 1, (v) => set({ frostDepth: v }), 'The bottom of every footing is at least this far below grade (IRC R403.1.4).'),
     numberField('Top of concrete above grade', 'in', input.reveal, 0, 48, 1, (v) => set({ reveal: v }), 'Stem wall and pedestal reveal.'),
     numberField('Soil unit weight', 'pcf', input.soilUnitWeight, 60, 150, 5, (v) => set({ soilUnitWeight: v })),
-    numberField('Friction coefficient', '', input.friction, 0, 1, 0.05, (v) => setSoilNumber({ friction: v }), 'Multiplies the dead load (clay: no friction value, cohesion instead).'),
+    numberField('Friction coefficient', '', input.friction, 0, 1, 0.05, (v) => setSoilNumber({ friction: v }), 'Multiplies the dead load (IBC Table 1806.2 gravel: 0.35; clay: none, cohesion instead).'),
     numberField('Cohesion', 'psf', input.cohesion, 0, 2000, 10, (v) => setSoilNumber({ cohesion: v }), 'Limited to half the dead load (IBC 1806.3.2).'),
     numberField('Passive (lateral bearing)', 'psf per ft', input.passivePsfPerFt, 0, 2000, 10, (v) => setSoilNumber({ passivePsfPerFt: v }), '0 ignores passive resistance.'),
     selectField(

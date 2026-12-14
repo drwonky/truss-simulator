@@ -4,6 +4,7 @@ import { DEFAULT_FOUNDATION_INPUT, designFoundation, normalizeFoundationInput, p
 import type { FoundationInput, FoundationResult } from '@/building/foundation';
 import { geometry, postConnectors, postReactions, studConnectors, studReactions } from './fixture';
 
+const clayInput = (patch: Partial<FoundationInput> = {}): FoundationInput => ({ ...withSoilClass(DEFAULT_FOUNDATION_INPUT, 'clay'), ...patch });
 const input = (patch: Partial<FoundationInput> = {}): FoundationInput => ({ ...DEFAULT_FOUNDATION_INPUT, ...patch });
 const check = (r: FoundationResult, footing: number, id: string) => r.footings[footing]!.checks.find((c) => c.id === id)!;
 
@@ -17,7 +18,7 @@ function singlePost(loads: BaseReactionPoint['loads'], loadsReversed?: BaseReact
 
 describe('strip footing', () => {
   it('width for 1,500 plf on 1,500 psf soil, footing, stem and soil weight included (hand calculation)', () => {
-    const r = designFoundation(input(), singleLine(1500), [], geometry);
+    const r = designFoundation(clayInput(), singleLine(1500), [], geometry);
     const f = r.footings[0]!;
     // Slab 8 in, bottom 12 in below grade, stem 8 in wide x 12 in (8 in reveal): per ft
     // b = 14 in: concrete (14 * 8 + 8 * 12) * 150 / 144 = 216.67 plf, soil (14 - 8) * 4 * 110 / 144 = 18.33 plf
@@ -47,10 +48,10 @@ describe('strip footing', () => {
   });
 
   it('weaker soil makes a wider footing and a heavy wall needs reinforcement across', () => {
-    const light = designFoundation(input(), singleLine(1500), [], geometry).footings[0]!;
-    const weak = designFoundation(input({ soilBearing: 1000 }), singleLine(1500), [], geometry).footings[0]!;
+    const light = designFoundation(clayInput(), singleLine(1500), [], geometry).footings[0]!;
+    const weak = designFoundation(clayInput({ soilBearing: 1000 }), singleLine(1500), [], geometry).footings[0]!;
     expect(weak.dims.width).toBeGreaterThan(light.dims.width);
-    const heavy = designFoundation(input(), singleLine(9000), [], geometry);
+    const heavy = designFoundation(clayInput(), singleLine(9000), [], geometry);
     const h = heavy.footings[0]!;
     expect(h.plain).toBe(false);
     expect(h.bars.some((g) => g.role.startsWith('Transverse'))).toBe(true);
@@ -213,8 +214,8 @@ describe('spread footing: uplift, sliding, moment', () => {
 
   it('a fixed base moment makes a larger pad than a pinned base', () => {
     const loads = { D: { fx: 0, fy: 0, fz: -4000 }, S: { fx: 0, fy: 0, fz: -4000 }, W: { fx: 400, fy: 0, fz: 0 } };
-    const pinned = designFoundation(input(), singlePost(loads), [], geometry).footings[0]!;
-    const fixed = designFoundation(input(), singlePost(loads), [], geometry, { moments: { p1: { loads: { W: { mx: 0, my: 90000 } } } } }).footings[0]!;
+    const pinned = designFoundation(clayInput(), singlePost(loads), [], geometry).footings[0]!;
+    const fixed = designFoundation(clayInput(), singlePost(loads), [], geometry, { moments: { p1: { loads: { W: { mx: 0, my: 90000 } } } } }).footings[0]!;
     expect(fixed.dims.width).toBeGreaterThan(pinned.dims.width);
     expect(fixed.ok).toBe(true);
   });
@@ -327,13 +328,15 @@ describe('input handling', () => {
     expect(n.soilBearing).toBe(20000);
     expect(n.frostDepth).toBe(0);
     expect(n.type).toBe('grade-beam');
-    expect(n.soilClass).toBe('clay');
+    expect(n.soilClass).toBe('gravel');
     expect(normalizeFoundationInput({ fc: 3500 as never }).fc).toBe(3000);
   });
 
-  it('the default soil is the IBC clay row and the dropdown classes fill the numbers', () => {
-    expect(DEFAULT_FOUNDATION_INPUT).toMatchObject({ fc: 3000, rebarGrade: 60, soilBearing: 1500, frostDepth: 12, soilUnitWeight: 110, soilClass: 'clay' });
-    const gravel = withSoilClass(DEFAULT_FOUNDATION_INPUT, 'gravel');
+  it('the default soil is the IBC gravel row and the dropdown classes fill the numbers', () => {
+    expect(DEFAULT_FOUNDATION_INPUT).toMatchObject({ fc: 3000, rebarGrade: 60, soilBearing: 3000, frostDepth: 12, soilUnitWeight: 110, soilClass: 'gravel', friction: 0.35, cohesion: 0, passivePsfPerFt: 200 });
+    const clay = withSoilClass(DEFAULT_FOUNDATION_INPUT, 'clay');
+    expect(clay).toMatchObject({ soilBearing: 1500, friction: 0, cohesion: 130, passivePsfPerFt: 100 });
+    const gravel = withSoilClass(clay, 'gravel');
     expect(gravel).toMatchObject({ soilBearing: 3000, friction: 0.35, cohesion: 0, passivePsfPerFt: 200 });
     const custom = withSoilClass({ ...gravel, soilBearing: 2500 }, 'custom');
     expect(custom.soilBearing).toBe(2500);
@@ -341,7 +344,7 @@ describe('input handling', () => {
   });
 
   it('warns about a bearing value above the presumptive value or below 1,500 psf', () => {
-    const above = designFoundation(input({ soilBearing: 2500 }), singleLine(1500), [], geometry);
+    const above = designFoundation(clayInput({ soilBearing: 2500 }), singleLine(1500), [], geometry);
     expect(above.warnings.some((w) => w.includes('geotechnical'))).toBe(true);
     const below = designFoundation(input({ soilBearing: 1000, soilClass: 'custom' }), singleLine(1500), [], geometry);
     expect(below.warnings.some((w) => w.includes('R401.4.1'))).toBe(true);

@@ -12,12 +12,12 @@ This is an educational tool, not a geotechnical report and not a sealed design. 
 |---|---|---|
 | Concrete strength | 3000 psi | 3000, 4000 or 5000 psi (3k, 4k, 5k). Higher strength raises the shear and flexure capacity, shortens the bar development length and can make a pad smaller. |
 | Rebar | Grade 60 | ASTM A615, fy 60,000 psi. |
-| Soil | Clay, 1,500 psf | The rows of IBC 2024 Table 1806.2 as a dropdown (rock, gravel, sand, clay) or Custom. Choosing a row fills in the bearing, friction, cohesion and lateral bearing. |
-| Allowable soil bearing | 1,500 psf | The IBC / IRC presumptive minimum for CL, ML, MH and CH soils. Editing it (or friction, cohesion or passive) switches the soil to Custom. A value above the presumptive one for the class needs a soils report, and the tab says so. |
+| Soil | Gravel, 3,000 psf | The rows of IBC 2024 Table 1806.2 as a dropdown (rock, gravel, sand, clay) or Custom. Choosing a row fills in the bearing, friction, cohesion and lateral bearing. |
+| Allowable soil bearing | 3,000 psf | The IBC Table 1806.2 presumptive value for the gravel row (clay is 1,500 psf). Editing it (or friction, cohesion or passive) switches the soil to Custom. A value above the presumptive one for the class needs a soils report, and the tab says so. |
 | Frost depth | 12 in | The bottom of every footing is at least this far below grade (IRC R403.1.4 minimum 12 in). Use your local frost depth. |
 | Top of concrete above grade | 8 in | The stem wall (strip footings) or pedestal (pads) rises this far above grade. The slab sits below it, so the concrete is deeper than the frost depth by the reveal minus the slab thickness. |
 | Soil unit weight | 110 pcf | The soil over the footing, which is part of the load on the soil. |
-| Friction, cohesion, passive | 0, 130 psf, 100 psf per ft | The IBC Table 1806.2 clay row has no friction coefficient, it has a cohesion of 130 psf and a lateral bearing of 100 psf per ft. (A friction coefficient of 0.35 belongs to sedimentary rock and gravel, not clay.) |
+| Friction, cohesion, passive | 0.35, 0, 200 psf per ft | The IBC Table 1806.2 gravel row: friction coefficient 0.35, no cohesion, lateral bearing 200 psf per ft. (The clay row has no friction coefficient, a cohesion of 130 psf and 100 psf per ft.) |
 | Soil over the footing in uplift | off | When on, the weight of a 30 degree frustum of soil over the footing counts against uplift. |
 | Foundation type | strip and spread | Strip footings under stud walls with a pad at every post, or a grade beam under each line of posts. |
 
