@@ -15,7 +15,7 @@
  * Post: NDS 3.7 column, le = the post height on both axes. Each check is made for every load
  * combination with its own CD; the combination that gives the highest utilization is reported.
  */
-import { columnRatio } from './column';
+import { columnCapacity, columnRatio } from './column';
 import { beamCandidates, beamName, type BeamMaterial, type BeamSection, type BeamStyle } from './beams';
 import { checkConnection, type ConnectionDetail, type PostCombo } from './connections';
 import { postSections, type PostSection } from './posts';
@@ -50,6 +50,14 @@ export interface PostBeamInput {
   totalLimit: number;
   /** Sheathing between the posts: 'sheathed' (the sheathing is a shear wall) or 'open' (racking resisted by knee braces with gussets). Older designs have none: open. */
   sheathing?: 'sheathed' | 'open';
+}
+
+/** Wind on a sheathed post-and-beam wall (absent: no wind). */
+export interface PostWind {
+  /** Components and cladding wall pressure, psf. */
+  pressurePsf: number;
+  /** Width of wall each post takes the pressure from, in (the post spacing). */
+  tributary: number;
 }
 
 export interface Assembly {
@@ -92,7 +100,7 @@ const ftlb = (inlb: number): string => `${Math.round(inlb / 12).toLocaleString('
 const lb = (v: number): string => `${Math.round(v).toLocaleString('en-US')} lb`;
 
 /** Check one beam on one post. */
-export function evaluateAssembly(beam: BeamSection, post: PostSection, load: WallLoad, input: PostBeamInput): Assembly {
+export function evaluateAssembly(beam: BeamSection, post: PostSection, load: WallLoad, input: PostBeamInput, wind?: PostWind): Assembly {
   const L = input.postSpacing;
   const spanFt = L / 12;
   const bearsOnBottom = input.connection !== 'sandwich';
@@ -147,6 +155,29 @@ export function evaluateAssembly(beam: BeamSection, post: PostSection, load: Wal
     }
   }
   items.push({ id: 'post-column', label: 'Post as a column (NDS 3.7)', ratio: Math.max(col.r, 0), combo: col.c, detail: col.text });
+  if (wind && wind.pressurePsf > 0) {
+    // NDS 3.9.2: the post spans its height under the wall pressure (bending about the axis across the wall), CD 1.6.
+    const dead = supportLoad(L, s, load.dead, w);
+    const extra = supportLoad(L, s, load.dead + 0.75 * Math.max(load.snow, load.roofLive), w);
+    const d1 = post.t;
+    const S = (post.w * d1 * d1) / 6;
+    const colIn = columnCapacity({ Fc: post.Fc, Emin: post.Emin, CD: 1.6, CF: post.CFc, le: input.postHeight, d: Math.min(post.t, post.w), A: post.A });
+    const FcE1 = columnCapacity({ Fc: post.Fc, Emin: post.Emin, CD: 1.6, CF: post.CFc, le: input.postHeight, d: d1, A: post.A }).FcE;
+    const Fb1 = post.Fb * 1.6 * post.CFb;
+    let ww = { r: -1, c: '', text: '' };
+    for (const c of [
+      { label: 'D + 0.6W', P: dead, k: 0.6 },
+      { label: 'D + 0.45W + 0.75(S or Lr)', P: extra, k: 0.45 },
+    ]) {
+      const q = (c.k * wind.pressurePsf * (wind.tributary / 12)) / 12;
+      const M = (q * input.postHeight ** 2) / 8;
+      const fb = M / S;
+      const fc = c.P / post.A;
+      const r = colIn.tooSlender || fc >= FcE1 ? Infinity : (fc / colIn.Fcp) ** 2 + fb / (Fb1 * (1 - fc / FcE1));
+      if (r > ww.r) ww = { r, c: c.label, text: `fb ${psiText(fb)} (${wind.pressurePsf} psf over ${inchesText(wind.tributary)} in, M ${ftlb(M)}) against Fb' ${psiText(Fb1)} (CD 1.6); fc ${psiText(fc)} against Fc' ${psiText(colIn.Fcp)}` };
+    }
+    items.push({ id: 'post-wind', label: 'Post bending and compression under wind (NDS 3.9.2)', ratio: Math.max(ww.r, 0), combo: ww.c, detail: ww.text });
+  }
 
   const conn = checkConnection(input.connection, input.boltDiameter, post, beam, postCombos, {
     notchDepth: input.notchDepth,
@@ -169,14 +200,14 @@ export function evaluateAssembly(beam: BeamSection, post: PostSection, load: Wal
 }
 
 /** Size beam and posts: every candidate beam on every candidate post; the smallest that passes. */
-export function designPostBeam(load: WallLoad, input: PostBeamInput): PostBeamDesign {
+export function designPostBeam(load: WallLoad, input: PostBeamInput, wind?: PostWind): PostBeamDesign {
   const style: BeamStyle = input.connection === 'top' ? 'top' : 'sandwich';
   const posts = postSections(input.postSpecies);
   const beams = beamCandidates(input.lumber, style, input.material);
   const rows: BeamRow[] = beams.map((beam) => {
     let last: Assembly | null = null;
     for (const post of posts) {
-      const a = evaluateAssembly(beam, post, load, input);
+      const a = evaluateAssembly(beam, post, load, input, wind);
       last = a;
       if (a.ok) return { beam, assembly: a, ok: true };
     }
@@ -188,7 +219,7 @@ export function designPostBeam(load: WallLoad, input: PostBeamInput): PostBeamDe
   for (const r of passing) bestByMaterial[r.beam.material] ??= r;
   const focus =
     recommended ?? rows.reduce<BeamRow | null>((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), null);
-  const postRows = focus ? posts.map((p) => evaluateAssembly(focus.beam, p, load, input)) : [];
+  const postRows = focus ? posts.map((p) => evaluateAssembly(focus.beam, p, load, input, wind)) : [];
   return { input, load, rows, recommended, bestByMaterial, posts: postRows, notes: designNotes(input) };
 }
 

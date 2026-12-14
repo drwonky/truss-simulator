@@ -16,6 +16,7 @@ import { trimNumber, withThousands } from '@/units';
 import { el, nextId } from './dom';
 import { createSchemaForm, type SchemaForm } from './schemaForm';
 import { createWallSketch } from './wallSketch';
+import { BRACE_LEG_MAX, BRACE_LEG_MIN, defaultLateralInput, SHEAR_WALL_SHEATHING, type LateralWallInput } from '@/building/lateral';
 
 export interface WallsPanelOptions {
   input?: WallInput;
@@ -29,6 +30,8 @@ export interface WallsPanel {
   /** Replace the inputs (does not fire onChange) and recompute. */
   setInput(next: WallInput): void;
   getDesign(): WallDesign | null;
+  /** Wind wall pressure, psf, from the lateral loads (null: no wind; the studs and posts carry no bending). */
+  setWindPressure(psf: number | null): void;
   destroy(): void;
 }
 
@@ -161,6 +164,65 @@ function schemas(): { common: ParamSchema; stud: ParamSchema; post: ParamSchema;
   return { common, stud, post, postSystem, postSteel, postShared };
 }
 
+/** Post-and-beam sheathing, and the lateral system (shear walls, knee braces, roof diaphragm). */
+function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema } {
+  const def = defaultLateralInput();
+  const braceIds = ['2x4', '2x6', ...getPostsFile().sizes.map((s) => s.id)];
+  const postSheathing: ParamSchema = {
+    type: 'object',
+    properties: {
+      sheathing: {
+        type: 'string',
+        title: 'Walls between the posts',
+        description: 'Sheathed: wood structural panels nailed to the posts, beam and sill make shear walls (SDPWS 2021). Open: no sheathing; knee braces with gusset plates at every post-to-beam corner resist racking.',
+        enum: ['open', 'sheathed'],
+        enumLabels: ['Open (knee-braced frames)', 'Sheathed (shear walls)'],
+        default: 'open',
+      },
+    },
+  };
+  const lateral: ParamSchema = {
+    type: 'object',
+    properties: {
+      sheathing: {
+        type: 'string',
+        title: 'Shear wall sheathing',
+        description: 'Stud walls and sheathed post-and-beam walls (SDPWS 2021 Table 4.3A, Sheathing grade).',
+        enum: SHEAR_WALL_SHEATHING.map((x) => x.id),
+        enumLabels: SHEAR_WALL_SHEATHING.map((x) => x.label),
+        default: def.sheathing,
+      },
+      nailSpacing: {
+        type: 'string',
+        title: 'Shear wall edge nailing',
+        description: 'Nail spacing at the panel edges (12 in in the field). Auto picks the widest spacing that passes.',
+        enum: ['auto', '6', '4', '3', '2'],
+        enumLabels: ['Auto (widest that passes)', '6 in', '4 in', '3 in', '2 in'],
+        default: def.nailSpacing,
+      },
+      openingPercent: { type: 'number', title: 'Openings (% of each wall line)', description: 'Doors and windows: only the full-height wall at the ends of the line counts as shear wall (segmented method).', unit: 'percent', default: def.openingPercent, minimum: 0, maximum: 80, step: 5 },
+      diaphragm: {
+        type: 'string',
+        title: 'Roof diaphragm',
+        description: '7/16 in OSB roof sheathing, 8d nails at 6 in at the edges (SDPWS 2021 Table 4.2A).',
+        enum: ['unblocked', 'blocked'],
+        enumLabels: ['Unblocked', 'Blocked (nails at 6 in, 6 in)'],
+        default: def.diaphragm,
+      },
+      braceLeg: { type: 'number', title: 'Knee brace leg (open walls)', description: 'Horizontal and vertical leg of the 45 degree knee brace, centre line to centre line.', unit: 'length', default: def.braceLeg, minimum: BRACE_LEG_MIN, maximum: BRACE_LEG_MAX, step: 1 },
+      braceSize: {
+        type: 'string',
+        title: 'Knee brace size (wood)',
+        description: 'Auto picks the lightest brace that passes. Steel frames always use the lightest square HSS that passes.',
+        enum: ['auto', ...braceIds],
+        enumLabels: ['Auto (lightest that passes)', ...braceIds],
+        default: def.braceSize,
+      },
+    },
+  };
+  return { postSheathing, lateral };
+}
+
 export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions = {}): WallsPanel {
   const input: WallInput = opts.input ?? defaultWallInput();
   const root = el('div', { class: 'ui-walls' });
@@ -169,6 +231,10 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   let truss: TrussModel | null = null;
   let design: WallDesign | null = null;
   const { common, stud, post, postSystem, postSteel, postShared } = schemas();
+  const { postSheathing, lateral } = lateralSchemas();
+  input.lateral = { ...defaultLateralInput(), ...input.lateral };
+  input.postBeam.sheathing ??= 'open';
+  let windPressure: number | null = null;
 
   const formHost = el('div', { class: 'ui-walls-forms' });
   const wallPick = el('div', { class: 'ui-field' });
@@ -182,8 +248,11 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
   const woodHost = el('div');
   const steelHost = el('div');
   const sharedHost = el('div');
-  postHost.append(systemHost, woodHost, steelHost, sharedHost);
-  formHost.append(commonHost, wallPick, studHost, postHost);
+  const sheathingHost = el('div');
+  const lateralHost = el('details', { class: 'ui-walls-lateral' });
+  lateralHost.append(el('summary', {}, 'Lateral system: shear walls, knee braces, roof diaphragm'));
+  postHost.append(systemHost, woodHost, steelHost, sharedHost, sheathingHost);
+  formHost.append(commonHost, wallPick, studHost, postHost, lateralHost);
   const results = el('div', { class: 'ui-walls-results' });
   root.append(formHost, results);
 
@@ -267,6 +336,24 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
         changed();
       },
     ),
+  );
+  const lat = (): LateralWallInput => (input.lateral ??= defaultLateralInput());
+  const lateralValues = (l: LateralWallInput): TemplateParams => ({ sheathing: l.sheathing, nailSpacing: l.nailSpacing, openingPercent: l.openingPercent, diaphragm: l.diaphragm, braceLeg: l.braceLeg, braceSize: l.braceSize });
+  forms.push(
+    createSchemaForm(sheathingHost, postSheathing, { sheathing: input.postBeam.sheathing ?? 'open' }, (v) => {
+      input.postBeam.sheathing = v.sheathing as 'open' | 'sheathed';
+      changed();
+    }),
+    createSchemaForm(lateralHost, lateral, lateralValues(lat()), (v) => {
+      const l = lat();
+      l.sheathing = v.sheathing as LateralWallInput['sheathing'];
+      l.nailSpacing = v.nailSpacing as LateralWallInput['nailSpacing'];
+      l.openingPercent = v.openingPercent as number;
+      l.diaphragm = v.diaphragm as LateralWallInput['diaphragm'];
+      l.braceLeg = v.braceLeg as number;
+      l.braceSize = v.braceSize as string;
+      changed();
+    }),
   );
   wallSelect.addEventListener('change', () => {
     input.wall = wallSelect.value;
@@ -463,7 +550,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       results.append(el('p', { class: 'ui-empty' }, 'No wall loads yet. Build a truss and add loads.'));
       return;
     }
-    design = designWall(run, truss, input);
+    design = designWall(run, truss, input, windPressure ? { windPressurePsf: windPressure } : {});
     // Wall picker options follow the truss.
     const keep = input.wall;
     wallSelect.replaceChildren(new Option('Most heavily loaded', 'auto'));
@@ -532,10 +619,18 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       });
       forms[4]?.setValues({ beamShape: p.steel.beamShape, grade: p.steel.grade });
       forms[5]?.setValues({ postSpacing: p.postSpacing, postHeight: p.postHeight, liveLimit: p.liveLimit, totalLimit: p.totalLimit });
+      input.postBeam.sheathing = p.sheathing ?? 'open';
+      input.lateral = { ...defaultLateralInput(), ...n.lateral };
+      forms[6]?.setValues({ sheathing: input.postBeam.sheathing });
+      forms[7]?.setValues(lateralValues(input.lateral));
       sync();
       render();
     },
     getDesign: () => design,
+    setWindPressure(psf) {
+      windPressure = psf && psf > 0 ? psf : null;
+      render();
+    },
     destroy() {
       for (const f of forms) f.destroy();
       root.remove();

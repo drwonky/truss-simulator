@@ -26,7 +26,8 @@
  *                designed; the post is loaded concentrically (a nominal lateral force check is not made).
  */
 import { getSteelGrade, STEEL_E, hssSection, steelLabel, steelSectionId, STEEL_SIZES, wallsForSize, W_SHAPES, W_SHAPE_FU, W_SHAPE_FY, wShapeDerived, type HssSection, type WShape } from '@/steel';
-import { compressionStrength, flexureStrength, shearStrength } from '@/design/steel/member';
+import { compressionStrength, flexureStrength, interaction, shearStrength } from '@/design/steel/member';
+import type { PostWind } from './postBeam';
 import { spanDeflection, spanEnvelope, supportLoad } from './span';
 import { itemOk, worstItem, type CheckItem, type WallLoad } from './types';
 
@@ -266,6 +267,8 @@ interface BeamBase {
   items: CheckItem[];
   /** Load on a post under each combination, lb. */
   postCombos: { label: string; load: number }[];
+  /** Post loads for the wind combinations (dead; dead + 0.75 (S or Lr)), lb. */
+  windLoads: { dead: number; extra: number };
   /** Largest end reaction of the beam, lb. */
   reaction: number;
 }
@@ -312,11 +315,11 @@ function evaluateBeam(beam: SteelBeam, load: WallLoad, input: SteelPostBeamInput
   const dl = spanDeflection({ L, spacing: s, P: load.live, w: 0 }, EI);
   const dt = spanDeflection({ L, spacing: s, P: load.max.reaction, w }, EI);
   items.push(defl('Deflection, live load', 'deflection-live', dl, input.liveLimit), defl('Deflection, total load', 'deflection-total', dt, input.totalLimit));
-  return { items, postCombos, reaction };
+  return { items, postCombos, reaction, windLoads: { dead: supportLoad(L, s, load.dead, w), extra: supportLoad(L, s, load.dead + 0.75 * Math.max(load.snow, load.roofLive), w) } };
 }
 
 /** The checks of one post under one beam, added to the beam's. */
-function evaluateAssemblyWith(beam: SteelBeam, post: SteelPost, base: BeamBase, input: SteelPostBeamInput): SteelAssembly {
+function evaluateAssemblyWith(beam: SteelBeam, post: SteelPost, base: BeamBase, input: SteelPostBeamInput, wind?: PostWind): SteelAssembly {
   const grade = getSteelGrade(post.gradeId);
   const strength = compressionStrength(post.sec, grade, input.postHeight, input.postHeight);
   const Pc = strength.Pc * 1000;
@@ -342,6 +345,21 @@ function evaluateAssemblyWith(beam: SteelBeam, post: SteelPost, base: BeamBase, 
     { id: 'post-web', label: 'Web yielding and crippling at the post (J10)', ratio: end.r, combo: end.c, detail: end.text },
     { id: 'cap-bearing', label: 'Beam bearing on the cap plate (J7)', ratio: cap.r, combo: cap.c, detail: cap.text },
   ];
+  if (wind && wind.pressurePsf > 0) {
+    // H1: the post spans its height under the wall pressure.
+    const Mc = flexureStrength(post.sec, grade, input.postHeight).Mc * 1000;
+    let ww = { r: 0, c: '', text: '' };
+    for (const c of [
+      { label: 'D + 0.6W', P: base.windLoads.dead, k: 0.6 },
+      { label: 'D + 0.45W + 0.75(S or Lr)', P: base.windLoads.extra, k: 0.45 },
+    ]) {
+      const q = (c.k * wind.pressurePsf * (wind.tributary / 12)) / 12;
+      const M = (q * input.postHeight ** 2) / 8;
+      const h1 = interaction(c.P, Pc, M, Mc);
+      if (h1.value > ww.r) ww = { r: h1.value, c: c.label, text: `Pr ${lb(c.P)} against Pc ${lb(Pc)}; Mr ${ftlb(M)} (${wind.pressurePsf} psf) against Mc ${ftlb(Mc)}; ${h1.equation}` };
+    }
+    items.push({ id: 'post-wind', label: 'Post axial and bending under wind (H1)', ratio: ww.r, combo: ww.c, detail: ww.text });
+  }
   const governing = worstItem(items);
   const top = base.postCombos.reduce((a, c) => (c.load > a.load ? c : a), base.postCombos[0] ?? { label: '', load: 0 });
   return {
@@ -357,12 +375,12 @@ function evaluateAssemblyWith(beam: SteelBeam, post: SteelPost, base: BeamBase, 
   };
 }
 
-export function evaluateSteelAssembly(beam: SteelBeam, post: SteelPost, load: WallLoad, input: SteelPostBeamInput): SteelAssembly {
-  return evaluateAssemblyWith(beam, post, evaluateBeam(beam, load, input), input);
+export function evaluateSteelAssembly(beam: SteelBeam, post: SteelPost, load: WallLoad, input: SteelPostBeamInput, wind?: PostWind): SteelAssembly {
+  return evaluateAssemblyWith(beam, post, evaluateBeam(beam, load, input), input, wind);
 }
 
 /** Size beam and posts: the lightest beam that passes with the lightest post that passes. */
-export function designSteelPostBeam(load: WallLoad, input: SteelPostBeamInput): SteelPostBeamDesign {
+export function designSteelPostBeam(load: WallLoad, input: SteelPostBeamInput, wind?: PostWind): SteelPostBeamDesign {
   const posts = steelPostCandidates(input.steel.grade);
   const beams = steelBeamCandidates(input.steel.beamShape, input.steel.grade);
   const bases = new Map<string, BeamBase>();
@@ -373,7 +391,7 @@ export function designSteelPostBeam(load: WallLoad, input: SteelPostBeamInput): 
     // Only the post checks depend on the post: when the beam's own checks fail no post helps, so show it on the heaviest post.
     const beamOk = base.items.every(itemOk);
     for (const post of beamOk ? posts : posts.slice(-1)) {
-      const a = evaluateAssemblyWith(beam, post, base, input);
+      const a = evaluateAssemblyWith(beam, post, base, input, wind);
       last = a;
       if (a.ok) return { beam, assembly: a, ok: true };
     }
@@ -384,7 +402,7 @@ export function designSteelPostBeam(load: WallLoad, input: SteelPostBeamInput): 
   const bestByKind: SteelPostBeamDesign['bestByKind'] = {};
   for (const r of passing) bestByKind[r.beam.kind] ??= r;
   const focus = recommended ?? rows.reduce<SteelBeamRow | null>((a, r) => (!a || r.assembly.ratio < a.assembly.ratio ? r : a), null);
-  const postRows = focus ? posts.map((p) => evaluateAssemblyWith(focus.beam, p, bases.get(focus.beam.id)!, input)) : [];
+  const postRows = focus ? posts.map((p) => evaluateAssemblyWith(focus.beam, p, bases.get(focus.beam.id)!, input, wind)) : [];
   return { input, load, rows, recommended, bestByKind, posts: postRows, notes: steelNotes(input) };
 }
 

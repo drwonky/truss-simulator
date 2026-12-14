@@ -11,3 +11,4 @@ export * from './wallSketch';
 export * from './reportButtons';
 export * from './designsPanel';
 export * from './autoLumberView';
+export * from './lateralView';

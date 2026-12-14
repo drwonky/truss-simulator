@@ -13,6 +13,7 @@ import { describeAssembly, designPostBeam, type Assembly, type PostBeamDesign, t
 import { CAP_PLATE_THICKNESS, DEFAULT_STEEL_WALL_INPUT, describeSteelAssembly, designSteelPostBeam, type SteelAssembly, type SteelPostBeamDesign } from './steelPostBeam';
 import { designStudWall, studSummary, type StudWallDesign, type StudWallInput } from './studWall';
 import { inchesText, itemShort, type WallLoad } from './types';
+import { defaultLateralInput, type LateralWallInput } from '@/building/lateral/types';
 
 export * from './types';
 export * from './loads';
@@ -35,6 +36,14 @@ export interface WallInput {
   wallLength: number;
   stud: StudWallInput;
   postBeam: PostBeamInput;
+  /** Lateral system settings (shear wall sheathing and nailing, knee braces, diaphragm). Older designs have none: the defaults. */
+  lateral?: LateralWallInput;
+}
+
+/** Wind on the walls (absent: no wind, the gravity design is unchanged). */
+export interface WallWindOptions {
+  /** Components and cladding wall pressure, psf (WindDemand.wallPressurePsf). */
+  windPressurePsf?: number;
 }
 
 export interface WallDesign {
@@ -74,7 +83,9 @@ export function defaultWallInput(): WallInput {
       lateralPercent: d.postBeam.defaultLateralPercent,
       liveLimit: DEFAULT_LIVE_LIMIT,
       totalLimit: DEFAULT_TOTAL_LIMIT,
+      sheathing: 'open',
     },
+    lateral: defaultLateralInput(),
   };
 }
 
@@ -104,21 +115,25 @@ function postBeamSummary(d: PostBeamDesign): string {
 }
 
 /** Design the wall of one truss analysis. */
-export function designWall(run: AnalysisRun, truss: TrussModel, input: WallInput): WallDesign {
+export function designWall(run: AnalysisRun, truss: TrussModel, input: WallInput, options: WallWindOptions = {}): WallDesign {
   const walls = wallLoads(run, truss);
   const selected = (input.wall !== 'auto' ? walls.find((w) => w.node === input.wall) : undefined) ?? mostLoadedWall(walls);
   const base = { walls, selected, wallLength: input.wallLength, option: input.option, postCount: Math.floor(input.wallLength / input.postBeam.postSpacing + 1e-9) + 1 };
   if (!selected) return { ...base, stud: null, postBeam: null, steelPostBeam: null, summary: 'No wall load: the truss has no support that pushes down.', ok: false };
+  const p = options.windPressurePsf;
+  // Wind bends the studs, and the posts of a sheathed post-and-beam wall (an open wall has no cladding to load them).
+  const sheathed = input.option === 'stud' || input.postBeam.sheathing === 'sheathed';
+  const postWind = p && p > 0 && sheathed ? { pressurePsf: p, tributary: input.postBeam.postSpacing } : undefined;
   if (input.option === 'stud') {
-    const stud = designStudWall(selected, input.stud);
+    const stud = designStudWall(selected, input.stud, p && p > 0 ? { pressurePsf: p } : undefined);
     return { ...base, stud, postBeam: null, steelPostBeam: null, summary: studSummary(stud), ok: stud.chosen.ok };
   }
   if (input.postBeam.system === 'steel') {
     const pb = input.postBeam;
-    const steel = designSteelPostBeam(selected, { steel: pb.steel, postSpacing: pb.postSpacing, postHeight: pb.postHeight, liveLimit: pb.liveLimit, totalLimit: pb.totalLimit });
+    const steel = designSteelPostBeam(selected, { steel: pb.steel, postSpacing: pb.postSpacing, postHeight: pb.postHeight, liveLimit: pb.liveLimit, totalLimit: pb.totalLimit }, postWind);
     return { ...base, stud: null, postBeam: null, steelPostBeam: steel, summary: steelSummary(steel), ok: steel.recommended !== null };
   }
-  const pb = designPostBeam(selected, input.postBeam);
+  const pb = designPostBeam(selected, input.postBeam, postWind);
   return { ...base, stud: null, postBeam: pb, steelPostBeam: null, summary: postBeamSummary(pb), ok: pb.recommended !== null };
 }
 

@@ -20,6 +20,9 @@ export interface PostSection {
   kind: 'dimension' | 'timber';
   /** Reference values, psi. */
   Fc: number;
+  /** Bending and tension parallel to grain (for the lateral checks: knee-braced posts and braces). */
+  Fb: number;
+  Ft: number;
   Fv: number;
   FcPerp: number;
   E: number;
@@ -27,6 +30,9 @@ export interface PostSection {
   G: number;
   /** Size factor on Fc. */
   CFc: number;
+  /** Size factors on Fb and Ft (1 for Posts and Timbers 12 in deep or less). */
+  CFb: number;
+  CFt: number;
   /** Source of the values: 'Table 4A' or 'Table 4D'. */
   table: string;
 }
@@ -39,6 +45,7 @@ export function postSections(speciesId: string): PostSection[] {
       const nominalWidth = Number(s.nominal.split('x')[1]);
       if (s.kind === 'dimension') {
         const v = getLumberValues(sp.dimensionLumber, nominalWidth);
+        const cf = getLumberSizeFactor(sp.dimensionLumber, nominalWidth);
         return {
           id: s.id,
           label: `${rec.species} ${rec.grade} ${s.nominal}`,
@@ -48,12 +55,16 @@ export function postSections(speciesId: string): PostSection[] {
           A: s.thicknessIn * s.widthIn,
           kind: 'dimension',
           Fc: v.Fc ?? 0,
+          Fb: v.Fb ?? 0,
+          Ft: v.Ft ?? 0,
           Fv: v.Fv ?? 0,
           FcPerp: v.Fc_perp ?? 0,
           E: v.E ?? 0,
           Emin: v.Emin ?? 0,
           G: rec.G ?? 0.42,
-          CFc: getLumberSizeFactor(sp.dimensionLumber, nominalWidth)?.Fc ?? 1,
+          CFc: cf?.Fc ?? 1,
+          CFb: cf?.Fb ?? 1,
+          CFt: cf?.Ft ?? 1,
           table: 'Table 4A',
         };
       }
@@ -67,12 +78,17 @@ export function postSections(speciesId: string): PostSection[] {
         A: s.thicknessIn * s.widthIn,
         kind: 'timber',
         Fc: t.values.Fc,
+        Fb: t.values.Fb,
+        Ft: t.values.Ft,
         Fv: t.values.Fv,
         FcPerp: t.values.FcPerp,
         E: t.values.E,
         Emin: t.values.Emin,
         G: t.G,
         CFc: t.sizeFactorFc,
+        // NDS Supplement 4D: CF = (12 / d)^(1/9) on Fb only for d > 12 in; the posts here are 12 in or less.
+        CFb: 1,
+        CFt: 1,
         table: `Table ${t.tables}`,
       };
     })
