@@ -8,8 +8,18 @@ import type { BuildingLoadType, FootingShape, LoadsByType, SeismicDesignCategory
 export type ConcreteStrength = 3000 | 4000 | 5000;
 export const CONCRETE_STRENGTHS: ConcreteStrength[] = [3000, 4000, 5000];
 
-/** Foundation arrangement: strip footings under stud walls with a pad at every post, or a grade beam under each post line. */
-export type FoundationType = 'strip-and-spread' | 'grade-beam';
+/**
+ * Foundation arrangement for the posts (stud walls always get a continuous strip): a continuous footing with a stem wall
+ * under each post line, a spread footing (pad) at every post, or a round pier in a cardboard form (Sonotube) at every post.
+ */
+export type FoundationType = 'continuous' | 'strip-and-spread' | 'sonotube';
+
+/** Footing minimums: IRC prescriptive (R403.1: 6 in footing, 6 in stem), ACI 318 plain concrete (8 in), or automatic (IRC for wood-framed, ACI for steel-framed). */
+export type MinimumsSetting = 'auto' | 'irc' | 'aci';
+export type MinimumsId = 'irc' | 'aci';
+
+/** What sits under a tube pier: nothing (a straight pier on its end area), a square pad, a bell (round) footing, or the smallest that works. */
+export type PierFooting = 'auto' | 'none' | 'pad' | 'bell';
 
 /** The classes of material of IBC 2024 Table 1806.2, plus a custom entry. */
 export type SoilClassId = 'crystalline-rock' | 'sedimentary-rock' | 'gravel' | 'sand' | 'clay' | 'custom';
@@ -52,6 +62,18 @@ export interface FoundationInput {
   soilWedge: boolean;
   /** Foundation type. */
   type: FoundationType;
+  /** Footing minimums (thickness, stem wall): 'auto' = IRC for wood-framed buildings, ACI 318 for steel-framed ones. */
+  minimums: MinimumsSetting;
+  /** Modulus of subgrade reaction for the continuous footing, pci; 0 = from the allowable bearing (Bowles, k = 40 x 3 x qa). */
+  subgradeModulus: number;
+  /** Tube pier diameter, in: 0 = the smallest standard form that works. */
+  tubeDiameter: number;
+  /** What sits under a tube pier. */
+  pierFooting: PierFooting;
+  /** Skin friction on the side of a tube pier below the frost depth, psf (a geotechnical value; 0 ignores it). */
+  skinFriction: number;
+  /** A slab or rigid floor at grade holds the top of a straight pier (IBC 1807.3.2.2 constrained); otherwise nonconstrained (1807.3.2.1). */
+  pierConstrained: boolean;
 }
 
 export const DEFAULT_FOUNDATION_INPUT: FoundationInput = {
@@ -66,7 +88,13 @@ export const DEFAULT_FOUNDATION_INPUT: FoundationInput = {
   cohesion: 0,
   passivePsfPerFt: 200,
   soilWedge: false,
-  type: 'strip-and-spread',
+  type: 'continuous',
+  minimums: 'auto',
+  subgradeModulus: 0,
+  tubeDiameter: 0,
+  pierFooting: 'auto',
+  skinFriction: 0,
+  pierConstrained: false,
 };
 
 /** Seismic and wind information the foundation design needs besides the reactions. */
@@ -132,11 +160,48 @@ export interface BarGroup {
   spacing: number;
 }
 
+/** What sets the size of a footing, in words: 'soil bearing', 'minimum (IRC R403.1.1, 6 in)', ... */
+export interface SizeSetBy {
+  /** Plan width (pad, strip, continuous footing) or pier diameter. */
+  width: string;
+  /** Thickness (slab) or depth. */
+  depth: string;
+  /** One sentence for the tab and the report. */
+  text: string;
+}
+
+/** The tube pier part of a pier design. */
+export interface PierInfo {
+  /** Form (tube) diameter, in. */
+  diameter: number;
+  /** 'straight': bearing on its own end area; 'pad': on a square pad; 'bell': on a round (bell) footing. */
+  footing: 'straight' | 'pad' | 'bell';
+  /** Length of the tube from the top of the concrete down, in. */
+  tubeLength: number;
+  /** Footing slab diameter or side, in (0 for a straight pier). */
+  footingSize: number;
+  plain: boolean;
+  /** Vertical bars: count and size number (0 when plain). */
+  bars: { count: number; size: number };
+  /** Ties: size number, spacing at the top zone and below it, in; zone length, in. */
+  ties: { size: number; spacingTop: number; spacingBelow: number; zone: number; count: number; spiral: boolean };
+  /** One line: '4 #4 vertical, #3 ties at 6 in over the top 24 in, 8 in below'. */
+  layout: string;
+  coverIn: number;
+  /** Hook / dowel development into the footing, in (0 when not applicable). */
+  dowel: number;
+  /** Lateral embedment required by IBC 1807.3.2 (straight pier), in; 0 when not used. */
+  lateralEmbedment: number;
+}
+
 export interface FootingDesign {
   id: string;
   /** Short title, e.g. 'Strip footing under the left wall'. */
   label: string;
-  kind: FootingShape['kind'];
+  kind: FootingShape['kind'] | 'pier';
+  /** Governing checks, in words. */
+  sizeSetBy?: SizeSetBy;
+  pier?: PierInfo;
   /** Ids of the BaseReactionPoint / BaseReactionLine items this footing carries. */
   carries: string[];
   shape: FootingShape;
@@ -178,7 +243,11 @@ export interface FoundationResult {
   fy: number;
   footings: FootingDesign[];
   shapes: FootingShape[];
-  totals: { concreteCuYd: number; rebarLb: number; footings: number; strips: number; pads: number; beams: number };
+  totals: { concreteCuYd: number; rebarLb: number; footings: number; strips: number; pads: number; beams: number; piers: number };
+  /** Cardboard forms: diameter, number of pieces and total length, in (cut from 12 ft stock lengths). */
+  tubes: { diameter: number; pieces: number; totalLengthIn: number; stockLengths: number }[];
+  /** Which footing minimums apply and why. */
+  minimums: { id: MinimumsId; label: string; reason: string };
   /** Applied loads against the loads assigned to the footings, lb by type (fx, fy, fz). */
   equilibrium: { applied: LoadsByType; carried: LoadsByType; maxError: number };
   ok: boolean;

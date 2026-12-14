@@ -10,9 +10,9 @@ import type { BaseReactionLine, BaseReactionPoint, FoundationConnector, FootingS
 import { asdCombos, comboName, evaluate, lrfdCombos, sumLoads, type ComboLoad } from './combos';
 import { COVER, PHI, bar, devLength, flexureAs, flexureCapacity, oneWayVc, plainFlexureCapacity, plainShearCapacity } from './codes';
 import { barGroup, barLabel, check, connectorNeeds, cuYd, highSeismic, lineLength, maxRatio, minimum, slidingResistance, spliceAllowance, type Ctx } from './common';
-import type { BarGroup, FoundationCheck, FootingDesign } from './types';
+import { plainEffectiveThickness } from './codes2';
+import type { BarGroup, FoundationCheck, FootingDesign, SizeSetBy } from './types';
 
-export const STEM_WIDTH = 8;
 const T30 = Math.tan((30 * Math.PI) / 180);
 
 interface Profile {
@@ -67,7 +67,7 @@ function section(ctx: Ctx, embed: number, t: number, b: number): Section {
   const db = Math.max(frostDepth, t, embed + COVER - reveal);
   const stem = db - t + reveal;
   const soilDepth = db - t;
-  return { t, b, db, stem, soilDepth, wFt: ((b * t + STEM_WIDTH * stem) * 150) / 144, wSoil: ((b - STEM_WIDTH) * soilDepth * soilUnitWeight) / 144 };
+  return { t, b, db, stem, soilDepth, wFt: ((b * t + ctx.min.stem * stem) * 150) / 144, wSoil: ((b - ctx.min.stem) * soilDepth * soilUnitWeight) / 144 };
 }
 
 export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[], connectors: FoundationConnector[], ctx: Ctx): StripOutput {
@@ -117,7 +117,7 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
 
   // Width from bearing and the IRC minimum, for a slab thickness t.
   const widthFor = (t: number): Section => {
-    for (let b = Math.max(12, STEM_WIDTH + 4); b <= 96; b += 1) {
+    for (let b = Math.max(ctx.min.width, ctx.min.stem + 2 * ctx.min.projection); b <= 96; b += 1) {
       const s = section(ctx, need.embedment, t, b);
       if (soilPressure(s).d <= ctx.qa) return s;
     }
@@ -126,7 +126,7 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
 
   // Transverse flexure and shear demands (per ft of wall, factored net soil pressure).
   const transverse = (s: Section): { mu: number; muCombo: string; vuAt: (x: number) => { v: number; combo: string } } => {
-    const p = (s.b - STEM_WIDTH) / 2;
+    const p = (s.b - ctx.min.stem) / 2;
     const mu = (c: ComboLoad): number => 12 * (Math.max(0, -c.fz) / 12 / s.b) * (p * p) / 2;
     let best = 0;
     let bestId = '';
@@ -157,21 +157,25 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
 
   type Choice = { s: Section; plain: boolean; size: number; spacing: number; as: number; d: number };
   let pick: Choice | undefined;
-  // Plain concrete first: thickness 8 in (ACI 318-19 plain minimum) to 12 in, projection 2 in to t (IRC R403.1.1).
-  for (let t = 8; t <= 12 && !pick; t += 1) {
+  // Plain concrete first: from the footing minimum (IRC 6 in, ACI 8 in) to 12 in, projection 2 in to t (IRC R403.1.1); the section is the thickness less 2 in (cast against soil).
+  const plainOk = (t: number): boolean => {
     const s = widthFor(t);
-    const proj = (s.b - STEM_WIDTH) / 2;
-    if (proj < 2 || proj > t) continue;
+    const proj = (s.b - ctx.min.stem) / 2;
+    if (proj < ctx.min.projection || proj > t) return false;
     const tr = transverse(s);
-    if (tr.mu <= plainFlexureCapacity(ctx.fc, 12, t) && tr.vuAt(t).v <= plainShearCapacity(ctx.fc, 12, t)) pick = { s, plain: true, size: 0, spacing: 0, as: 0, d: 0 };
+    const he = plainEffectiveThickness(t);
+    return tr.mu <= plainFlexureCapacity(ctx.fc, 12, he) && tr.vuAt(he).v <= plainShearCapacity(ctx.fc, 12, he);
+  };
+  for (let t = ctx.min.thickness; t <= 12 && !pick; t += 1) {
+    if (plainOk(t)) pick = { s: widthFor(t), plain: true, size: 0, spacing: 0, as: 0, d: 0 };
   }
   // Reinforced: bars across the strip.
   for (let t = 10; t <= 36 && !pick; t += 1) {
     const s = widthFor(t);
-    const proj = (s.b - STEM_WIDTH) / 2;
-    if (proj < 2) continue;
+    const proj = (s.b - ctx.min.stem) / 2;
+    if (proj < ctx.min.projection) continue;
     const tr = transverse(s);
-    for (const size of [4, 5, 6]) {
+    for (const size of [3, 4, 5, 6]) {
       const db = bar(size).db;
       const d = t - COVER - db / 2;
       if (d < 6) continue;
@@ -196,7 +200,7 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
   })();
   const { s } = fin;
   const tr = transverse(s);
-  const proj = (s.b - STEM_WIDTH) / 2;
+  const proj = (s.b - ctx.min.stem) / 2;
 
   // Longitudinal bars: at least two, 0.002 b t of steel (IBC 1905.6.2 item 3).
   const asLongReq = 0.002 * s.b * s.t;
@@ -212,16 +216,18 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
   const checks: FoundationCheck[] = [];
   const q = soilPressure(s);
   checks.push(check('bearing', 'Soil bearing under the strip (footing, stem and soil weight included)', 'IBC 2024 1806.1; ASCE 7-22 2.4', q.d, ctx.qa, 'psf', q.name, `width ${s.b} in`));
-  checks.push(minimum('irc-width', 'Footing width at least 12 in', 'IRC 2024 R403.1.1 (Table R403.1(1) minimum)', 12, s.b, 'in'));
-  checks.push(minimum('irc-thickness', 'Thickness at least 6 in (8 in for plain concrete)', 'IRC 2024 R403.1.1; ACI 318-19 Ch. 14', fin.plain ? 8 : 6, s.t, 'in'));
-  checks.push(minimum('projection', 'Projection beyond the stem at least 2 in', 'IRC 2024 R403.1.1', 2, proj, 'in'));
+  checks.push(minimum('irc-width', `Footing width at least ${ctx.min.width} in`, 'IRC 2024 R403.1.1 (Table R403.1.1 minimum)', ctx.min.width, s.b, 'in'));
+  checks.push(minimum('irc-thickness', `Footing thickness at least ${ctx.min.thickness} in`, ctx.min.source, ctx.min.thickness, s.t, 'in'));
+  checks.push(minimum('stem-width', `Stem wall at least ${ctx.min.stem} in thick`, ctx.min.stemSource, ctx.min.stem, ctx.min.stem, 'in'));
+  checks.push(minimum('projection', `Projection beyond the stem at least ${ctx.min.projection} in`, 'IRC 2024 R403.1.1', ctx.min.projection, proj, 'in'));
   if (fin.plain) checks.push(check('projection-max', 'Projection not more than the thickness (plain footing)', 'IRC 2024 R403.1.1', proj, s.t, 'in'));
   checks.push(minimum('frost', 'Bottom of footing below grade at least the frost depth', 'IRC 2024 R403.1.4', ctx.input.frostDepth, s.db, 'in'));
   checks.push(minimum('embed', 'Total depth covers the anchor embedment plus 3 in cover', 'ACI 318-19 20.5.1.3; connector', need.embedment + COVER, s.db + ctx.input.reveal, 'in', need.labels.join('; ')));
   if (fin.plain) {
-    checks.push(check('flexure', 'Plain concrete transverse flexure at the stem face', 'ACI 318-19 14.5.2 (5 sqrt(fc\') Sm, phi 0.60)', tr.mu, plainFlexureCapacity(ctx.fc, 12, s.t), 'in-lb/ft', tr.muCombo));
-    const v = tr.vuAt(s.t);
-    checks.push(check('shear', 'Plain concrete one-way shear at h from the stem face', 'ACI 318-19 14.5.5 ((4/3) sqrt(fc\') b h, phi 0.60)', v.v, plainShearCapacity(ctx.fc, 12, s.t), 'lb/ft', v.combo));
+    const he = plainEffectiveThickness(s.t);
+    checks.push(check('flexure', 'Plain concrete transverse flexure at the stem face (thickness less 2 in, cast against soil)', 'ACI 318-19 Ch. 14 (5 sqrt(fc\') Sm, phi 0.60; 14.5.1.7 as read)', tr.mu, plainFlexureCapacity(ctx.fc, 12, he), 'in-lb/ft', tr.muCombo, `h - 2 = ${he} in`));
+    const v = tr.vuAt(he);
+    checks.push(check('shear', 'Plain concrete one-way shear at h from the stem face', 'ACI 318-19 Ch. 14 ((4/3) sqrt(fc\') b h, phi 0.60)', v.v, plainShearCapacity(ctx.fc, 12, he), 'lb/ft', v.combo));
   } else {
     checks.push(check('flexure', 'Transverse flexure at the stem face', 'ACI 318-19 13.2.7, 22.3', tr.mu, flexureCapacity(fin.as, 12, fin.d, ctx.fc), 'in-lb/ft', tr.muCombo));
     checks.push(minimum('min-steel', 'Minimum transverse steel 0.0018 b h', 'ACI 318-19 7.6.1.1, 24.4.3.2', 0.0018 * 12 * s.t, fin.as, 'in2/ft'));
@@ -248,7 +254,7 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
   for (const q of pos) {
     const cs = evaluate(asd, q.p.loads, q.p.loadsReversed);
     const lenFt = q.leff / 12;
-    const soilWedge = ctx.input.soilWedge ? ((s.b * s.soilDepth + s.soilDepth * s.soilDepth * T30 - STEM_WIDTH * s.soilDepth) * ctx.input.soilUnitWeight) / 144 : 0;
+    const soilWedge = ctx.input.soilWedge ? ((s.b * s.soilDepth + s.soilDepth * s.soilDepth * T30 - ctx.min.stem * s.soilDepth) * ctx.input.soilUnitWeight) / 144 : 0;
     const w = worst(cs, (c) => ({ d: Math.max(0, c.fz), c: c.dFac * ((s.wFt + soilWedge) * lenFt + dWall * lenFt) }));
     if (w.d > 0 && w.item) {
       const chk = check(`uplift-${q.p.id}`, `Uplift at ${q.p.id} (0.6D of the strip over ${(q.leff / 12).toFixed(1)} ft${ctx.input.soilWedge ? ', soil wedge' : ''})`, 'ASCE 7-22 2.4.1 (0.6D + 0.6W, 0.6D + 0.7E)', w.d, w.c, 'lb', comboName(w.item));
@@ -270,18 +276,35 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
     const count = Math.floor(Lf / fin.spacing) + 1;
     bars.push(barGroup('T1', 'Transverse, bottom', fin.size, count, s.b - 2 * COVER, fin.spacing));
   }
-  const volIn3 = (s.b * s.t + STEM_WIDTH * s.stem) * Lf;
+  const volIn3 = (s.b * s.t + ctx.min.stem * s.stem) * Lf;
   const reinforcement = `${nLong} ${barLabel(longSize)} continuous${fin.plain ? ', plain concrete across' : `, ${barLabel(fin.size)} at ${fin.spacing} in across`}`;
 
   const shape: FootingShape = { id: line.id, kind: 'strip', x0: line.x0, y0: line.y0, x1: line.x1, y1: line.y1, width: s.b, length: Lf, depth: s.t };
   const loadsTotal = sumLoads([line.loadsPlf], Lf / 12);
+  // What set the size: the bearing that stopped a narrower footing, or the minimum; the check that stopped a thinner slab, or the minimum.
+  const minWidth = Math.max(ctx.min.width, ctx.min.stem + 2 * ctx.min.projection);
+  let widthWhy = `minimum width (IRC R403.1.1, ${ctx.min.width} in)`;
+  if (failedToFit) widthWhy = 'soil bearing (no size passes)';
+  else if (s.b > minWidth) widthWhy = 'soil bearing';
+  else if (ctx.min.stem + 2 * ctx.min.projection > ctx.min.width) widthWhy = `minimum width (stem plus ${ctx.min.projection} in projection each side, IRC R403.1.1)`;
+  let depthWhy = `minimum thickness (${ctx.min.source}, ${ctx.min.thickness} in)`;
+  if (!failedToFit && fin.plain && s.t > ctx.min.thickness) {
+    const t1 = s.t - 1;
+    const s1 = widthFor(t1);
+    const proj1 = (s1.b - ctx.min.stem) / 2;
+    const tr1 = transverse(s1);
+    const he1 = plainEffectiveThickness(t1);
+    depthWhy = proj1 > t1 ? 'projection not more than the thickness' : tr1.mu > plainFlexureCapacity(ctx.fc, 12, he1) ? 'flexure across the footing' : 'one-way shear';
+  } else if (!failedToFit && !fin.plain) depthWhy = 'a plain section would not carry the cantilever; thickness set by shear and development of the bars';
+  const sizeSetBy: SizeSetBy = { width: widthWhy, depth: depthWhy, text: `Size set by: ${widthWhy} (${s.b} in wide); thickness set by: ${depthWhy} (${s.t} in${fin.plain ? ', plain concrete' : ', reinforced'}).` };
   const footing: FootingDesign = {
     id: line.id,
     label: `Strip footing, wall ${line.id}`,
     kind: 'strip',
+    sizeSetBy,
     carries: [line.id, ...points.map((p) => p.id).filter((id) => !padPointIds.includes(id))],
     shape,
-    dims: { width: s.b, length: Lf, thickness: s.t, bottomBelowGrade: s.db, stemHeight: s.stem, stemWidth: STEM_WIDTH, totalDepth: s.db + ctx.input.reveal },
+    dims: { width: s.b, length: Lf, thickness: s.t, bottomBelowGrade: s.db, stemHeight: s.stem, stemWidth: ctx.min.stem, totalDepth: s.db + ctx.input.reveal },
     plain: fin.plain,
     concreteCuYd: cuYd(volIn3),
     bars,
@@ -296,7 +319,7 @@ export function designStrip(line: BaseReactionLine, points: BaseReactionPoint[],
     notes: [
       ...notes,
       fin.plain ? 'Plain concrete across the strip; the continuous bars satisfy IBC 1905.6.2 for plain footings under walls in any seismic design category.' : 'Reinforced across the strip because a plain section would not carry the cantilever.',
-      `Stem wall ${STEM_WIDTH} in thick, ${s.stem.toFixed(0)} in high from the top of the slab (${ctx.input.reveal} in above grade).`,
+      `Stem wall ${ctx.min.stem} in thick, ${s.stem.toFixed(0)} in high from the top of the slab (${ctx.input.reveal} in above grade).`,
     ],
   };
   // Points that landed on pads carry their loads there: their loads are assigned by the caller.

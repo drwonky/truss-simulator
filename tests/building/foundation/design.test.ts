@@ -4,8 +4,8 @@ import { DEFAULT_FOUNDATION_INPUT, designFoundation, normalizeFoundationInput, p
 import type { FoundationInput, FoundationResult } from '@/building/foundation';
 import { geometry, postConnectors, postReactions, studConnectors, studReactions } from './fixture';
 
-const clayInput = (patch: Partial<FoundationInput> = {}): FoundationInput => ({ ...withSoilClass(DEFAULT_FOUNDATION_INPUT, 'clay'), ...patch });
-const input = (patch: Partial<FoundationInput> = {}): FoundationInput => ({ ...DEFAULT_FOUNDATION_INPUT, ...patch });
+const clayInput = (patch: Partial<FoundationInput> = {}): FoundationInput => ({ ...withSoilClass(DEFAULT_FOUNDATION_INPUT, 'clay'), type: 'strip-and-spread', minimums: 'aci', ...patch });
+const input = (patch: Partial<FoundationInput> = {}): FoundationInput => ({ ...DEFAULT_FOUNDATION_INPUT, type: 'strip-and-spread', minimums: 'aci', ...patch });
 const check = (r: FoundationResult, footing: number, id: string) => r.footings[footing]!.checks.find((c) => c.id === id)!;
 
 function singleLine(plf: number, extra: Partial<BaseReactionLine> = {}): BaseReactions {
@@ -112,21 +112,27 @@ describe('spread footings at posts (28 x 40 ft, posts at 8 ft)', () => {
   it('bearing: the pad is large enough for the post reaction plus the footing and soil weight', () => {
     const f = r.footings[0]!;
     const q = check(r, 0, 'bearing');
-    expect(q.demand).toBeLessThanOrEqual(1500);
-    // D + S governs: 2016 + 3360 = 5376 lb on at least 5376 / 1500 = 3.6 ft2
-    expect(f.dims.width * f.dims.length).toBeGreaterThanOrEqual((5376 / 1500) * 144);
+    expect(q.demand).toBeLessThanOrEqual(3000);
+    // D + S governs: 2016 + 3360 = 5376 lb on at least 5376 / 3000 = 1.8 ft2 (the pad weight adds to it)
+    expect(f.dims.width * f.dims.length).toBeGreaterThanOrEqual((5376 / 3000) * 144);
     expect(f.dims.bottomBelowGrade).toBeGreaterThanOrEqual(12);
-    expect(f.dims.thickness).toBeGreaterThanOrEqual(10);
+    // ACI 318 plain concrete minimums (the settings of this group): 8 in
+    expect(f.dims.thickness).toBeGreaterThanOrEqual(8);
   });
 
   it('punching shear is checked at d/2 around the pedestal and development length from the pedestal face', () => {
     const punch = check(r, 0, 'punching');
-    expect(punch.section).toContain('22.6.5.2');
+    // plain pad: Chapter 14 two-way shear; reinforced pad: 22.6.5.2
+    expect(punch.section).toMatch(/22\.6\.5\.2|Ch\. 14/);
     expect(punch.capacity).toBeGreaterThan(0);
-    expect(check(r, 0, 'devlen').ok).toBe(true);
-    expect(check(r, 0, 'min-steel').ok).toBe(true);
-    const f = r.footings[0]!;
-    expect(f.bars[0]!.count).toBeGreaterThanOrEqual(4);
+    expect(r.footings.every((f) => f.checks.find((c) => c.id === 'devlen')?.ok ?? true)).toBe(true);
+    // a heavy post needs bars: development is checked, with a hook where a straight bar does not fit
+    const heavy = designFoundation(input(), singlePost({ D: { fx: 0, fy: 0, fz: -20000 }, S: { fx: 0, fy: 0, fz: -30000 } }), [], geometry).footings[0]!;
+    expect(heavy.plain).toBe(false);
+    expect(heavy.checks.find((c) => c.id === 'punching')!.section).toContain('22.6.5.2');
+    expect(heavy.checks.find((c) => c.id === 'devlen')!.ok).toBe(true);
+    expect(heavy.checks.find((c) => c.id === 'min-steel')!.ok).toBe(true);
+    expect(heavy.bars[0]!.count).toBeGreaterThanOrEqual(4);
   });
 
   it('global equilibrium: the sum of the footing reactions equals the applied loads', () => {
@@ -141,7 +147,7 @@ describe('spread footings at posts (28 x 40 ft, posts at 8 ft)', () => {
     expect(r.totals.footings).toBe(12);
     expect(r.totals.pads).toBe(12);
     expect(r.totals.concreteCuYd).toBeCloseTo(r.footings.reduce((a, f) => a + f.concreteCuYd, 0), 9);
-    expect(r.totals.rebarLb).toBeGreaterThan(100);
+    expect(r.totals.rebarLb).toBeGreaterThanOrEqual(0);
     for (const f of r.footings) expect(f.rebarLb).toBeCloseTo(f.bars.reduce((a, b) => a + b.weightLb, 0), 9);
     // volume of a pad is the slab plus the pedestal
     const f = r.footings[0]!;
@@ -162,7 +168,8 @@ describe('spread footings at posts (28 x 40 ft, posts at 8 ft)', () => {
       expect(cap(r5, 'punching')).toBeCloseTo(cap(r3, 'punching') * Math.sqrt(5000 / 3000), 6);
     }
     // development length shortens with higher fc, so a smaller pad can do
-    expect(r5.footings[0]!.checks.find((c) => c.id === 'devlen')!.demand).toBeLessThanOrEqual(r3.footings[0]!.checks.find((c) => c.id === 'devlen')!.demand);
+    const dev = (x: FoundationResult): number | undefined => x.footings[0]!.checks.find((c) => c.id === 'devlen')?.demand;
+    if (dev(r3) !== undefined && dev(r5) !== undefined) expect(dev(r5)!).toBeLessThanOrEqual(dev(r3)!);
     expect(r3.footings[0]!.dims.width).toBeGreaterThanOrEqual(r5.footings[0]!.dims.width);
     expect(r5.footings[0]!.dims.width).toBeLessThan(r3.footings[0]!.dims.width + 1);
     expect(JSON.stringify(r3.footings.map((f) => f.checks))).not.toBe(JSON.stringify(r5.footings.map((f) => f.checks)));
@@ -229,11 +236,11 @@ describe('spread footing: uplift, sliding, moment', () => {
   });
 });
 
-describe('grade beams', () => {
+describe('continuous footing (the former grade beam)', () => {
   const pr = postReactions();
 
-  it('grade-beam type: one beam under each post line, with flexure, shear, stirrups and the seismic ties in SDC D', () => {
-    const r = designFoundation(input({ type: 'grade-beam' }), pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
+  it('continuous type: one footing under each post line, with flexure, shear, stirrups and the seismic ties in SDC D', () => {
+    const r = designFoundation(input({ type: 'continuous' }), pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
     expect(r.footings).toHaveLength(2);
     expect(r.totals.beams).toBe(2);
     const b = r.footings[0]!;
@@ -242,26 +249,28 @@ describe('grade beams', () => {
     expect(b.shape.length).toBeCloseTo(480 + 24, 6);
     expect(b.carries).toHaveLength(6);
     const ids = b.checks.map((c) => c.id);
-    for (const id of ['bearing', 'flexure', 'min-steel', 'shear', 'min-stirrups', 'seismic-ties', 'seismic-dimension', 'frost', 'embed']) expect(ids).toContain(id);
+    for (const id of ['bearing', 'beam-flexure', 'beam-flexure-top', 'min-steel', 'beam-shear', 'min-stirrups', 'seismic-ties', 'seismic-dimension', 'frost', 'embed', 'long-steel']) expect(ids).toContain(id);
     expect(b.checks.every((c) => c.ok)).toBe(true);
     expect(b.dims.bottomBelowGrade).toBeGreaterThanOrEqual(12);
     expect(b.bars.some((g) => g.role.includes('stirrups'))).toBe(true);
     expect(r.equilibrium.maxError).toBeLessThan(1e-6);
-    expect(r.warnings.some((w) => w.includes('18.13.3'))).toBe(true);
+    // the footing is the footing tie of ASCE 7-22 12.13: no warning to tie the footings, a note instead
+    expect(r.warnings.some((w) => w.includes('12.13'))).toBe(false);
+    expect(r.notes.some((w) => w.includes('12.13') && w.includes('18.13.3'))).toBe(true);
   });
 
   it('SDC B has no seismic tie checks', () => {
-    const r = designFoundation(input({ type: 'grade-beam' }), pr, postConnectors(pr.points), geometry, { sdc: 'B' });
+    const r = designFoundation(input({ type: 'continuous' }), pr, postConnectors(pr.points), geometry, { sdc: 'B' });
     expect(r.footings[0]!.checks.some((c) => c.id.startsWith('seismic'))).toBe(false);
   });
 
   it('the concrete strength changes the beam results', () => {
-    const a = designFoundation(input({ type: 'grade-beam', fc: 3000 }), pr, [], geometry).footings[0]!;
-    const b = designFoundation(input({ type: 'grade-beam', fc: 5000 }), pr, [], geometry).footings[0]!;
-    expect(a.checks.find((c) => c.id === 'shear')!.capacity).not.toBe(b.checks.find((c) => c.id === 'shear')!.capacity);
+    const a = designFoundation(input({ type: 'continuous', fc: 3000 }), pr, [], geometry).footings[0]!;
+    const b = designFoundation(input({ type: 'continuous', fc: 5000 }), pr, [], geometry).footings[0]!;
+    expect(a.checks.find((c) => c.id === 'beam-shear')!.capacity).not.toBe(b.checks.find((c) => c.id === 'beam-shear')!.capacity);
   });
 
-  it('pads that would touch are replaced by a grade beam', () => {
+  it('pads that would touch are replaced by a continuous footing', () => {
     const tight: BaseReactions = {
       lines: [],
       points: [0, 1, 2, 3].map((i) => ({
@@ -275,7 +284,7 @@ describe('grade beams', () => {
     const r = designFoundation(input(), tight, [], geometry);
     expect(r.totals.beams).toBe(1);
     expect(r.totals.pads).toBe(0);
-    expect(r.warnings.some((w) => w.includes('grade beam'))).toBe(true);
+    expect(r.warnings.some((w) => w.includes('continuous footing'))).toBe(true);
     expect(r.equilibrium.maxError).toBeLessThan(1e-6);
   });
 
@@ -288,7 +297,7 @@ describe('grade beams', () => {
 
   it('a single post line of two posts uses the single-span coefficient and still passes', () => {
     const two: BaseReactions = { lines: [], points: pr.points.slice(0, 2) };
-    const r = designFoundation(input({ type: 'grade-beam' }), two, [], geometry);
+    const r = designFoundation(input({ type: 'continuous' }), two, [], geometry);
     expect(r.footings[0]!.kind).toBe('grade-beam');
     expect(r.ok).toBe(true);
   });
@@ -323,11 +332,11 @@ describe('stud walls: lines and hold-downs (28 x 40 ft)', () => {
 describe('input handling', () => {
   it('normalizes saved or partial input', () => {
     expect(normalizeFoundationInput(undefined)).toEqual(DEFAULT_FOUNDATION_INPUT);
-    const n = normalizeFoundationInput({ fc: 4000, soilBearing: 99999, type: 'grade-beam', frostDepth: -5, soilClass: 'weird' as never });
+    const n = normalizeFoundationInput({ fc: 4000, soilBearing: 99999, type: 'grade-beam' as never, frostDepth: -5, soilClass: 'weird' as never });
     expect(n.fc).toBe(4000);
     expect(n.soilBearing).toBe(20000);
     expect(n.frostDepth).toBe(0);
-    expect(n.type).toBe('grade-beam');
+    expect(n.type).toBe('continuous');
     expect(n.soilClass).toBe('gravel');
     expect(normalizeFoundationInput({ fc: 3500 as never }).fc).toBe(3000);
   });

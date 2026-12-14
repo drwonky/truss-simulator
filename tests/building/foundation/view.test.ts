@@ -6,8 +6,10 @@ import { geometry, postConnectors, postReactions, studConnectors, studReactions 
 
 const pr = postReactions();
 const sr = studReactions();
-const posts = designFoundation(DEFAULT_FOUNDATION_INPUT, pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
-const beams = designFoundation({ ...DEFAULT_FOUNDATION_INPUT, type: 'grade-beam' }, pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
+const spread: FoundationInput = { ...DEFAULT_FOUNDATION_INPUT, type: 'strip-and-spread' };
+const posts = designFoundation(spread, pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
+const beams = designFoundation({ ...DEFAULT_FOUNDATION_INPUT, type: 'continuous' }, pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
+const piers = designFoundation({ ...DEFAULT_FOUNDATION_INPUT, type: 'sonotube' }, pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
 const studs = designFoundation(DEFAULT_FOUNDATION_INPUT, sr, studConnectors(sr), geometry);
 const failing = designFoundation(DEFAULT_FOUNDATION_INPUT, { lines: [], points: [{ id: 'x', x: 0, y: 0, kind: 'post', loads: { D: { fx: 0, fy: 0, fz: -3e6 } } }] }, [], geometry);
 
@@ -37,12 +39,19 @@ describe('foundation view', () => {
     soil.value = 'sand';
     soil.dispatchEvent(new Event('change'));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ soilClass: 'sand', soilBearing: 2000, friction: 0.25 }));
-    const type = selects.find((s) => [...s.options].some((o) => o.value === 'grade-beam'))!;
-    type.value = 'grade-beam';
+    const type = selects.find((s) => [...s.options].some((o) => o.value === 'sonotube'))!;
+    expect([...type.options].map((o) => o.value)).toEqual(['continuous', 'strip-and-spread', 'sonotube']);
+    type.value = 'sonotube';
     type.dispatchEvent(new Event('change'));
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'grade-beam' }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'sonotube' }));
+    const mins = selects.find((s) => [...s.options].some((o) => o.value === 'irc'))!;
+    expect([...mins.options].map((o) => o.value)).toEqual(['auto', 'irc', 'aci']);
+    mins.value = 'aci';
+    mins.dispatchEvent(new Event('change'));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ minimums: 'aci' }));
     const nums = [...host.querySelectorAll<HTMLInputElement>('input[type=number]')];
-    expect(nums.length).toBe(7);
+    // seven soil / depth numbers plus the subgrade modulus of the continuous footing
+    expect(nums.length).toBe(8);
     nums[0]!.value = '2500';
     nums[0]!.dispatchEvent(new Event('change'));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ soilBearing: 2500, soilClass: 'custom' }));
@@ -68,6 +77,34 @@ describe('foundation view', () => {
   });
 });
 
+describe('explanations and tube piers', () => {
+  it('every footing says what set its size', () => {
+    const host = document.createElement('div');
+    renderFoundation(host, posts, spread, () => undefined);
+    expect(host.querySelectorAll('.ui-size-set-by').length).toBe(posts.footings.length);
+    expect(host.textContent).toContain('Size set by');
+    expect(host.textContent).toMatch(/soil bearing|minimum/);
+    for (const f of [...posts.footings, ...beams.footings, ...studs.footings, ...piers.footings]) expect(f.sizeSetBy?.text, f.label).toMatch(/set by/);
+  });
+
+  it('the Sonotube type shows the form controls, the tube table and the pier section with the bars', () => {
+    const host = document.createElement('div');
+    const input: FoundationInput = { ...DEFAULT_FOUNDATION_INPUT, type: 'sonotube' };
+    renderFoundation(host, piers, input, () => undefined);
+    const selects = [...host.querySelectorAll('select')];
+    const dia = selects.find((s) => [...s.options].some((o) => o.value === '24'))!;
+    expect([...dia.options].map((o) => o.value)).toEqual(['0', '8', '10', '12', '14', '16', '18', '20', '24']);
+    expect(selects.some((s) => [...s.options].some((o) => o.value === 'bell'))).toBe(true);
+    expect(host.querySelector('table[aria-label="Cardboard forms"]')).not.toBeNull();
+    const f = piers.footings.find((x) => x.pier && !x.pier.plain)!;
+    const sec = sectionSketch(f, input);
+    expect(sec.querySelectorAll('circle').length).toBeGreaterThanOrEqual(f.pier!.bars.count);
+    expect(sec.textContent).toContain(`#${f.pier!.ties.size} ties`);
+    const plan = planSketch(piers);
+    expect(plan.querySelectorAll('circle').length).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('sketches', () => {
   it('plan sketch has one shape per footing, section sketches for each kind', () => {
     const plan = planSketch(posts);
@@ -75,7 +112,7 @@ describe('sketches', () => {
     expect(planSketch(studs).querySelectorAll('polygon').length).toBe(2);
     expect(planSketch(beams).querySelectorAll('polygon').length).toBe(2);
     expect(planSketch({ ...posts, shapes: [], footings: [] }).textContent).toContain('No footings');
-    for (const r of [posts, beams, studs]) for (const f of r.footings) expect([...sectionSketch(f, r.input).querySelectorAll('text')].map((t) => t.textContent)).toContain(f.label);
+    for (const r of [posts, beams, studs, piers]) for (const f of r.footings) expect([...sectionSketch(f, r.input).querySelectorAll('text')].map((t) => t.textContent)).toContain(f.label);
   });
 });
 
@@ -86,8 +123,12 @@ describe('report blocks', () => {
     const tables = blocks.filter((b) => b.kind === 'table');
     expect(tables.map((t) => t.id)).toContain('foundation-footings');
     expect(tables.filter((t) => t.id.startsWith('foundation-checks-'))).toHaveLength(12);
+    expect(tables.map((t) => t.id)).not.toContain('foundation-tubes');
     const sum = tables.find((t) => t.id === 'foundation-footings')!;
     expect(sum.rows).toHaveLength(13);
+    expect(sum.columns.map((c) => c.label)).toContain('Size set by');
+    const tubeBlocks = foundationReportBlocks(piers).filter((b) => b.kind === 'table' && b.id === 'foundation-tubes');
+    expect(tubeBlocks).toHaveLength(1);
     expect(sum.rows[12]![0]).toBe('Total');
     const checks = tables.find((t) => t.id.startsWith('foundation-checks-'))!;
     expect(checks.rows.every((r) => r.length === checks.columns.length)).toBe(true);
@@ -102,7 +143,7 @@ describe('report blocks', () => {
     expect(f.some((b) => b.kind === 'paragraph' && b.style === 'fail')).toBe(true);
     const sum = f.find((b) => b.kind === 'table' && b.id === 'foundation-footings');
     expect(sum && sum.kind === 'table' && sum.status?.[0]).toBe('fail');
-    const custom = designFoundation({ ...DEFAULT_FOUNDATION_INPUT, soilClass: 'custom', type: 'grade-beam' }, pr, [], geometry);
+    const custom = designFoundation({ ...DEFAULT_FOUNDATION_INPUT, soilClass: 'custom', type: 'continuous' }, pr, [], geometry);
     const kv = foundationReportBlocks(custom).find((b) => b.kind === 'keyvalue');
     expect(kv && kv.kind === 'keyvalue' && kv.items.some((i) => i.value === 'Custom')).toBe(true);
   });

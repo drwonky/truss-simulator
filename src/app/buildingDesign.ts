@@ -153,7 +153,16 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
   const lateral = designLateralSystem({ geometry, demand: resolved.demand, walls, wallDesign: wd });
   const bearings = trussBearingsOf(run, truss, geometry);
   const opts = connectorOptions(walls, { ...resolved, geometry }, lateral, wd, fdnInput);
-  const connectors = designConnectors(lateral.baseReactions, bearings, opts);
+  // Tube piers: the anchors' edge distance is half the form diameter. A fixed diameter is used as it is; otherwise the smallest edge distance
+  // at which every connector passes (6, 9, then 12 in), which the foundation design turns into the form diameter.
+  let connectors = designConnectors(lateral.baseReactions, bearings, opts);
+  if (fdnInput.type === 'sonotube') {
+    const edges = fdnInput.tubeDiameter > 0 ? [fdnInput.tubeDiameter / 2] : [6, 9, 12];
+    for (const edge of edges) {
+      connectors = designConnectors(lateral.baseReactions, bearings, { ...opts, footingEdge: edge });
+      if (connectors.ok) break;
+    }
+  }
   const seismic = resolved.demand.seismic;
   const foundation = designFoundation(fdnInput, lateral.baseReactions, connectors.connectors, geometry, { sdc: seismic?.sdc ?? 'B', SDS: seismic?.SDS ?? 0 });
 

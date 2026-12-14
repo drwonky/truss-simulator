@@ -112,6 +112,12 @@ export interface FoundationConnector {
   footprint: { width: number; length: number };
   /** Utilization (demand / allowable), largest over the checked combinations. */
   ratio: number;
+  /** Distance from the anchor group centre to the concrete edge the connector was designed for, in (a round pier needs a diameter of at least twice this). */
+  edge?: number;
+  /** Minimum edge distance from an anchor to the concrete edge (ACI 318-19 17.9.2), in. */
+  caMin?: number;
+  /** Largest distance from the connector centre to an anchor rod, in (0 for a single central rod). */
+  rodRadius?: number;
 }
 
 /** Footing chosen by the foundation design (for the 3D view and the report). */

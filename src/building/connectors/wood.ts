@@ -350,7 +350,7 @@ export function designPostBase(id: string, at: string, location: string, loads: 
     const ratio = rowRatio(checks);
     return {
       row: newRow(base, { product: `Simpson ${v.label ?? p.model} + ${nRods > 1 ? '(2) ' : ''}${da} in ${steel.label.replace('ASTM ', '')} anchor`, fasteners: fastenerText(v.fasteners), checks, ratio, ok: ratio <= 1, source: sourceText(p), notes }),
-      connector: { id, at, kind: 'post-base', label: `Simpson ${v.label ?? p.model} post base, ${nRods > 1 ? '(2) ' : ''}${da} in ${steel.label.replace('ASTM ', '')} anchor, hef ${hef.toFixed(1)} in`, embedment: hef, footprint: v.footprint ?? { width: parsePost(nominal).w, length: parsePost(nominal).t }, ratio },
+      connector: { id, at, kind: 'post-base', label: `Simpson ${v.label ?? p.model} post base, ${nRods > 1 ? '(2) ' : ''}${da} in ${steel.label.replace('ASTM ', '')} anchor, hef ${hef.toFixed(1)} in`, embedment: hef, footprint: v.footprint ?? { width: parsePost(nominal).w, length: parsePost(nominal).t }, ratio, edge, caMin: 6 * da, rodRadius: 0 },
     };
   }
   return { row: newRow(base, { checks: [{ direction: T > 0 ? 'uplift / download' : 'download', demand: Math.max(T, D), allowable: 0, ratio: Infinity, combo: '-', unit: 'lb' }], notes: [`No catalog post base for a ${nominal} post covers uplift ${T.toFixed(0)} lb and download ${D.toFixed(0)} lb${lastFailure ? ` (${lastFailure})` : ''}.`] }) };

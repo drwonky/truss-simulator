@@ -34,7 +34,7 @@ function wallsOf(kind: 'stud' | 'steel-open' | 'wood-open'): WallInput {
 
 /** The full chain of main.ts and the report: truss, wall design with the wind pressure, building design. */
 function design(walls: WallInput, lateral: LateralInput | undefined, foundation?: BuildingDesignInput['foundation']): { b: BuildingDesign; input: BuildingDesignInput; wd: WallDesign | null } {
-  const input: BuildingDesignInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}) };
+  const input: BuildingDesignInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), walls, ...(lateral ? { lateral } : {}), foundation: foundation ?? { ...DEFAULT_FOUNDATION_INPUT, type: 'strip-and-spread' } };
   const out = runPipeline({ ...input, ...(lateral ? { lateral } : {}) });
   if (!out.ok) throw new Error(out.error);
   const wp = windPressureOf(out.truss, input);
@@ -186,8 +186,8 @@ describe('building design with wind and seismic off: gravity only', () => {
     expectCovered(b);
   });
   it('the foundation inputs change the result: 5000 psi concrete is not larger than 3000 psi', () => {
-    const lo = design(wallsOf('steel-open'), undefined, { ...DEFAULT_FOUNDATION_INPUT, fc: 3000 }).b.foundation;
-    const hi = design(wallsOf('steel-open'), undefined, { ...DEFAULT_FOUNDATION_INPUT, fc: 5000 }).b.foundation;
+    const lo = design(wallsOf('steel-open'), undefined, { ...DEFAULT_FOUNDATION_INPUT, type: 'strip-and-spread', fc: 3000 }).b.foundation;
+    const hi = design(wallsOf('steel-open'), undefined, { ...DEFAULT_FOUNDATION_INPUT, type: 'strip-and-spread', fc: 5000 }).b.foundation;
     expect(hi.input.fc).toBe(5000);
     expect(hi.totals.concreteCuYd).toBeLessThanOrEqual(lo.totals.concreteCuYd + 1e-9);
     expect(JSON.stringify(hi.footings.map((f) => f.checks))).not.toBe(JSON.stringify(lo.footings.map((f) => f.checks)));
@@ -395,6 +395,16 @@ describe('report and saved design with the foundation and lateral inputs', () =>
   function designInput(over: Partial<DesignInput> = {}): DesignInput {
     return { templateId: 'fink', params: {}, loads: defaultLoadInputs(), heelFixity: 'pinned', heelStiffness: DEFAULT_HEEL_ROTATIONAL_STIFFNESS, connection: 'plate', bolt: { ...DEFAULT_BOLT_SPEC }, checks: {}, walls: defaultWallInput(), ...over };
   }
+  it('round trip: a Sonotube design survives save and load, and an old grade-beam design opens as the continuous footing', () => {
+    const fdn = { ...DEFAULT_FOUNDATION_INPUT, type: 'sonotube' as const, minimums: 'aci' as const, tubeDiameter: 16, pierFooting: 'bell' as const, skinFriction: 200, pierConstrained: true };
+    const { input } = normalizeInput(JSON.parse(JSON.stringify(designInput({ foundation: fdn }))));
+    expect(input.foundation).toEqual(fdn);
+    const old = normalizeInput({ ...JSON.parse(JSON.stringify(designInput())), foundation: { fc: 4000, soilBearing: 2500, type: 'grade-beam' } });
+    expect(old.input.foundation!.type).toBe('continuous');
+    expect(old.input.foundation!.minimums).toBe('auto');
+    expect(old.input.foundation!.fc).toBe(4000);
+    expect(old.input.foundation!.soilBearing).toBe(2500);
+  });
   it('round trip: foundation and lateral survive normalizeInput, absent foundation means the defaults, bad values are clamped', () => {
     const fdn = { ...DEFAULT_FOUNDATION_INPUT, fc: 5000 as const, soilClass: 'clay' as const, soilBearing: 1500, frostDepth: 36 };
     const lat = windAndSeismic();

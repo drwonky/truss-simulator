@@ -48,12 +48,13 @@ export function foundationDrawing(result: FoundationResult, span: number, length
   for (const f of result.shapes) footing(f);
   for (const d of result.footings) {
     const f = d.shape;
-    const label = d.kind === 'spread' ? `${Math.round(f.width)}` : `${d.kind === 'strip' ? 'strip' : 'beam'} ${Math.round(f.width)} in`;
+    const isPt = d.kind === 'spread' || d.kind === 'pier';
+    const label = isPt ? `${Math.round(f.width)}` : `${d.kind === 'strip' ? 'strip' : 'footing'} ${Math.round(f.width)} in`;
     const cx = (f.x0 + f.x1) / 2;
     const cy = (f.y0 + f.y1) / 2;
     // Spread footings are labelled above the pad, strips and beams beside the centre line.
-    const at = d.kind === 'spread' ? { x: cx, y: Y(cy) - f.length / 2 - size * 0.8 } : { x: cx + (f.x0 === f.x1 ? f.width / 2 + size * 0.4 : 0), y: Y(cy) - (f.x0 === f.x1 ? 0 : f.width / 2 + size) };
-    out.push({ kind: 'text', at, text: label, size, color: INK, align: d.kind === 'spread' ? 'center' : f.x0 === f.x1 ? 'left' : 'center', rotation: 0, layer: 4 });
+    const at = isPt ? { x: cx, y: Y(cy) - f.length / 2 - size * 0.8 } : { x: cx + (f.x0 === f.x1 ? f.width / 2 + size * 0.4 : 0), y: Y(cy) - (f.x0 === f.x1 ? 0 : f.width / 2 + size) };
+    out.push({ kind: 'text', at, text: label, size, color: INK, align: isPt ? 'center' : f.x0 === f.x1 ? 'left' : 'center', rotation: 0, layer: 4 });
   }
   out.push({ kind: 'text', at: { x: span / 2, y: Y(0) + size * 3 }, text: 'Front gable end (y = 0)', size, color: OUTLINE, align: 'center', rotation: 0, layer: 4 });
   return { commands: out, bounds: boundsOf(out) };

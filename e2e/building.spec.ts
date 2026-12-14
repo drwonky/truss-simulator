@@ -93,7 +93,7 @@ for (const [targetName, url] of Object.entries(targets)) {
       expect(errors).toEqual([]);
     });
 
-    test('a steel post and beam building: base plates and a spread footing at every post, and the anchors follow fc', async ({ page }) => {
+    test('a steel post and beam building: base plates, a continuous footing along the post lines by default, spread footings or Sonotube piers at every post on request, and the anchors follow fc', async ({ page }) => {
       const errors = watchErrors(page);
       await page.goto(url);
       await expect(page.locator('#game canvas')).toBeVisible();
@@ -105,7 +105,21 @@ for (const [targetName, url] of Object.entries(targets)) {
       await expect(panel(page).locator('.ui-lateral h4', { hasText: 'Knee-braced frames' })).toBeVisible();
       await open(page, 'Foundation');
       await expect(panel(page).locator('.baseplate-detail').first()).toBeVisible();
+      // The default is a continuous footing with a stem wall along each of the four post lines (and the total row), each saying what set its size.
+      await expect(panel(page).locator('table[aria-label="Footings"] tbody tr')).toHaveCount(5);
+      await expect(panel(page).locator('.ui-size-set-by').first()).toContainText('Size set by');
+      await panel(page).getByLabel('Foundation type').selectOption('strip-and-spread');
       await expect(panel(page).locator('table[aria-label="Footings"] tbody tr')).toHaveCount(19); // 18 posts and the total row
+      await expect(panel(page).getByLabel('Footing minimums')).toBeVisible();
+      // Round piers in cardboard forms: one per post, the forms in the takeoff, the section with the bars and ties.
+      await panel(page).getByLabel('Foundation type').selectOption('sonotube');
+      await expect(panel(page).locator('table[aria-label="Footings"] tbody tr')).toHaveCount(19);
+      await expect(panel(page).locator('table[aria-label="Cardboard forms"]')).toBeVisible();
+      await expect(panel(page).getByLabel('Form diameter')).toBeVisible();
+      await expect(panel(page).locator('.ui-foundation')).toContainText('Tube pier');
+      await panel(page).getByLabel('Form diameter').selectOption('24');
+      await expect(panel(page).locator('table[aria-label="Cardboard forms"]')).toContainText('24 in');
+      await panel(page).getByLabel('Foundation type').selectOption('strip-and-spread');
       // Soil bearing sizes the pads, so the concrete strength shows in the anchors and base plates (ACI 318 Chapter 17) and in the notes.
       const connectors = panel(page).locator('.connectors-view');
       const before = await connectors.innerText();

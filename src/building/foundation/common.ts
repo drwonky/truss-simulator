@@ -1,6 +1,7 @@
 /** Shared helpers of the footing designs: derived context, checks, bar takeoff, sliding and connector lookup. */
 import type { BaseReactionLine, BaseReactionPoint, FoundationConnector, SeismicDesignCategory } from '../contract';
 import { FY, IN3_PER_CUYD, bar } from './codes';
+import type { FootingMinimums } from './codes2';
 import type { BarGroup, FoundationCheck, FoundationInput } from './types';
 
 export interface Ctx {
@@ -11,10 +12,12 @@ export interface Ctx {
   qa: number;
   sdc: SeismicDesignCategory;
   sds: number;
+  /** The footing minimums that apply (IRC or ACI). */
+  min: FootingMinimums;
 }
 
-export function makeCtx(input: FoundationInput, sdc: SeismicDesignCategory, sds: number): Ctx {
-  return { input, fc: input.fc, fy: FY, qa: input.soilBearing, sdc, sds };
+export function makeCtx(input: FoundationInput, sdc: SeismicDesignCategory, sds: number, min: FootingMinimums): Ctx {
+  return { input, fc: input.fc, fy: FY, qa: input.soilBearing, sdc, sds, min };
 }
 
 /** SDC D, E or F: the seismic detailing of IBC 1905.6.2 and ACI 318-19 18.13 applies. */
@@ -114,4 +117,40 @@ export function slidingResistance(input: FoundationInput, s: SlidingInput): numb
   const z2 = s.bottomDepth / 12;
   const passive = 0.5 * input.passivePsfPerFt * (z2 * z2 - z1 * z1) * (s.faceWidth / 12);
   return friction + cohesion + passive;
+}
+
+/** Plain-language names of the checks that can set a size, by check id. */
+export const CHECK_PHRASE: Record<string, string> = {
+  bearing: 'soil bearing',
+  overturning: 'overturning',
+  uplift: 'uplift',
+  sliding: 'sliding',
+  punching: 'two-way (punching) shear',
+  shear: 'one-way shear',
+  flexure: 'flexure',
+  'min-steel': 'minimum steel',
+  devlen: 'bar development',
+  'eff-depth': 'effective depth',
+  'base-bearing': 'bearing of the post base on the concrete',
+  'projection-max': 'projection not more than the thickness',
+  'pier-dowel': 'development of the pier bars into the footing',
+  'pier-lateral': 'lateral embedment of the pier',
+  'pier-column': 'the pier as a column',
+  'pier-uplift-bars': 'uplift in the pier bars',
+  'end-bearing': 'soil bearing on the end of the pier',
+  'anchor-edge': 'edge distance of the anchors',
+  'rod-clearance': 'clearance between the anchor and the pier bars',
+  'transverse-flexure': 'flexure across the footing',
+  'beam-flexure': 'flexure along the footing',
+  'beam-shear': 'shear along the footing',
+};
+
+/** The check that kept a smaller size from passing: the failing check with the largest ratio, in words ('' when none failed). */
+export function limitingCheck(checks: FoundationCheck[]): string {
+  let best: FoundationCheck | undefined;
+  for (const c of checks) {
+    if (c.ok || c.isMinimum) continue;
+    if (!best || c.ratio > best.ratio) best = c;
+  }
+  return best ? (CHECK_PHRASE[best.id] ?? best.name.toLowerCase()) : '';
 }

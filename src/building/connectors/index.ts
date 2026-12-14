@@ -100,7 +100,7 @@ export function designConnectors(reactions: BaseReactions, trussBearings: TrussB
       const row = steelRow(pt, design, opts);
       rows.push(row);
       if (design.ok) {
-        connectors.push({ id: `bp-${pt.id}`, at: pt.id, kind: 'base-plate', label: design.label, embedment: design.rods.embedment, footprint: { width: design.plate.B, length: design.plate.N }, ratio: design.ratio });
+        connectors.push({ id: `bp-${pt.id}`, at: pt.id, kind: 'base-plate', label: design.label, embedment: design.rods.embedment, footprint: { width: design.plate.B, length: design.plate.N }, ratio: design.ratio, edge: design.footing.edge, caMin: design.footing.caMin, rodRadius: Math.hypot(design.rods.gauge.x, design.rods.gauge.y) / 2 });
       } else failures.push(`${row.location}: ${NO_CATALOG} ${design.failures[0] ?? ''}`);
     }
     // Sill anchorage of stud wall lines and the truss ties are the wood hardware even on a steel frame

@@ -6,9 +6,10 @@
 import { nd, n0, okText, pct } from '@/report/format';
 import type { ReportBlock, RowStatus } from '@/report/types';
 import { SOIL_CLASSES } from './codes';
+import { TUBE_STOCK_LENGTH } from './codes2';
 import type { FoundationCheck, FoundationResult } from './types';
 
-const KIND: Record<string, string> = { strip: 'Strip', spread: 'Spread', 'grade-beam': 'Grade beam' };
+const KIND: Record<string, string> = { strip: 'Strip', spread: 'Spread', 'grade-beam': 'Continuous footing', pier: 'Tube pier' };
 
 function value(c: FoundationCheck, v: number): string {
   if (!Number.isFinite(v)) return 'inf';
@@ -25,7 +26,7 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
     kind: 'paragraph',
     style: r.ok ? 'ok' : 'fail',
     text: r.ok
-      ? `All ${r.totals.footings} footings pass (largest utilization ${pct(r.ratio)}): ${r.totals.strips} strip, ${r.totals.pads} spread, ${r.totals.beams} grade beam. ${nd(r.totals.concreteCuYd, 1)} cu yd of ${i.fc} psi concrete and ${n0(r.totals.rebarLb)} lb of Grade 60 bars.`
+      ? `All ${r.totals.footings} footings pass (largest utilization ${pct(r.ratio)}): ${r.totals.strips} strip, ${r.totals.pads} spread, ${r.totals.beams} continuous footing, ${r.totals.piers} tube pier. ${nd(r.totals.concreteCuYd, 1)} cu yd of ${i.fc} psi concrete and ${n0(r.totals.rebarLb)} lb of Grade 60 bars.`
       : `Some footings fail (largest utilization ${pct(r.ratio)}). See the failing checks below.`,
   });
   blocks.push({
@@ -41,7 +42,8 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
       { label: 'Top of concrete above grade', value: `${nd(i.reveal, 0)} in` },
       { label: 'Soil unit weight', value: `${nd(i.soilUnitWeight, 0)} pcf` },
       { label: 'Friction / cohesion / passive', value: `${nd(i.friction, 2)} / ${n0(i.cohesion)} psf / ${n0(i.passivePsfPerFt)} psf per ft` },
-      { label: 'Foundation type', value: i.type === 'grade-beam' ? 'Grade beams under post lines' : 'Strip footings and spread footings at posts' },
+      { label: 'Foundation type', value: i.type === 'continuous' ? 'Continuous footing (with stem wall) along the walls' : i.type === 'sonotube' ? 'Round piers in cardboard forms (Sonotube)' : 'Spread footings at posts' },
+      { label: 'Footing minimums', value: r.minimums.label },
       { label: 'Seismic design category', value: r.sdc },
     ],
   });
@@ -51,9 +53,14 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
     rows.push([
       f.label,
       KIND[f.kind] ?? f.kind,
-      f.kind === 'spread' ? `${nd(f.dims.width, 0)} x ${nd(f.dims.length, 0)} x ${nd(f.dims.thickness, 0)}` : `${nd(f.dims.width, 0)} wide x ${nd(f.dims.thickness, 0)} deep, ${nd(f.dims.length / 12, 1)} ft long`,
+      f.kind === 'pier' && f.pier
+        ? `${nd(f.pier.diameter, 0)} form${f.pier.footing === 'straight' ? ', straight' : `, on ${nd(f.pier.footingSize, 0)} ${f.pier.footing === 'bell' ? 'round' : 'square'} x ${nd(f.dims.thickness, 0)} thick`}`
+        : f.kind === 'spread'
+          ? `${nd(f.dims.width, 0)} x ${nd(f.dims.length, 0)} x ${nd(f.dims.thickness, 0)}`
+          : `${nd(f.dims.width, 0)} wide x ${nd(f.dims.thickness, 0)} slab${f.kind === 'grade-beam' || f.kind === 'strip' ? `, ${nd(f.dims.stemWidth, 0)} stem` : ''}, ${nd(f.dims.length / 12, 1)} ft long`,
       `${nd(f.dims.bottomBelowGrade, 0)} in`,
       f.reinforcement,
+      f.sizeSetBy ? f.sizeSetBy.text : '',
       nd(f.concreteCuYd, 2),
       nd(f.rebarLb, 0),
       pct(f.ratio),
@@ -61,7 +68,7 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
     ]);
     status.push(f.ok ? undefined : 'fail');
   }
-  rows.push(['Total', '', '', '', '', nd(r.totals.concreteCuYd, 2), nd(r.totals.rebarLb, 0), pct(r.ratio), okText(r.ok)]);
+  rows.push(['Total', '', '', '', '', '', nd(r.totals.concreteCuYd, 2), nd(r.totals.rebarLb, 0), pct(r.ratio), okText(r.ok)]);
   status.push('head');
   blocks.push({
     kind: 'table',
@@ -73,6 +80,7 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
       { label: 'Size, in' },
       { label: 'Bottom below grade' },
       { label: 'Bars' },
+      { label: 'Size set by' },
       { label: 'Concrete, cu yd', align: 'right' },
       { label: 'Bars, lb', align: 'right' },
       { label: 'Utilization', align: 'right' },
@@ -80,7 +88,7 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
     ],
     rows,
     status,
-    note: 'Sizes are inches. Spread: width x length x slab thickness. Strip and grade beam: width, depth (grade beam) or slab thickness (strip), centre-line length.',
+    note: 'Sizes are inches. Spread: width x length x slab thickness. Strip and continuous footing: width, slab thickness, stem wall and centre-line length. Tube pier: form diameter and what sits under it.',
   });
   for (const f of r.footings) {
     const crow: string[][] = f.checks.map((c) => [c.name, c.section, value(c, c.demand), value(c, c.capacity), c.isMinimum ? 'min' : nd(c.ratio, 2), c.combo, okText(c.ok)]);
@@ -104,6 +112,16 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
     rows: barRows,
     note: 'Laps at 1.3 ld (Class B) where a bar is longer than a 20 ft stock length; bar length is cut length without hooks.',
   });
+  if (r.tubes.length) {
+    blocks.push({
+      kind: 'table',
+      id: 'foundation-tubes',
+      title: 'Cardboard forms (Sonotube)',
+      columns: [{ label: 'Form diameter' }, { label: 'Pieces', align: 'right' }, { label: 'Total length, ft', align: 'right' }, { label: `${TUBE_STOCK_LENGTH / 12} ft stock lengths`, align: 'right' }],
+      rows: r.tubes.map((t) => [`${t.diameter} in`, String(t.pieces), nd(t.totalLengthIn / 12, 1), String(t.stockLengths)]),
+      note: `Each form is cut to the pier length from ${TUBE_STOCK_LENGTH / 12} ft stock; the stock count assumes the offcuts are used.`,
+    });
+  }
   const eq = r.equilibrium;
   blocks.push({
     kind: 'paragraph',

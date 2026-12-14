@@ -36,7 +36,7 @@ function wallsOf(kind: 'steel' | 'wood' | 'sheathed', gableEnd?: Gable): WallInp
 }
 
 function design(walls: WallInput, lateral: LateralInput | null = windAndSeismic()): { b: BuildingDesign; input: BuildingDesignInput } {
-  const input: BuildingDesignInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), walls, ...(lateral ? { lateral } : {}) };
+  const input: BuildingDesignInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), walls, ...(lateral ? { lateral } : {}), foundation: { ...DEFAULT_FOUNDATION_INPUT, type: 'strip-and-spread' } };
   const out = runPipeline({ ...input });
   if (!out.ok) throw new Error(out.error);
   const wp = windPressureOf(out.truss, input);
