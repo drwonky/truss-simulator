@@ -140,7 +140,7 @@ describe('solver properties', () => {
         const mScale = maxAbs(r1.elements.flatMap((e) => [e.momentI, e.momentJ]));
         r1.elements.forEach((e, k) => {
           const f = r2.elements[k]!;
-          expect(Math.abs(f.axial - e.axial)).toBeLessThan(1e-6 * nScale);
+          expect(Math.abs(f.axial - e.axial)).toBeLessThan(1e-6 * nScale + 1e-9); // absolute floor: a case whose axial forces are all ~0 leaves only roundoff
           expect(Math.abs(f.momentI - e.momentI)).toBeLessThan(1e-6 * mScale + 1e-6);
           expect(Math.abs(f.momentJ - e.momentJ)).toBeLessThan(1e-6 * mScale + 1e-6);
         });
