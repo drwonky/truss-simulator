@@ -224,6 +224,45 @@ describe('3D scene: the real shear wall panels replace the generic sheathing', (
   });
 });
 
+describe('3D scene: post and beam end walls', () => {
+  for (const kind of ['steel-open', 'wood-open'] as const) {
+    it(`${kind}: a post on every post reaction point, an end beam, and every brace endpoint lands on a post or a beam`, () => {
+      const walls = wallsOf(kind);
+      const t = getTemplate('fink')!;
+      const params = t.normalize({ ...defaultParams(t.paramSchema) });
+      const base = sceneInputFromDesign({ truss: t.build(params), params, walls, wallDesign: null });
+      const { b } = design(walls, windAndSeismic());
+      const m = buildSceneModel({ ...base, extras: b.extras });
+      const pts = b.lateral.baseReactions.points.filter((p) => p.kind === 'post');
+      expect(pts.length).toBe(18);
+      expect(m.counts.posts).toBe(pts.length);
+      expect(m.items.some((i) => i.id === 'beams:end')).toBe(true);
+      const boxes = m.items.filter((i) => i.kind === 'box' && ['posts', 'beams', 'beams:end'].includes(i.id)).flatMap((i) => i.instances.map((n) => ({ c: n.position, s: i.size! })));
+      const near = (pt: { x: number; y: number; z: number }, tol: number): boolean =>
+        boxes.some(({ c, s }) => Math.abs(pt.x - c[0]) <= s[0] / 2 + tol && Math.abs(pt.y - c[1]) <= s[1] / 2 + tol && Math.abs(pt.z - c[2]) <= s[2] / 2 + tol);
+      // Every post reaction point has a post under it (the footing is there).
+      for (const p of pts) expect(near({ x: p.x, y: p.y, z: 10 }, 3), `post at ${p.id}`).toBe(true);
+      const bracing = b.extras.bracing ?? [];
+      expect(bracing.some((e) => e.kind === 'knee-brace' && e.points.every((q) => q.y === 0))).toBe(true);
+      for (const e of bracing) {
+        if (e.kind === 'knee-brace' || e.kind === 'x-brace') for (const q of e.points) expect(near(q, 1.5), `${e.id} endpoint (${q.x}, ${q.y}, ${q.z})`).toBe(true);
+        else if (e.kind === 'gusset') {
+          // A plate lapping the joint: its corners may overhang the member, its centre sits on it.
+          const c = { x: e.points.reduce((a, q) => a + q.x, 0) / e.points.length, y: e.points.reduce((a, q) => a + q.y, 0) / e.points.length, z: e.points.reduce((a, q) => a + q.z, 0) / e.points.length };
+          expect(near(c, 3), `${e.id} centre (${c.x}, ${c.y}, ${c.z})`).toBe(true);
+        }
+      }
+    });
+  }
+  it('no reactions supplied: only the long-wall posts and no end beam', () => {
+    const t = getTemplate('fink')!;
+    const params = t.normalize({ ...defaultParams(t.paramSchema) });
+    const m = buildSceneModel(sceneInputFromDesign({ truss: t.build(params), params, walls: wallsOf('steel-open'), wallDesign: null }));
+    expect(m.items.some((i) => i.id === 'beams:end')).toBe(false);
+    expect(m.counts.posts).toBe(12);
+  });
+});
+
 describe('report and saved design with the foundation and lateral inputs', () => {
   const base: ReportInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), generatedAt: new Date('2026-03-05T12:00:00') };
   function build(input: ReportInput) {

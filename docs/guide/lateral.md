@@ -46,4 +46,8 @@ Knee-braced timber frames resist earthquakes by bending of the posts, which is n
 In Seismic Design Categories A to C, steel frames use "steel systems not specifically detailed for seismic resistance" (R = 3). In D to F, an ordinary moment frame (R = 3.5) is permitted only for one story, up to 65 ft, with a roof dead load of 20 psf or less (ASCE 7-22 12.2.5.6). The seismic detailing of AISC 341 is not checked.
 :::
 
+::: tip End wall beams in the 3D view
+The gable end walls of a post and beam building are framed like the long walls: posts at the same spacing, a beam at the eave and knee braces. The lateral design does not size a separate end wall beam, so the 3D view draws the end beams with the same section as the long wall beam, between the long beams, and the end braces frame into them.
+:::
+
 See the [engineering reference](/reference/lateral-checks) for the formulas.

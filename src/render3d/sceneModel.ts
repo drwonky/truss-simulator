@@ -386,10 +386,27 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     const pb = lay.pb;
     const postH = Math.max(1, eave - pb.beamD);
     const posts = xs.flatMap((x) => lay.longYs.map((y) => at(x, y, postH / 2)));
+    // Posts the foundation design has (the base reactions) that the long walls do not already have: the gable end wall posts.
+    const placed: Vec2[] = xs.flatMap((x) => lay.longYs.map((y) => ({ x, y })));
+    const endPosts: Vec2[] = [];
+    for (const r of ex.reactions?.points ?? []) {
+      if (r.kind !== 'post') continue;
+      const q = { x: Math.min(Math.max(r.x, wt / 2), b.span - wt / 2), y: Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) };
+      if (placed.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < pb.postW)) continue;
+      placed.push(q);
+      posts.push(at(q.x, q.y, postH / 2));
+      if (q.y <= wt || q.y >= b.length - wt) endPosts.push(q);
+    }
     const postColor: ColorKey = pb.steel ? 'steel' : 'post';
     items.push(box('posts', 'walls', postColor, [pb.postT, pb.postW, postH], posts));
     counts.posts = posts.length;
-    items.push(box('beams', 'walls', pb.steel ? 'steel' : 'beam', [pb.beamB, b.length, pb.beamD], xs.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
+    const beamColor: ColorKey = pb.steel ? 'steel' : 'beam';
+    items.push(box('beams', 'walls', beamColor, [pb.beamB, b.length, pb.beamD], xs.map((x) => at(x, b.length / 2, eave - pb.beamD / 2))));
+    // A beam along each gable end at the same height, between the long beams, when the end walls have posts (the lateral design frames them the same way as the long walls, with the same beam).
+    const endBeamLen = b.span - 2 * wt;
+    if (endPosts.length && endBeamLen > 0) {
+      items.push(box('beams:end', 'walls', beamColor, [endBeamLen, pb.beamB, pb.beamD], [wt / 2, b.length - wt / 2].map((y) => at(b.span / 2, y, eave - pb.beamD / 2))));
+    }
     if (b.wallSystem === 'post-beam-sheathed' && !realPanels) {
       // Sheathing between the posts, bay by bay, on the long walls and across each gable end wall.
       const long: SceneInstance[] = [];
