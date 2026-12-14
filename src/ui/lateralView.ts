@@ -83,7 +83,7 @@ function shearWallSection(d: LateralDesign): HTMLElement[] {
         plf(s.vNominal),
         `${plf(s.allowableSeismic)} / ${plf(s.allowableWind)}`,
         `${plf(s.vSeismic)} / ${plf(s.vWind)}`,
-        s.drift ? `${inch(s.drift.deltaX)} of ${inch(s.drift.allowable)}` : `wind ${inch(s.windDrift)}`,
+        s.drift ? `${inch(s.drift.deltaX)} of ${inch(s.drift.allowable)}` : `${inch(s.windDrift)} under strength-level wind (reference)`,
       ],
       [1, 4, 5, 6, 7],
       s.ok ? '' : 'fails',
@@ -102,17 +102,21 @@ function shearWallSection(d: LateralDesign): HTMLElement[] {
 function frameSection(d: LateralDesign): HTMLElement[] {
   const out: HTMLElement[] = [heading('Knee-braced frames')];
   if (d.framePost) out.push(el('p', {}, `Posts: ${d.framePost}${d.fixedPost ? ' (fixed by you)' : ''}.`));
+  if (d.frameBeam) out.push(el('p', { 'data-frame-beam': d.frameBeam }, `Beams: ${d.frameBeam}${d.frameBeamPlf ? ` (${trimNumber(d.frameBeamPlf, 1)} plf)` : ''}${d.frameBeamChanged ? ', heavier than the gravity beam of Walls & Beams (see the notes)' : ''}.`));
   if (d.fixedPost) out.push(el('p', { class: d.fixedPost.ok ? 'ui-hint' : 'ui-hint fails', role: 'status' }, d.fixedPost.note));
-  const t = table('Knee-braced frame lines', ['Wall line', 'Brace', 'Brace force (ASD)', 'Frame / portal per lb', 'Drift'], [2, 3, 4]);
+  const t = table('Knee-braced frame lines', ['Wall line', 'Brace', 'Brace force (ASD)', 'Frame / portal per lb', 'Drift (seismic; wind at strength level for reference)'], [2, 3, 4]);
   for (const f of d.frames) {
     row(
       t.body,
-      [f.name, f.brace.label, `${lb(f.brace.force)} (${f.brace.combo})`, `${trimNumber(f.analysis.braceForce, 3)} / ${trimNumber(f.portalBraceForce, 3)}`, f.drift ? `${inch(f.drift.deltaX)} of ${inch(f.drift.allowable)}` : `wind ${inch(f.windDrift)}`],
+      [f.name, f.brace.label, `${lb(f.brace.force)} (${f.brace.combo})`, `${trimNumber(f.analysis.braceForce, 3)} / ${trimNumber(f.portalBraceForce, 3)}`, f.drift ? `${inch(f.drift.deltaX)} of ${inch(f.drift.allowable)}` : `${inch(f.windDrift)} under strength-level wind (reference)`],
       [2, 3, 4],
       f.ok ? '' : 'fails',
     );
   }
   out.push(t.wrap);
+  for (const f of d.frames) {
+    if (f.serviceDrift) out.push(el('p', { class: f.serviceDrift.ok ? 'ui-hint' : 'ui-hint over-limit', role: 'status', 'data-service-drift': f.line }, `${f.name}: ${f.serviceDrift.text}`));
+  }
   for (const f of d.frames) {
     const det = el('details', { class: 'ui-checks-help' });
     det.append(el('summary', {}, `${f.name}: ${verdict(f.ok)}`), itemsTable(f.items, `${f.name} checks`));

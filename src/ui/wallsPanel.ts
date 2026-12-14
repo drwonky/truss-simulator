@@ -10,7 +10,7 @@ import type { AnalysisRun } from '@/analysis/types';
 import { getPostsFile, getWallDesignData, listLumber } from '@/data';
 import { STEEL_GRADES } from '@/steel/grades';
 import { nearestWall, STEEL_WALLS, wallsForSize } from '@/steel';
-import { assemblyFactLines, beamName, STEEL_POST_SIZES, DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, gableEndOf, type GableEndMode, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, withBuiltPost, inchesText, itemOk, type Assembly, type BeamRow, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
+import { assemblyFactLines, beamName, STEEL_POST_SIZES, DEFAULT_GABLE_END, GABLE_SPACING_MAX, GABLE_SPACING_MIN, gableEndOf, type GableEndMode, steelAssemblyFactLines, type SteelAssembly, type SteelBeamRow, type SteelWallInput, defaultWallInput, designWall, withBuiltAssembly, inchesText, itemOk, type Assembly, type BeamRow, type BuiltSpec, type CheckItem, type WallDesign, type WallInput, wallLoadNotes } from '@/design/walls';
 import type { TrussModel } from '@/model/types';
 import type { ParamSchema, TemplateParams } from '@/templates/types';
 import { trimNumber, withThousands } from '@/units';
@@ -32,8 +32,8 @@ export interface WallsPanel {
   /** Replace the inputs (does not fire onChange) and recompute. */
   setInput(next: WallInput): void;
   getDesign(): WallDesign | null;
-  /** The post as built when the knee-braced frames upsize the gravity post (null: the gravity post is built). The headline, the cap plate, the post checks and the ratios are then those of the built post; `getDesign()` stays the gravity design. */
-  setBuiltPost(post: { section: string; gravityLabel: string } | null): void;
+  /** The post and beam as built when the knee-braced frames upsize the gravity post or beam (null: the gravity design is built). The headline, the cap plate, the post and beam checks and the ratios are then those of what is built; `getDesign()` stays the gravity design. */
+  setBuiltPost(post: BuiltSpec | null): void;
   /** Wind wall pressure, psf, from the lateral loads (null: no wind; the studs and posts carry no bending). Does nothing when unchanged; `rerender` false defers the redraw to the next update(). */
   setWindPressure(psf: number | null, rerender?: boolean): void;
   destroy(): void;
@@ -723,7 +723,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     return out;
   }
 
-  let builtPost: { section: string; gravityLabel: string } | null = null;
+  let builtPost: BuiltSpec | null = null;
 
   function render(): void {
     results.replaceChildren();
@@ -741,8 +741,8 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     input.wall = wallSelect.value;
     wallPick.hidden = design.walls.length < 2;
 
-    // The post that is built (the knee-braced frames may need a larger one than gravity does): the headline, the checks and the sketch describe it.
-    const shown = builtPost ? withBuiltPost(design, input, builtPost, windPressure) : design;
+    // The post and beam that are built (the knee-braced frames may need a larger post or a heavier beam than gravity does): the headline, the checks and the sketch describe it.
+    const shown = builtPost ? withBuiltAssembly(design, input, builtPost, windPressure) : design;
     const banner = el('div', { class: `ui-checks-banner ${shown.ok ? 'ok' : 'fails'}`, role: 'status' });
     banner.append(el('span', { class: 'ui-checks-verdict' }, shown.ok ? 'OK' : 'FAILS'), el('span', { class: 'ui-checks-headline' }, shown.summary));
     results.append(banner, loadsSection(shown));
@@ -817,7 +817,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     },
     getDesign: () => design,
     setBuiltPost(post) {
-      if (post?.section === builtPost?.section && post?.gravityLabel === builtPost?.gravityLabel) return;
+      if (post?.section === builtPost?.section && post?.gravityLabel === builtPost?.gravityLabel && post?.beam?.label === builtPost?.beam?.label) return;
       builtPost = post;
       render();
     },

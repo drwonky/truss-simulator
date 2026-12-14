@@ -57,6 +57,16 @@ describe('lateral (wind and seismic) in the design input', () => {
     expect(n.lateral!.wind).toEqual({ ...d.wind, enabled: true });
     expect(n.lateral!.seismic).toEqual({ ...d.seismic, enabled: true });
     expect(notices.some((m) => m.includes('lateral.wind.bogus'))).toBe(true);
+    // an older design without the wind drift limit gets h / 400; a bad one too
+    expect(n.lateral!.windDriftRatio).toBe(400);
+    raw.lateral = { wind: { enabled: true }, seismic: { enabled: false }, windDriftRatio: -3 };
+    expect(normalizeInput(raw).input.lateral!.windDriftRatio).toBe(400);
+  });
+
+  it('the wind drift limit round trips through the store and a save of the design', () => {
+    const l = { ...on(), windDriftRatio: 600 };
+    const raw = JSON.parse(JSON.stringify(input(l))) as Record<string, unknown>;
+    expect(normalizeInput(raw).input.lateral!.windDriftRatio).toBe(600);
   });
 });
 

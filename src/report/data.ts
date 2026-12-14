@@ -1569,8 +1569,8 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   } catch {
     building = null;
   }
-  // The wall tables, headline and checks describe the post that is built (the knee-braced frames may need a larger one than gravity does).
-  const shownWalls = building?.post?.upsized ? wallsLib.withBuiltPost(walls, input.walls ?? defaultWallInput(), { section: building.post.section, gravityLabel: building.post.gravityLabel }, windPsf) : walls;
+  // The wall tables, headline and checks describe the post and beam that are built (the knee-braced frames may need a larger post or a heavier beam than gravity does).
+  const shownWalls = building?.assembly?.upsized ? wallsLib.withBuiltAssembly(walls, input.walls ?? defaultWallInput(), building.assembly.spec, windPsf) : walls;
   const calcs = memberCalcs(run, truss, checks.members);
 
   const when = input.generatedAt ?? new Date();
@@ -1640,6 +1640,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
         { label: 'Walls & Beams', value: `${shownWalls.ok ? 'OK' : 'FAILS'}: ${shownWalls.summary}` },
         ...(building ? [
           ...(building.post ? [{ label: 'Post as built', value: building.post.text }] : []),
+          ...(building.beam ? [{ label: 'Beam as built', value: building.beam.text }] : []),
           { label: 'Lateral system', value: building.lateralOn ? `${building.lateral.ok ? 'OK' : 'FAILS'}: ${building.lateral.summary}` : 'Wind and seismic are off (Loads tab)' },
           { label: 'Connectors', value: `${building.connectors.ok ? 'OK' : 'FAILS'}: ${building.connectors.details.rows.length} connectors chosen` },
           { label: 'Foundation', value: `${building.foundation.ok ? 'OK' : 'FAILS'}: ${building.foundation.totals.footings} footings, ${nd(building.foundation.totals.concreteCuYd, 1)} cu yd of concrete` },

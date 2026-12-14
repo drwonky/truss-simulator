@@ -17,10 +17,15 @@ export interface SeismicSettings extends SeismicInput {
 export interface LateralInput {
   wind: WindSettings;
   seismic: SeismicSettings;
+  /** Serviceability wind drift limit of the knee-braced frames, h / this number (a warning, never sizing). Absent in older designs: 400. */
+  windDriftRatio?: number;
 }
 
+/** Default wind drift limit h / 400 (the same number as WIND_DRIFT_RATIO_DEFAULT of the lateral design). */
+export const DEFAULT_WIND_DRIFT_RATIO = 400;
+
 export function defaultLateralInput(): LateralInput {
-  return { wind: { ...DEFAULT_WIND_INPUT, enabled: false }, seismic: { ...DEFAULT_SEISMIC_INPUT, enabled: false } };
+  return { wind: { ...DEFAULT_WIND_INPUT, enabled: false }, seismic: { ...DEFAULT_SEISMIC_INPUT, enabled: false }, windDriftRatio: DEFAULT_WIND_DRIFT_RATIO };
 }
 
 /** True when wind or seismic is switched on. */

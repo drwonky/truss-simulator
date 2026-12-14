@@ -242,12 +242,62 @@ for (const [targetName, url] of Object.entries(targets)) {
       await windAndSeismicOn(page);
       await open(page, 'Walls & Beams');
       await expect(banner).toContainText('The post is set by the knee-braced frames', { timeout: 15_000 });
-      const built = ((await banner.innerText()).match(/ on (HSS [^ ]+ [A-Z0-9]+) posts/) ?? [])[1];
-      expect(built).toBeTruthy();
+      // The designs settle after each switch in the Loads tab: wait until the Walls headline and the Lateral tab name the same post.
+      let built: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            await open(page, 'Walls & Beams');
+            built = ((await banner.innerText()).match(/ on (HSS [^ ]+ [A-Z0-9]+) posts/) ?? [])[1];
+            await open(page, 'Lateral');
+            const lateralPost = ((await panel(page).innerText()).match(/Posts: (HSS [^ ]+ [A-Z0-9]+)\./) ?? [])[1];
+            return built !== undefined && built === lateralPost;
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(true);
+      await open(page, 'Walls & Beams');
       expect((await banner.innerText()).match(/gravity alone would need (HSS [^ ]+ [A-Z0-9]+)/)?.[1]).not.toBe(built);
-      // the Lateral tab names the same post
-      await open(page, 'Lateral');
-      await expect(panel(page)).toContainText(`Posts: ${built}`, { timeout: 15_000 });
+      expect(errors).toEqual([]);
+    });
+
+    test('the Walls & Beams headline names the beam that is built (the one of the knee-braced frames), the same as the Lateral Beams note', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await open(page, 'Walls & Beams');
+      await panel(page).getByLabel('Wall type', { exact: true }).first().selectOption('postBeam');
+      await panel(page).getByLabel('Post and beam construction', { exact: true }).first().selectOption('steel');
+      await panel(page).getByLabel('Post height', { exact: true }).fill('15 ft');
+      await panel(page).getByLabel('Post height', { exact: true }).blur();
+      await open(page, 'Loads');
+      await panel(page).locator('[data-lateral="wind-enabled"]').check();
+      await panel(page).locator('[data-lateral="seismic-enabled"]').check();
+      await panel(page).getByLabel('SDS (g)').fill('1');
+      await open(page, 'Walls & Beams');
+      const banner = panel(page).locator('.ui-checks-headline');
+      await expect(banner).toContainText('The beam is set by the knee-braced frames', { timeout: 15_000 });
+      // The designs settle after each switch in the Loads tab: wait until the Walls headline names the beam of the Lateral note.
+      let gravity: string | undefined;
+      let frames: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            await open(page, 'Walls & Beams');
+            const text = await banner.innerText();
+            gravity = text.match(/The beam is set by the knee-braced frames \(see Lateral\): gravity alone would need (HSS [^ ]+ [A-Z0-9]+)/)?.[1];
+            await open(page, 'Lateral');
+            const notes = panel(page).locator('li', { hasText: /^Beams: gravity / });
+            const noteText = (await notes.count()) > 0 ? ((await notes.first().textContent()) ?? '') : '';
+            frames = noteText.match(/the frames need (HSS [^ ]+ [A-Z0-9]+)/)?.[1];
+            const noteGravity = noteText.match(/^Beams: gravity (HSS [^ ]+ [A-Z0-9]+);/)?.[1];
+            return !!gravity && !!frames && gravity === noteGravity && text.includes(`Use a ${frames} beam`);
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(true);
+      expect(frames).not.toBe(gravity);
+      await expect(panel(page).locator('[data-frame-beam]')).toContainText(`Beams: ${frames}`);
       expect(errors).toEqual([]);
     });
 

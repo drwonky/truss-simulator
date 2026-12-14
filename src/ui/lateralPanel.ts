@@ -5,6 +5,7 @@
 import {
   HAZARD_TOOL_URL,
   WIND_ENCLOSURES,
+  DEFAULT_WIND_DRIFT_RATIO,
   defaultLateralInput,
   seismicResultRows,
   windResultRows,
@@ -104,6 +105,10 @@ export function createLateralSections(container: HTMLElement, initial: LateralIn
       number(wind, 'Ground elevation factor Ke (1 is always permitted)', w.Ke, 0.01, (v) => set({ Ke: v }), 1);
       select<WindEnclosure>(wind, 'Enclosure (internal pressure GCpi)', WIND_ENCLOSURES.map((e): [WindEnclosure, string] => [e.id, e.label]), w.enclosure, (v) => set({ enclosure: v }));
       checkbox(wind, 'Truss at a gable end (use end zone coefficients 2E / 3E)', w.endZoneTruss, (v) => set({ endZoneTruss: v }), 'wind-end-zone');
+      number(wind, 'Wind drift limit h / (service wind drift of the knee-braced frames, a warning only; 400 to 600 is usual)', input.windDriftRatio ?? DEFAULT_WIND_DRIFT_RATIO, 50, (v) => {
+        input = { ...input, windDriftRatio: v };
+        emit();
+      }, 5000);
       wind.append(outputs('wind'));
     }
 

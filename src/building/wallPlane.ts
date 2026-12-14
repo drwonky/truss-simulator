@@ -26,11 +26,11 @@ export const DEFAULT_POST_BEAM_STEEL: PostBeamDims = { postT: 4, postW: 4, beamB
 /**
  * The post and beam sizes the 3D view draws: the recommended assembly of the wall design, else (a post the user fixed that
  * nothing passes with) the least overstressed one, else the defaults of the material. `post` is the post the design ends up
- * with, which differs from the wall design's gravity post when the lateral design upsizes it: it overrides the post size.
+ * with, which differs from the wall design's gravity post when the lateral design upsizes it: it overrides the post size; likewise `beam` for a heavier beam.
  */
-export function postBeamDims(design: WallDesign | null, walls: WallInput, post?: { t: number; w: number } | null): PostBeamDims {
+export function postBeamDims(design: WallDesign | null, walls: WallInput, post?: { t: number; w: number } | null, beam?: { b: number; d: number } | null): PostBeamDims {
   const dims = baseDims(design, walls);
-  return post ? { ...dims, postT: post.t, postW: post.w } : dims;
+  return { ...dims, ...(post ? { postT: post.t, postW: post.w } : {}), ...(beam ? { beamB: beam.b, beamD: beam.d } : {}) };
 }
 
 function baseDims(design: WallDesign | null, walls: WallInput): PostBeamDims {

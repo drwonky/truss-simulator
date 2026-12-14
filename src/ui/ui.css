@@ -192,3 +192,4 @@
 .ui-section-title { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #6b685f); }
 .ui-reset { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; padding: 0 10px; white-space: nowrap; }
 .ui-hint.fails { color: #a3261b; font-weight: 600; }
+.ui-hint.over-limit { color: #a3261b; font-weight: 600; }

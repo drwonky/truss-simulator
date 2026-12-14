@@ -193,41 +193,81 @@ export function wallLoadNotes(d: WallDesign): { line: string | null; thrust: str
   };
 }
 
+/** What the building design built where it differs from the gravity design: the post (the label of the lateral design), and the beam when the frames needed a heavier one. */
+export interface BuiltSpec {
+  section: string;
+  gravityLabel: string;
+  /** The beam the knee-braced frames use when it is not the gravity beam: its label and the gravity beam's label. */
+  beam?: { label: string; gravityLabel: string } | null;
+}
+
 /**
- * The wall design with the post the building is built with. The gravity design picks the lightest post that passes; when the knee-braced
- * frames need a larger one (racking, the brace connections) the post that is built is `section` (the label the lateral design reports).
- * The recommended beam stays (the lateral design checked that beam), and its assembly is evaluated again on the built post, so the cap plate
- * bearing, the post checks, the weight per foot, the ratio and the headline all describe the post that is built. Returns `d` itself when
+ * The wall design with the post and the beam the building is built with. The gravity design picks the lightest assembly that passes; when the knee-braced
+ * frames need a larger post (racking, the brace connections) or a heavier beam (the brace moment on top of the gravity bending) the one that is built is
+ * `section` (the label the lateral design reports) and `beam.label`. The assembly is evaluated again on the built post and beam, so the cap plate
+ * bearing, the post and beam checks, the weight per foot, the ratio and the headline all describe what is built. Returns `d` itself when
  * there is nothing to change.
  */
-export function withBuiltPost(d: WallDesign, input: WallInput, built: { section: string; gravityLabel: string }, windPressurePsf?: number | null): WallDesign {
+export function withBuiltAssembly(d: WallDesign, input: WallInput, built: BuiltSpec, windPressurePsf?: number | null): WallDesign {
   const p = windPressurePsf ?? 0;
   const sheathed = input.postBeam.sheathing === 'sheathed';
   const wind = p > 0 && sheathed ? { pressurePsf: p, tributary: input.postBeam.postSpacing } : undefined;
-  const note = ` The post is set by the knee-braced frames (see Lateral): gravity alone would need ${built.gravityLabel}.`;
+  const sentence = (post: boolean, beam: boolean): string => {
+    const parts: string[] = [];
+    if (post) parts.push(`post is set by the knee-braced frames (see Lateral): gravity alone would need ${built.gravityLabel}`);
+    if (beam) parts.push(`beam is set by the knee-braced frames (see Lateral): gravity alone would need ${built.beam!.gravityLabel}`);
+    return parts.map((t) => ` The ${t}.`).join('');
+  };
   if (d.steelPostBeam?.recommended) {
     const sd = d.steelPostBeam;
     const rec = sd.recommended!;
     const post = steelPostCandidates(sd.input.steel.grade).find((x) => x.label === built.section);
-    if (!post || post.id === rec.assembly.post.id) return d;
-    const a = evaluateSteelAssembly(rec.beam, post, sd.load, sd.input, wind);
-    const row = { beam: rec.beam, assembly: a, ok: a.ok };
-    const swap = (r: typeof rec): typeof rec => (r.beam.id === rec.beam.id ? row : r);
-    const steel: SteelPostBeamDesign = { ...sd, recommended: row, rows: sd.rows.map(swap), bestByKind: { ...(sd.bestByKind.hss ? { hss: swap(sd.bestByKind.hss) } : {}), ...(sd.bestByKind.w ? { w: swap(sd.bestByKind.w) } : {}) }, posts: sd.posts.map((x) => (x.post.id === post.id ? a : x)) };
-    return { ...d, steelPostBeam: steel, summary: steelSummary(steel) + note, ok: row.ok };
+    const beamRow = built.beam ? sd.rows.find((r) => r.beam.label === built.beam!.label) : undefined;
+    const newPost = !!post && post.id !== rec.assembly.post.id;
+    const newBeam = !!beamRow && beamRow.beam.id !== rec.beam.id;
+    if (!newPost && !newBeam) return d;
+    const beam = newBeam ? beamRow!.beam : rec.beam;
+    const usePost = newPost ? post! : rec.assembly.post;
+    const a = evaluateSteelAssembly(beam, usePost, sd.load, sd.input, wind);
+    const row = { beam, assembly: a, ok: a.ok };
+    const swap = (r: typeof rec): typeof rec => (r.beam.id === beam.id ? row : r);
+    const steel: SteelPostBeamDesign = {
+      ...sd,
+      recommended: row,
+      rows: sd.rows.map(swap),
+      bestByKind: { ...(sd.bestByKind.hss ? { hss: swap(sd.bestByKind.hss) } : {}), ...(sd.bestByKind.w ? { w: swap(sd.bestByKind.w) } : {}) },
+      posts: newBeam ? sd.posts.map((x) => evaluateSteelAssembly(beam, x.post, sd.load, sd.input, wind)) : sd.posts.map((x) => (x.post.id === usePost.id ? a : x)),
+    };
+    return { ...d, steelPostBeam: steel, summary: steelSummary(steel) + sentence(newPost, newBeam), ok: row.ok };
   }
   if (d.postBeam?.recommended) {
     const pd = d.postBeam;
     const rec = pd.recommended!;
     const post = postSectionsFor(pd.input.postSpecies).find((x) => x.label === built.section);
-    if (!post || post.id === rec.assembly.post.id) return d;
-    const a = evaluateAssembly(rec.beam, post, pd.load, pd.input, wind);
-    const row = { beam: rec.beam, assembly: a, ok: a.ok };
-    const swap = (r: typeof rec): typeof rec => (r.beam.id === rec.beam.id ? row : r);
+    const beamRow = built.beam ? pd.rows.find((r) => r.beam.label === built.beam!.label) : undefined;
+    const newPost = !!post && post.id !== rec.assembly.post.id;
+    const newBeam = !!beamRow && beamRow.beam.id !== rec.beam.id;
+    if (!newPost && !newBeam) return d;
+    const beam = newBeam ? beamRow!.beam : rec.beam;
+    const usePost = newPost ? post! : rec.assembly.post;
+    const a = evaluateAssembly(beam, usePost, pd.load, pd.input, wind);
+    const row = { beam, assembly: a, ok: a.ok };
+    const swap = (r: typeof rec): typeof rec => (r.beam.id === beam.id ? row : r);
     const best: PostBeamDesign['bestByMaterial'] = {};
     for (const [k, v] of Object.entries(pd.bestByMaterial) as [keyof PostBeamDesign['bestByMaterial'], typeof rec][]) best[k] = swap(v);
-    const wood: PostBeamDesign = { ...pd, recommended: row, rows: pd.rows.map(swap), bestByMaterial: best, posts: pd.posts.map((x) => (x.post.id === post.id ? a : x)) };
-    return { ...d, postBeam: wood, summary: postBeamSummary(wood) + note, ok: row.ok };
+    const wood: PostBeamDesign = {
+      ...pd,
+      recommended: row,
+      rows: pd.rows.map(swap),
+      bestByMaterial: best,
+      posts: newBeam ? pd.posts.map((x) => evaluateAssembly(beam, x.post, pd.load, pd.input, wind)) : pd.posts.map((x) => (x.post.id === usePost.id ? a : x)),
+    };
+    return { ...d, postBeam: wood, summary: postBeamSummary(wood) + sentence(newPost, newBeam), ok: row.ok };
   }
   return d;
+}
+
+/** The post only: `withBuiltAssembly` without a beam (the older name). */
+export function withBuiltPost(d: WallDesign, input: WallInput, built: { section: string; gravityLabel: string }, windPressurePsf?: number | null): WallDesign {
+  return withBuiltAssembly(d, input, built, windPressurePsf);
 }

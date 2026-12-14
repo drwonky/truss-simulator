@@ -248,7 +248,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
         buildingError = (e as Error).message;
       }
     }
-    wallsPanel.setBuiltPost(building?.post?.upsized ? { section: building.post.section, gravityLabel: building.post.gravityLabel } : null);
+    wallsPanel.setBuiltPost(building?.assembly?.upsized ? building.assembly.spec : null);
     view3d.setBuildingExtras(building?.extras ?? null);
     view3d.setSeismicResponse(building?.response ?? null);
     drawBuilding();

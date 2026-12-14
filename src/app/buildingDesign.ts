@@ -13,10 +13,10 @@ import type { BuildingExtras } from '@/render3d/sceneModel';
 import type { BuildingGeometry, LoadVector, LoadsByType } from '@/building/contract';
 import { designConnectors, type ConnectorDesign, type ConnectorOptions, type TrussBearing, type WoodSpecies } from '@/building/connectors';
 import { designFoundation, normalizeFoundationInput, type FoundationInput, type FoundationResult } from '@/building/foundation';
-import { designLateralSystem, type LateralDesign } from '@/building/lateral';
+import { designLateralSystem, lateralInputOf, type LateralDesign } from '@/building/lateral';
 import { postSectionsFor } from '@/design/walls/posts';
 import { steelBaseChoice, steelPostCandidates } from '@/design/walls/steelPostBeam';
-import { defaultWallInput, wallLoads, type WallDesign, type WallInput } from '@/design/walls';
+import { defaultWallInput, wallLoads, type BuiltSpec, type WallDesign, type WallInput } from '@/design/walls';
 import { defaultLateralInput, type LateralInput } from '@/loads';
 import type { TrussModel } from '@/model/types';
 import { postBeamDims } from '@/building/wallPlane';
@@ -45,6 +45,10 @@ export interface BuildingDesign {
   foundationInput: FoundationInput;
   /** The post the building is built with (one answer for the Walls tab, the report and the 3D view). */
   post: BuiltPost | null;
+  /** The beam the building is built with (one answer, with the post: the Walls tab, the report and the 3D view). */
+  beam: BuiltBeam | null;
+  /** The post and the beam together, with what `withBuiltAssembly` needs; null for stud walls. */
+  assembly: BuiltAssembly | null;
   /** Everything the 3D view draws of the building design. */
   extras: BuildingExtras;
   /** Roof seismic response for the shake animation; null when seismic is off. */
@@ -67,8 +71,34 @@ export interface BuiltPost {
   text: string;
 }
 
+/** The beam of the long walls as it is built: the gravity beam of the wall design, or the heavier one the knee-braced frames need. */
+export interface BuiltBeam {
+  /** Label of the beam that is built, e.g. 'HSS 2x6x12ga'. */
+  label: string;
+  /** Width across the wall and depth, in, and weight, plf. */
+  b: number;
+  d: number;
+  plf: number;
+  gravityLabel: string;
+  /** True when the lateral design replaced the gravity beam with a heavier one. */
+  upsized: boolean;
+  /** One line for the Walls tab and the report. */
+  text: string;
+}
+
+/** The post and the beam that are built. */
+export interface BuiltAssembly {
+  post: BuiltPost;
+  beam: BuiltBeam;
+  /** True when the post or the beam differs from the gravity design's. */
+  upsized: boolean;
+  /** What `withBuiltAssembly` needs to show the wall design on the built post and beam. */
+  spec: BuiltSpec;
+}
+
 /**
- * The one answer to 'which post is built': every consumer (the Walls tab, the report, the 3D view, the base plates) reads this.
+ * The one answer to 'which post and beam are built': `builtAssembly`. The post alone is `builtPost`.
+ * The post: every consumer: every consumer (the Walls tab, the report, the 3D view, the base plates) reads this.
  * With wind or seismic on, the knee-braced frames may need a post larger than the gravity design's; with both off the gravity post is built.
  */
 export function builtPost(wd: WallDesign | null, lateral: LateralDesign | null, walls: WallInput): BuiltPost | null {
@@ -86,6 +116,30 @@ export function builtPost(wd: WallDesign | null, lateral: LateralDesign | null, 
     ? `Post: ${label} (gravity alone needs ${gravityLabel}; the knee-braced frames need ${label} for racking and the brace connections; see Lateral).`
     : `Post: ${label}${frame ? ' (the gravity post also passes the knee-braced frames)' : ''}.`;
   return { label, t: size.t, w: size.w, gravityLabel, upsized, section: frame?.framePost ?? '', text };
+}
+
+/**
+ * The one answer to 'which post and beam are built': every consumer (the Walls tab, the report, the 3D view, the base plates, the beam connection) reads this.
+ * With wind or seismic on, the knee-braced frames may need a post larger and a beam heavier than the gravity design's; with both off the gravity ones are built.
+ */
+export function builtAssembly(wd: WallDesign | null, lateral: LateralDesign | null, walls: WallInput): BuiltAssembly | null {
+  const post = builtPost(wd, lateral, walls);
+  if (!post || !wd) return null;
+  const rec = wd.postBeam?.recommended?.assembly.beam ?? wd.steelPostBeam?.recommended?.assembly.beam ?? null;
+  const gb = postBeamDims(wd, walls);
+  const gLabel = rec?.label ?? 'the gravity beam';
+  const gPlf = wd.postBeam?.recommended ? wd.postBeam.recommended.assembly.beam.weight * 12 : (wd.steelPostBeam?.recommended?.assembly.beam.weightPlf ?? 0);
+  const frame = lateral?.frameBeam && lateral.frameBeamSize ? lateral : null;
+  const upsized = !!frame && frame.frameBeamChanged;
+  const label = upsized ? frame!.frameBeam! : gLabel;
+  const size = upsized ? frame!.frameBeamSize! : { b: gb.beamB, d: gb.beamD };
+  const plf = upsized ? (frame!.frameBeamPlf ?? gPlf) : gPlf;
+  const text = upsized
+    ? `Beam: ${label} (gravity alone needs ${gLabel}; the knee-braced frames need ${label} for the brace moment on top of the gravity bending; see Lateral).`
+    : `Beam: ${label}${frame ? ' (the gravity beam also passes the knee-braced frames)' : ''}.`;
+  const beam: BuiltBeam = { label, b: size.b, d: size.d, plf, gravityLabel: gLabel, upsized, text };
+  const spec: BuiltSpec = { section: post.section, gravityLabel: post.gravityLabel, ...(upsized ? { beam: { label, gravityLabel: gLabel } } : {}) };
+  return { post, beam, upsized: post.upsized || upsized, spec };
 }
 
 /** The nominal wind pressure on the wall (psf) for the studs and posts, or null when wind is off. Needs the geometry only, not the wall design. */
@@ -192,9 +246,16 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
 
   // The post and beam eave height includes the designed beam depth (the demand above used the plain post height: the difference is a few inches).
   const beamDepth = walls.option === 'postBeam' ? (wd?.postBeam?.recommended?.assembly.beam.d ?? wd?.steelPostBeam?.recommended?.assembly.beam.d ?? 0) : 0;
-  const geometry: BuildingGeometry = beamDepth > 0 ? { ...resolved.geometry, eaveHeight: resolved.geometry.eaveHeight + beamDepth, ridgeHeight: resolved.geometry.ridgeHeight + beamDepth } : resolved.geometry;
+  const geometry0: BuildingGeometry = beamDepth > 0 ? { ...resolved.geometry, eaveHeight: resolved.geometry.eaveHeight + beamDepth, ridgeHeight: resolved.geometry.ridgeHeight + beamDepth } : resolved.geometry;
 
-  const lateral = designLateralSystem({ geometry, demand: resolved.demand, walls, wallDesign: wd });
+  // The wind drift limit h / N is a Loads tab input; the walls input carries the older place of it.
+  const driftRatio = input.lateral?.windDriftRatio ?? walls.lateral?.windDriftRatio;
+  const wallsL: WallInput = driftRatio !== undefined ? { ...walls, lateral: { ...lateralInputOf(walls), windDriftRatio: driftRatio } } : walls;
+  const lateral = designLateralSystem({ geometry: geometry0, demand: resolved.demand, walls: wallsL, wallDesign: wd });
+  // A heavier beam of the knee-braced frames changes the depth the post height carries up to the eave (the connectors and the foundation see the built eave).
+  const built = builtAssembly(wd, lateral, walls);
+  const dDepth = built?.beam.upsized ? built.beam.d - beamDepth : 0;
+  const geometry: BuildingGeometry = dDepth !== 0 ? { ...geometry0, eaveHeight: geometry0.eaveHeight + dDepth, ridgeHeight: geometry0.ridgeHeight + dDepth } : geometry0;
   const bearings = trussBearingsOf(run, truss, geometry);
   const opts = connectorOptions(walls, { ...resolved, geometry }, lateral, wd, fdnInput);
   // Tube piers: the anchors' edge distance is half the form diameter. A fixed diameter is used as it is; otherwise the smallest edge distance
@@ -214,9 +275,10 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
   // Truss ties have no base reaction: give the 3D view a point for each bearing so it can place them.
   const tiePoints = bearings.map((b) => ({ id: b.id, x: b.x, y: b.y, kind: 'post' as const, loads: {} }));
   const eb = lateral.gableEnd?.beam;
-  const post0 = builtPost(wd, lateral, walls);
+  const post0 = built?.post ?? null;
   const extras: BuildingExtras = {
     ...(walls.option === 'postBeam' && post0 ? { framePost: { t: post0.t, w: post0.w } } : {}),
+    ...(walls.option === 'postBeam' && built?.beam.upsized ? { frameBeam: { b: built.beam.b, d: built.beam.d } } : {}),
     ...(eb ? { endBeam: { width: eb.b, depth: eb.d, steel: eb.kind === 'steel' } } : {}),
     footings: foundation.shapes,
     reveal: foundation.input.reveal,
@@ -226,5 +288,5 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
   };
   const response = seismic ? { periodS: lateral.response.periodS, driftIn: lateral.response.driftIn } : null;
   const post = post0;
-  return { resolved: { ...resolved, geometry }, lateralOn, lateral, bearings, connectors, foundation, foundationInput: fdnInput, post, extras, response };
+  return { resolved: { ...resolved, geometry }, lateralOn, lateral, bearings, connectors, foundation, foundationInput: fdnInput, post, beam: built?.beam ?? null, assembly: built, extras, response };
 }

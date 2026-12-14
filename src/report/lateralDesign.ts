@@ -62,7 +62,7 @@ export function lateralReportBlocks(d: LateralDesign): ReportBlock[] {
       id: 'lateral-shearwalls',
       title: 'Shear walls (SDPWS 2021)',
       columns: [{ label: 'Wall line' }, { label: 'Full-height length', align: 'right' }, { label: 'Edge nailing', align: 'right' }, { label: 'v nominal', align: 'right' }, { label: 'Allowable seismic / wind', align: 'right' }, { label: 'Unit shear seismic / wind', align: 'right' }, { label: 'Drift', align: 'right' }, { label: 'Result', align: 'center' }],
-      rows: d.shearWalls.map((w) => [w.name, ft(w.effectiveLength), `${w.nailSpacing} in`, plf(w.vNominal), `${plf(w.allowableSeismic)} / ${plf(w.allowableWind)}`, `${plf(w.vSeismic)} / ${plf(w.vWind)}`, w.drift ? `${inch(w.drift.deltaX)} of ${inch(w.drift.allowable)}` : `wind ${inch(w.windDrift)}`, okText(w.ok)]),
+      rows: d.shearWalls.map((w) => [w.name, ft(w.effectiveLength), `${w.nailSpacing} in`, plf(w.vNominal), `${plf(w.allowableSeismic)} / ${plf(w.allowableWind)}`, `${plf(w.vSeismic)} / ${plf(w.vWind)}`, w.drift ? `${inch(w.drift.deltaX)} of ${inch(w.drift.allowable)}` : `${inch(w.windDrift)} under strength-level wind (reference)`, okText(w.ok)]),
       status: d.shearWalls.map((w): RowStatus => (w.ok ? undefined : 'fail')),
     });
     for (const w of d.shearWalls) {
@@ -71,15 +71,19 @@ export function lateralReportBlocks(d: LateralDesign): ReportBlock[] {
     }
   } else {
     if (d.framePost) blocks.push({ kind: 'paragraph', text: `Posts: ${d.framePost}${d.fixedPost ? ' (fixed by the user)' : ''}.` });
+    if (d.frameBeam) blocks.push({ kind: 'paragraph', text: `Beams: ${d.frameBeam}${d.frameBeamPlf ? ` (${trimNumber(d.frameBeamPlf, 1)} plf)` : ''}${d.frameBeamChanged ? ', heavier than the gravity beam of Walls & Beams (see the notes)' : ''}.` });
     if (d.fixedPost) blocks.push({ kind: 'paragraph', style: d.fixedPost.ok ? 'note' : 'fail', text: d.fixedPost.note });
     blocks.push({
       kind: 'table',
       id: 'lateral-frames',
       title: 'Knee-braced frames',
-      columns: [{ label: 'Wall line' }, { label: 'Brace' }, { label: 'Brace force (ASD)', align: 'right' }, { label: 'Frame / portal per lb', align: 'right' }, { label: 'Drift', align: 'right' }, { label: 'Result', align: 'center' }],
-      rows: d.frames.map((f) => [f.name, f.brace.label, `${lb(f.brace.force)} (${f.brace.combo})`, `${trimNumber(f.analysis.braceForce, 3)} / ${trimNumber(f.portalBraceForce, 3)}`, f.drift ? `${inch(f.drift.deltaX)} of ${inch(f.drift.allowable)}` : `wind ${inch(f.windDrift)}`, okText(f.ok)]),
+      columns: [{ label: 'Wall line' }, { label: 'Brace' }, { label: 'Brace force (ASD)', align: 'right' }, { label: 'Frame / portal per lb', align: 'right' }, { label: 'Drift (seismic; wind at strength level for reference)', align: 'right' }, { label: 'Result', align: 'center' }],
+      rows: d.frames.map((f) => [f.name, f.brace.label, `${lb(f.brace.force)} (${f.brace.combo})`, `${trimNumber(f.analysis.braceForce, 3)} / ${trimNumber(f.portalBraceForce, 3)}`, f.drift ? `${inch(f.drift.deltaX)} of ${inch(f.drift.allowable)}` : `${inch(f.windDrift)} under strength-level wind (reference)`, okText(f.ok)]),
       status: d.frames.map((f): RowStatus => (f.ok ? undefined : 'fail')),
     });
+    for (const f of d.frames) {
+      if (f.serviceDrift) blocks.push({ kind: 'paragraph', style: f.serviceDrift.ok ? 'note' : 'fail', text: `${f.name}: ${f.serviceDrift.text}` });
+    }
     for (const f of d.frames) {
       blocks.push(checksTable(`lateral-fr-${f.line}`, `${f.name}: checks`, f.items));
       if (f.gusset.length) blocks.push({ kind: 'list', items: f.gusset.map((g) => `Brace end: ${g}`) });

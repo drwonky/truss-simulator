@@ -135,6 +135,8 @@ export interface BuildingExtras {
   framePost?: { t: number; w: number };
   /** The gable end beam (post and beam); absent: the long-wall beam section is used, and the beam is drawn only when the gable walls have posts. */
   endBeam?: EndBeamSpec;
+  /** The long wall beam the design ends up with when it is not the beam of the wall design (the knee-braced frames upsized it): width across the wall and depth, in. Absent: the beam of the wall design. */
+  frameBeam?: { b: number; d: number };
   footings?: FootingShape[];
   /** Top of the concrete above the finished grade, in (the foundation setting): the grade plane is drawn this far below z = 0. */
   reveal?: number;
@@ -238,6 +240,8 @@ interface Layout {
   wt: number;
   stud: StudWallSpec | null;
   pb: PostBeamSpec | null;
+  /** How much deeper the built beam is than the beam the building geometry was made with, in: the eave and everything above it rise by it (the posts keep their height). */
+  beamExtra: number;
   /** Post / stud centre positions along y for the long walls. */
   longYs: number[];
   /** Post / stud centre positions along x for the end walls (corner ones included). */
@@ -248,13 +252,14 @@ function layoutOf(input: SceneInput): Layout {
   const b = input.building;
   if (b.wallSystem === 'stud-sheathed') {
     const stud = input.stud ?? DEFAULT_STUD;
-    return { wt: stud.depth, stud, pb: null, longYs: evenPositions(b.length, stud.spacing, stud.thickness / 2), endXs: evenPositions(b.span, stud.spacing, stud.thickness / 2) };
+    return { wt: stud.depth, stud, pb: null, beamExtra: 0, longYs: evenPositions(b.length, stud.spacing, stud.thickness / 2), endXs: evenPositions(b.span, stud.spacing, stud.thickness / 2) };
   }
   const base = input.postBeam ?? (b.wallMaterial === 'steel' ? DEFAULT_POST_BEAM_STEEL : DEFAULT_POST_BEAM_WOOD);
   const fp = input.extras?.framePost;
-  const pb = fp ? { ...base, postT: fp.t, postW: fp.w } : base;
+  const fb = input.extras?.frameBeam;
+  const pb = { ...base, ...(fp ? { postT: fp.t, postW: fp.w } : {}), ...(fb ? { beamB: fb.b, beamD: fb.d } : {}) };
   const ps = b.postSpacing && b.postSpacing > 0 ? b.postSpacing : 96;
-  return { wt: wallThickness(pb), stud: null, pb, longYs: evenPositions(b.length, ps, pb.postW / 2), endXs: [] };
+  return { wt: wallThickness(pb), stud: null, pb, beamExtra: fb ? fb.d - base.beamD : 0, longYs: evenPositions(b.length, ps, pb.postW / 2), endXs: [] };
 }
 
 /* ------------------------------------------------------------------ */
@@ -334,7 +339,7 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   const b = input.building;
   const lay = layoutOf(input);
   const wt = lay.wt;
-  const eave = b.eaveHeight;
+  const eave = b.eaveHeight + lay.beamExtra;
   const items: SceneItem[] = [];
   const counts: SceneCounts = { trusses: 0, studs: 0, posts: 0, footings: 0, connectors: 0, connectorsSkipped: 0 };
 

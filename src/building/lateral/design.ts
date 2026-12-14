@@ -556,7 +556,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
           }
           run.lateral.push({ line: l, E: d.E, W: d.W, points: analysis.base.map((b) => ({ s: pos[Math.round(b.s / bayWidth)] ?? b.s, h: b.h, v: b.v, kind: 'post' as const })), sillAsLine: false });
           // The members of this line as the 3D view draws them: the braces and their plates are in the plane through their centre lines.
-          const dims = postBeamDims(wd, walls, fmu.post.wood ? { t: fmu.post.wood.t, w: fmu.post.wood.w } : { t: fmu.post.steel!.H, w: fmu.post.steel!.H });
+          const dims = postBeamDims(wd, walls, fmu.post.wood ? { t: fmu.post.wood.t, w: fmu.post.wood.w } : { t: fmu.post.steel!.H, w: fmu.post.steel!.H }, fmu.beamInfo ? { b: fmu.beamInfo.b, d: fmu.beamInfo.d } : null);
           // Outside faces of the posts and of the beams are flush at the corners, so the posts and the beams have different centre lines when their sizes differ.
           // The braces and their plates are drawn on the centre plane of the BEAM they frame into; the foot of the brace lands within the face of the post
           // (the offset is held within the post when the beam is wider than the post; the eccentricity to the centre of the post is (post - beam) / 2).
@@ -656,7 +656,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
         notes.push(`Beams: gravity ${fm.beamInfo.label}; the frames need ${bi.label} (${trimNumber(bi.plf, 1)} plf, the gravity beam is ${trimNumber(fm.beamInfo.plf, 1)} plf): the knee brace moment on top of the gravity bending overstresses the gravity beam of the long walls, and the next heavier beam that passes the gravity checks was used (before a heavier post).`);
       }
       {
-        const pd = postBeamDims(wd, walls, framePostSize);
+        const pd = postBeamDims(wd, walls, framePostSize, frameBeamSize);
         const eccLong = Math.abs(pd.postT - pd.beamB) / 2;
         if (eccLong > 1e-6) notes.push(`The outside faces of the posts and the beams are flush at the corners, so a ${trimNumber(pd.postT, 2)} in post and a ${trimNumber(pd.beamB, 2)} in beam have centre lines ${trimNumber(eccLong, 2)} in apart. The knee braces and their plates are drawn and designed on the centre plane of the beam; the foot of the brace is ${trimNumber(eccLong, 2)} in off the centre of the post, within its face. That eccentricity (brace force component x ${trimNumber(eccLong, 2)} in, a small out-of-plane moment on the post) is not included in the post checks.`);
       }

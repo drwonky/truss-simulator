@@ -86,3 +86,22 @@ describe('wind and seismic sections of the Loads tab', () => {
     expect(labelled('wind', 'Basic wind speed V (mph)').value).toBe('99');
   });
 });
+
+describe('wind drift limit h / N', () => {
+  it('defaults to 400, edits call back, and the input round trips through setInput and getLateral', () => {
+    const onLateralChange = vi.fn();
+    const p = createLoadsPanel(host, { inputs: [], snowRegions: [], onChange: () => undefined, lateral: defaultLateralInput(), onLateralChange });
+    check('wind-enabled').click();
+    const f = labelled('wind', 'Wind drift limit h / (service wind drift of the knee-braced frames, a warning only; 400 to 600 is usual)');
+    expect(f.value).toBe('400');
+    f.value = '600';
+    f.dispatchEvent(new Event('input'));
+    expect((onLateralChange.mock.lastCall?.[0] as LateralInput).windDriftRatio).toBe(600);
+    expect(p.getLateral()!.windDriftRatio).toBe(600);
+    const saved = p.getLateral()!;
+    p.setLateral(defaultLateralInput());
+    expect(p.getLateral()!.windDriftRatio).toBe(400);
+    p.setLateral(saved);
+    expect(labelled('wind', 'Wind drift limit h / (service wind drift of the knee-braced frames, a warning only; 400 to 600 is usual)').value).toBe('600');
+  });
+});

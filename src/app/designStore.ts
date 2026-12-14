@@ -248,6 +248,7 @@ function normalizeLateral(raw: Record<string, unknown>, notices: string[]): Late
   if (!(e.SD1 >= 0)) e.SD1 = d.seismic.SD1;
   if (!(e.TL > 0)) e.TL = d.seismic.TL;
   if (!(e.S1 >= 0)) e.S1 = d.seismic.S1;
+  if (!(typeof out.windDriftRatio === 'number' && out.windDriftRatio > 0)) out.windDriftRatio = d.windDriftRatio!;
   return out;
 }
 

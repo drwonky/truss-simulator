@@ -245,7 +245,7 @@ describe('3D scene: post and beam end walls', () => {
       // The braces are drawn in the plane through the centre lines of the posts and the beam, not on the outside face (y = 0).
       const plane = bracing.filter((e) => e.kind === 'knee-brace' && e.points.every((q) => Math.abs(q.y - e.points[0]!.y) < 1e-6));
       expect(plane.length).toBeGreaterThan(0);
-      expect(plane.some((e) => e.points[0]!.y > 1 && e.points[0]!.y < 12)).toBe(true);
+      expect(plane.some((e) => e.points[0]!.y > 0.5 && e.points[0]!.y < 12)).toBe(true);
       expect(bracing.some((e) => e.kind === 'knee-brace' && e.points.every((q) => q.y === 0))).toBe(false);
       for (const e of bracing) {
         if (e.kind === 'knee-brace' || e.kind === 'x-brace') for (const q of e.points) expect(near(q, 1.5), `${e.id} endpoint (${q.x}, ${q.y}, ${q.z})`).toBe(true);
