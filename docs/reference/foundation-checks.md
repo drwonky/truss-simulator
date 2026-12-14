@@ -20,6 +20,21 @@ Loads arrive unfactored by ASCE 7 type (D, L, Lr, S, W, E) with fz positive up. 
 
 Strength combinations (ASCE 7-22 2.3.1, 2.3.6) for the concrete: 1.4D; 1.2D + 1.6L + 0.5(Lr or S); 1.2D + 1.6(Lr or S) + L; 1.2D + W + L + 0.5(Lr or S); (1.2 + 0.2 SDS) D + E + L + 0.2S; 0.9D + W; (0.9 - 0.2 SDS) D + E. Concrete is designed for the net soil pressure of the factored structure loads (footing and soil weight neglected).
 
+## Footing minimums and plain concrete pads
+
+| Item | IRC set | ACI set |
+|---|---|---|
+| Footing thickness | 6 in, IRC 2024 R403.1.1 | 8 in, ACI 318-19 plain concrete minimum |
+| Footing width | 12 in | 12 in |
+| Projection | at least 2 in, not more than the thickness | same |
+| Stem wall | 6 in, R404.1 | 8 in |
+
+Plain concrete footing (ACI 318-19 Chapter 14, phi 0.60): flexure phi Mn = 0.60 x 5 lambda sqrt(fc') Sm; one-way shear phi Vn = 0.60 (4/3) lambda sqrt(fc') b h; two-way shear at h/2 from the loaded area, phi (4/3) lambda sqrt(fc') bo h (conservative: the code expression for a square loaded area is larger); the thickness used in these is h - 2 in for concrete cast against soil. The plain pad is not used when a reinforced pad is smaller or when the projection exceeds the thickness. In SDC C to F isolated plain footings are allowed only with the projection at most the thickness (IBC 2024 1905.6.2 item 2); a continuous plain footing needs 2 continuous #4 bars (item 3).
+
+Reinforced pad: bars #3 to #6, straight (ACI 25.4.2.3) or with a 90 degree standard hook, ldh = fy / (50 lambda sqrt(fc')) db, not less than 8 db and 6 in (the ACI 318-14 25.4.3.1 form without the 0.7 cover factor, conservative against 318-19), tail 12 db. Smallest pad: pedestal plus 2 in projection each side, at least 12 in. The pedestal is the post base footprint plus 3 in edge each side (at least 8 in), and a plain pedestal is at most 3 times its least dimension tall.
+
+The "Size set by" text is built by trying the next smaller plan size (2 in), then the next thinner slab, and naming the failing check with the largest ratio; if only a minimum fails, the minimum is named.
+
 ## Strip footing (stud walls)
 
 | Check | Section | Equation |
@@ -48,11 +63,33 @@ Strength combinations (ASCE 7-22 2.3.1, 2.3.6) for the concrete: 1.4D; 1.2D + 1.
 
 ## Development length
 
-For a straight deformed bar in tension (ACI 318-19 25.4.2.3, not less than 12 in, 25.4.2.1) with Grade 60, uncoated, bottom bars (psi_t = psi_e = psi_g = 1.0): ld = fy / (25 lambda sqrt(fc')) db for #6 and smaller, fy / (20 lambda sqrt(fc')) db for #7 and larger, when the clear spacing is at least 2 db and the cover at least db; 3/50 and 3/40 of the same otherwise. A #4 needs 21.9 in at 3000 psi, 19.0 in at 4000 psi and 17.0 in at 5000 psi. The length is reduced by the ratio of the steel required for flexure to the steel provided where the minimum steel governs (25.4.10.1), but not below 12 in. It is measured from the pedestal or stem face to the bar end less 3 in cover. Hooks are not used, so a small pad is never smaller than the face plus 2 x (12 + 3) in.
+For a straight deformed bar in tension (ACI 318-19 25.4.2.3, not less than 12 in, 25.4.2.1) with Grade 60, uncoated, bottom bars (psi_t = psi_e = psi_g = 1.0): ld = fy / (25 lambda sqrt(fc')) db for #6 and smaller, fy / (20 lambda sqrt(fc')) db for #7 and larger, when the clear spacing is at least 2 db and the cover at least db; 3/50 and 3/40 of the same otherwise. A #4 needs 21.9 in at 3000 psi, 19.0 in at 4000 psi and 17.0 in at 5000 psi. The length is reduced by the ratio of the steel required for flexure to the steel provided where the minimum steel governs (25.4.10.1), but not below 12 in. It is measured from the pedestal or stem face to the bar end less 3 in cover. Pads may use a standard hook (see above), so a small pad is not forced to the full straight length.
 
-## Grade beam
+## Continuous footing with stem wall
 
-The beam bears on the soil, loaded upward by a uniform reaction (all post loads divided by the beam length, ends extending 12 in past the end posts), and supported by the posts. Moment Mu = wu ln^2 / 10 at the posts and between them (ACI 318-19 6.5.2, wu ln^2 / 8 for a single span), shear Vu = 1.15 wu ln / 2 less wu d at d from the post face. Minimum flexural steel is the larger of 3 sqrt(fc') bw d / fy and 200 bw d / fy (9.6.1.2), the same steel top and bottom. Stirrups are #3 closed: Vc = 2 lambda sqrt(fc') bw d (22.5.5.1), Vs = Av fyt d / s, Vs <= 8 sqrt(fc') bw d (22.5.1.2), Av/s >= the larger of 0.75 sqrt(fc') bw / fyt and 50 bw / fyt (9.6.3.4), s <= min(d/2, 24 in) or min(d/4, 12 in) when Vs > 4 sqrt(fc') bw d (9.7.6.2.2). In SDC D, E and F the grade beam tie provisions of 18.13.3 are applied: smallest dimension at least ln / 20 (at most 18 in) and closed ties at the smaller of half the smallest dimension and 12 in. The beam is the simpler model the task allowed: a beam on soil, not a beam spanning between piers, and base moments are not carried into it.
+An inverted T along a line of posts: slab b x t, stem bw x (H - t). The Winkler model uses Euler-Bernoulli elements (at most 8 in long, nodes at the posts) on springs of stiffness kb = ks b per unit length, ks the modulus of subgrade reaction (default 0.0212 pci per psf of allowable bearing, which is Bowles' 40 x 3 x qa: 63.5 pci at 3,000 psf), EI = 0.5 Ec Ig with Ec = 57,000 sqrt(fc') (cracked-section allowance) on the T section. A spring that would be pulled up is removed and the beam re-solved (tension-free). Loads: the posts per load combination, the footing weight as a uniform load with the combination's dead load factor.
+
+- **Bearing**: the largest spring reaction over b, plus the tilt from the lateral load across the line (eccentricity (V H + M) / P at each post, the kern rule of the pad); against qa for the ASD combinations.
+- **Uplift and sliding**: whole line, net up force against dFac x the footing weight; the lateral load along the line against friction plus passive on the end faces, as for the strip.
+- **Flexure and shear**: the Winkler moment and shear envelopes under the strength combinations (the factored post loads); shear at d from the post face; positive moment with the bottom bars and the stem in compression, negative moment (over the posts and over uplift) with the top bars and the slab in compression, minimum steel 3 sqrt(fc') bw d / fy and 200 bw d / fy (9.6.1.2).
+- **Slab**: the cantilever beyond the stem (plain when it can be, with the 2 in thickness reduction, or transverse #3-#6 bars).
+- **Stirrups**: #3 closed, Vc = 2 lambda sqrt(fc') bw d, Vs = Av fyt d / s, Vs <= 8 sqrt(fc') bw d, minimum Av/s (9.6.3.4), maximum spacing min(d/2, 24 in) or min(d/4, 12 in) when Vs > 4 sqrt(fc') bw d (9.7.6.2.2).
+- **Longitudinal bars**: at least 2 #4 continuous top and bottom (IRC R403.1.3, IBC 1905.6.2 item 3), #4 to #7.
+- **Footing tie**: in SDC D to F the continuous footing is the tie of ASCE 7-22 12.13; the ACI 318-19 18.13.3 limits are applied (smallest dimension at least ln / 20, at most 18 in; closed ties at the smaller of half the smallest dimension and 12 in).
+- **Search**: width (2 in steps), stem width, total depth (1 in steps to 36 in, 2 in steps to 60 in, from the frost and anchor minimum) for the smallest concrete volume plus 150 in3 per pound of bar; a width that fails bearing, sliding or uplift with a deep footing is skipped.
+
+## Tube piers
+
+- **End bearing**: (P + dFac W) / A <= qa, A the circle of the form (straight pier) or the pad. A pier on a pad: the pad is designed by the pad solver with a round pedestal of the form diameter.
+- **Uplift**: net up force <= dFac x pier weight (+ pad weight, soil wedge if enabled) + skin friction x pi D x (depth - frost depth) (skin friction off by default).
+- **Lateral, free top** (IBC 2024 1807.3.2.1): A = 2.34 P / (S1 b), d = 0.5 A {1 + [1 + 4.36 h / A]^0.5}, P the lateral force, h the height of the force above grade, b the diameter, S1 the allowable lateral soil pressure at one-third of the embedment depth (lateral bearing x d / 3, Table 1806.2); solved for d.
+- **Lateral, constrained at grade** (1807.3.2.2): d^2 = 4.25 P h / (S3 b), S3 the pressure at the depth d (lateral bearing x d), so d = (4.25 P h / (p b))^(1/3).
+- **Moment in the pier**: P (h + 2 z0 / 3), z0 = sqrt(2 P / (p b)) the depth of zero shear; the pier is a column of diameter D with the post axial force and this moment (or the base moment).
+- **Column**: a round tied column, strain compatibility with a rectangular stress block (beta1, 22.2.2.4.3), the bars evenly spaced on a circle, phi from the net tensile strain (21.2.2: 0.65 to 0.90), 60 neutral axis depths, phi Pn max = 0.80 x 0.65 P0. Uplift uses phi 0.90 fy As.
+- **Plain pier**: phi Pn = 0.60 x 0.60 fc' Ag [1 - (lc / 32 h)^2], phi Mn = 0.60 x 5 lambda sqrt(fc') Sm, height at most 3 times the diameter.
+- **Reinforcement**: at least 4 bars, As >= 0.005 Ag, clear spacing at least the larger of 1.5 in and 1.5 db (25.8.1), ties #3 to 20 in forms and #4 above (SDC D to F), spacing at most the smaller of 16 db, 48 db(tie) and the least dimension (25.7.2.1), SDC C: ties at most the smaller of 6 in and 8 db over the top region (IBC 1810.3.9.4.1); SDC D to F: closer ties over 3 times the least dimension at the top and below it at most the smaller of 12 db, d/2 and 12 in (1810.3.9.4.2). Cover 1.5 in in a form (20.5.1.3.1); 3 in applies only to concrete cast against soil.
+- **Anchors**: the form diameter is at least twice the larger of the connector edge distance and (rod circle radius + ca,min), and at least the diagonal of the post base footprint.
+- **Quantities**: concrete = pier + pad volume; tubes by diameter, length = the pier length (the height of the form above the footing), 12 ft (144 in) stock lengths: the count assumes offcuts are used; rebar = verticals + dowels + ties (cut length without laps).
 
 ## Concrete and bar quantities
 
@@ -63,7 +100,27 @@ Volumes are the slab plus the stem wall or pedestal (strips and beams: times the
 - **Fixed bases.** `BaseReactionPoint` carries forces only. For an open steel portal that passes a moment, pass `options.moments[pointId] = { loads: { W: { mx, my } }, reversed: { ... } }` (in-lb, the moment the structure applies to the footing, per ASCE 7 load type; `mx` tilts the footing in y, `my` in x) to `designFoundation`.
 - **Seismic category and SDS.** `options.sdc` (default B) and `options.SDS` (default 0).
 
+## Verified in this revision
+
+Checked against published reproductions during this revision (not the ICC site itself, which refused the automated request):
+
+- IBC 2024 1906.1: a 6 in thick plain concrete footing for light-frame Group R-3 buildings or buildings of fewer than two stories, extending at most 4 in beyond the wall on each side (up.codes reproduction).
+- IBC 2024 1905.6.2 items 2 and 3 for plain concrete footings in SDC C to F.
+- IBC 2024 1807.3.2.1: A = 2.34 P / (S1 b) with S1 at one-third of the depth (reproduction).
+- IRC R403.1.1: 12 in wide, 6 in thick minimum, projection at least 2 in and at most the thickness (state adoptions, a 2021 municipal checklist and a 2015-era ICC document agree; the official 2024 text was not retrieved).
+- Sonoco publishes round forms (Sonotube) from 6 in up and Commercial forms from 6 to 60 in in 12 and 20 ft lengths; Builder's Tube in 6, 8, 10, 12 and 16 in and 4, 8 and 12 ft.
+
 ## Not verified against the published text
+
+- The full expression d = 0.5 A {1 + [1 + 4.36 h / A]^0.5} of IBC 1807.3.2.1 and d^2 = 4.25 P h / (S3 b) of 1807.3.2.2 were written from memory; only the A equation was seen. Check them against the code.
+- IRC 2024 R404.1 (6 in concrete foundation wall for one story light frame) and R403.1.3 (seismic footing reinforcement) were not retrieved from the 2024 text.
+- IBC 2024 1810.3.9.2 (reinforcement of deep foundations), 1810.3.9.4.1 and 1810.3.9.4.2 (pier ties in SDC C and D to F, #3 and #4 ties, the 3 times least dimension zone), and ACI 318-19 10.7.3.1, 10.6.1.1, 10.3.1.2, 25.7.2.1, 25.8.1, 20.5.1.3.1 (the 1.5 in cover for a formed pier) are from memory and the secondary sources of the earlier revision.
+- The hook development length uses the ACI 318-14 25.4.3.1 form; the ACI 318-19 expression with the 0.7 cover factor is shorter (the design is conservative).
+- The 2 in thickness reduction of a plain footing cast against soil and the Chapter 14 section numbers are not confirmed (see below).
+- The Bowles subgrade modulus (k = 40 x 3 x qa) is a rule of thumb; use a geotechnical value when you have one.
+- Sonotube diameters 14, 18 and 20 in were not confirmed on the maker's pages; the 12 ft stock length is typical.
+
+## Not verified (earlier revision)
 
 These values come from memory, secondary reproductions or reproductions of an older edition, and were not confirmed against the standard itself. Check them before relying on the numbers.
 
@@ -72,4 +129,4 @@ These values come from memory, secondary reproductions or reproductions of an ol
 - IRC 2024 R403.1.4 (12 in minimum depth), R403.1.3 (seismic footing reinforcing) and R403.1.6 (anchor bolts, 7 in embedment) were read from the 2015 IRC (a Washington State reproduction and a city sheet); numbering and wording may differ in 2024. The 2024 Tables R403.1(1) to R403.1(3) (width and thickness by snow load, soil and foundation type) could not be obtained from the ICC site. Secondary reproductions agree on a 12 in by 6 in minimum for one story on 1,500 psf soil and give 12 in (slab on grade) to 16 in (crawl space) with 25 to 70 psf ground snow; the table is not used for sizing, only the 12 in by 6 in minimum.
 - ACI 318-19: sections 7.6.1.1 and 24.4.3.2 (0.0018), 13.3.1.2 (effective depth 6 in), 20.5.1.3 (3 in cover) and 22.6.5.2 (punching) were confirmed in secondary sources. The plain concrete expressions (5 lambda sqrt(fc') Sm, (4/3) lambda sqrt(fc') b h, phi 0.60, 8 in minimum footing thickness) were read only from a draft or older (ACI 318-14 Chapter 22) text, and the Chapter 14 section numbers are not confirmed. The one-way shear expression of Table 22.5.5.1 with rho_w^(1/3) and the footing exemption from the size effect (13.2.6.2) come from slide decks, not the standard. Sections 9.6.1.2, 9.6.3.4, 9.7.6.2.2, 25.4.10.1, 25.5.2.1 and 18.13.3 (including the ln/20, 18 in and 12 in tie limits) are from memory.
 - ASCE 7-22 2.4.5 seismic ASD factors (1 + 0.14 SDS, 1 + 0.10 SDS with 0.525E, 0.6 - 0.14 SDS) and 2.3.6 are from memory of the 7-16 and 7-22 combinations.
-- Tie requirements between footings (ASCE 7-22 12.13) are not implemented.
+- Tie requirements between footings (ASCE 7-22 12.13): isolated pads and piers in SDC D to F get a warning; the continuous footing is treated as the tie.

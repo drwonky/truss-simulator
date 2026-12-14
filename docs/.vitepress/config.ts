@@ -33,6 +33,7 @@ export default defineConfig({
             { text: 'Design report (PDF, JSON)', link: '/guide/report' },
             { text: 'Saving and sharing', link: '/guide/saving-sharing' },
             { text: 'Limitations', link: '/guide/limitations' },
+            { text: 'FAQ', link: '/guide/faq' },
           ],
         },
       ],

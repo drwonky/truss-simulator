@@ -19,26 +19,59 @@ This is an educational tool, not a geotechnical report and not a sealed design. 
 | Soil unit weight | 110 pcf | The soil over the footing, which is part of the load on the soil. |
 | Friction, cohesion, passive | 0.35, 0, 200 psf per ft | The IBC Table 1806.2 gravel row: friction coefficient 0.35, no cohesion, lateral bearing 200 psf per ft. (The clay row has no friction coefficient, a cohesion of 130 psf and 100 psf per ft.) |
 | Soil over the footing in uplift | off | When on, the weight of a 30 degree frustum of soil over the footing counts against uplift. |
-| Foundation type | strip and spread | Strip footings under stud walls with a pad at every post, or a grade beam under each line of posts. |
+| Foundation type | Continuous footing | What goes under the posts of a post-and-beam building: a continuous footing with a stem wall along each post line (default), a spread footing at every post, or a round pier in a cardboard form (Sonotube). Stud walls always get a strip footing. |
+| Footing minimums | Automatic | Automatic uses the IRC prescriptive minimums for a wood-framed building and ACI 318 plain concrete minimums for steel. See below. |
+| Modulus of subgrade reaction | automatic | Continuous footing only. 0 takes it from the allowable bearing (Bowles, k = 40 x 3 x qa, 63.5 pci at 3,000 psf). |
+| Form diameter, under the pier, skin friction, constrained | automatic, automatic, off, off | Tube piers only. See "Sonotube piers". |
+
+## Footing minimums: IRC or ACI 318
+
+| | IRC prescriptive | ACI 318 plain concrete |
+|---|---|---|
+| Footing thickness | 6 in (R403.1.1) | 8 in |
+| Footing width (strip, continuous) | 12 in (R403.1.1) | 12 in |
+| Projection beyond the stem or pedestal | 2 in to the footing thickness | 2 in to the footing thickness |
+| Stem (foundation) wall | 6 in (R404.1, one story light frame) | 8 in |
+
+Automatic picks the IRC set for a wood-framed building of one or two stories, which is the construction the IRC prescriptive tables are written for, and the ACI set for a steel-framed building (engineered construction, outside the IRC scope). You can force either one. The IRC set with a steel frame, or in seismic design category E or F, is allowed and carries a warning that it is outside the scope of the IRC; the engineer of record decides. The stem wall width follows the setting, so the common local practice of a 12 in wide, 6 in thick footing with a 6 in stem wall is what a light wood building gets.
+
+The minimums are minimums: soil bearing, uplift, sliding, shear and flexure still size the footing where they need more, and the results say which one did (see "Size set by").
 
 ## What is designed
 
-**Stud walls** get a continuous strip footing under each wall line with an 8 in stem wall. The width comes from the soil bearing under the ASD load combinations with the footing, stem and soil weight included, and is at least the 12 in of IRC R403.1.1. The slab is at least 8 in. A plain (unreinforced) section is used while it carries the cantilever (ACI 318-19 Chapter 14), otherwise bars are added across the strip (Chapter 13, minimum steel 0.0018 b h). Two or more continuous bars run the length (2 #4 at least). At every hold-down the uplift is checked against 0.6D of the strip and the wall over the length of strip that point can call on; where it is not enough a pad is designed at the hold-down.
+**Stud walls** get a continuous strip footing under each wall line with a stem wall (6 in under the IRC set, 8 in under ACI). The width comes from the soil bearing under the ASD load combinations with the footing, stem and soil weight included, and is at least 12 in. The slab is at least 6 in (IRC) or 8 in (ACI). A plain (unreinforced) section is used while it carries the cantilever (ACI 318-19 Chapter 14, with the thickness reduced by 2 in for concrete cast against soil), otherwise bars are added across the strip (Chapter 13, minimum steel 0.0018 b h). Two or more continuous #4 bars run the length. At every hold-down the uplift is checked against 0.6D of the strip and the wall over the length of strip that point can call on; where it is not enough a pad is designed at the hold-down.
 
-**Posts** get a square pad with a pedestal up to the top of the concrete. The size and thickness are searched for the smallest concrete that passes soil bearing (with the moment of any fixed base and of the lateral load at the top of the concrete), overturning, uplift, sliding, two-way (punching) shear at d/2 around the pedestal, one-way shear, flexure, minimum steel, bar development from the pedestal face, and the base plate bearing. Bars are given as a count and spacing each way.
+**Continuous footing with stem wall** (the default under the posts) runs along each line of posts as an inverted T: a slab of width b and thickness t, and a stem wall up to the top of the concrete. It is solved as a beam on elastic soil (a Winkler model: soil springs that carry compression only), loaded by the posts and its own weight, so the soil pressure peaks under the posts instead of being spread flat. Bearing, uplift and sliding are checked for the whole line, flexure and shear for the stem and the slab, with longitudinal bars (2 #4 at least, top and bottom) and closed stirrups. In seismic design category D to F it is the footing tie that ASCE 7-22 12.13 asks for, so the warning about unconnected footings does not appear.
 
-**Grade beams** run under a line of posts when you pick them, and automatically where the pads would touch. The beam bears on the soil, the posts are its supports, and it is reinforced top and bottom with closed stirrups. In seismic design category D, E or F the tie requirements are added.
+**Spread footings at the posts** are an option: a square pad with a pedestal up to the top of the concrete under every post. A pad is plain concrete when it can be (small loads), otherwise reinforced with #3 to #6 bars, hooked where a straight bar would not fit, so the pad is not enlarged just to fit the development length. The size and thickness are searched for the smallest concrete that passes soil bearing (with the moment of any fixed base and of the lateral load at the top of the concrete), overturning, uplift, sliding, two-way (punching) shear, one-way shear, flexure, minimum steel, bar development and the base plate bearing. The smallest pad is the pedestal plus 2 in on each side. Pads that would touch are replaced by a continuous footing along the line.
+
+## Sonotube piers
+
+The third type puts a round pier, formed in a cardboard tube, under every post.
+
+- **Diameter**: 8, 10, 12, 14, 16, 18, 20 or 24 in, or automatic (the smallest form that holds the post base and gives the anchors their edge distance; the connector design is redone with half the form diameter as the edge distance).
+- **Under the pier**: nothing (a straight pier bearing on its own end area), a square pad or a round bell footing (both sized by the pad solver), or automatic (the cheapest that passes).
+- **Checks**: end bearing; uplift (the pier weight, plus the pad and soil over it, plus skin friction if you enter a value; skin friction is off by default and only counts below the frost depth); lateral embedment of a post or pier by IBC 1807.3.2.1 (free at the top) or 1807.3.2.2 (a slab or rigid floor at grade holds the top: tick the box); the pier as a short column (axial force and bending from the lateral load and the base moment, by strain compatibility, also in uplift); anchor edge distance and embedment.
+- **Reinforcement**: a pier with small axial load and no uplift or bending is plain concrete if its height is at most 3 times its diameter (the plain pedestal rule). Otherwise at least 4 longitudinal bars (ACI 318-19 10.7.3.1) with at least 1% of half the area (ACI 10.6.1.1 with the reduced area of 10.3.1.2), #3 ties up to a 20 in form and #4 above (IBC 1810.3.9.4.2, SDC D-F), tie spacing at most 16 bar diameters, 48 tie diameters and the least dimension (ACI 25.7.2.1), and in SDC C to F the closer confinement ties over the top 3 diameters (IBC 1810.3.9.4.1 and .2). Cover is 1.5 in: the concrete is in contact with the ground through the cardboard but not cast against it, so the 3 in of concrete cast against earth does not apply (ACI 20.5.1.3.1 for bars #5 and smaller). A pier on a pad or bell has dowels that run into the footing with a standard hook and a compression lap.
+- **Takeoff**: concrete, tubes by diameter (pieces, total length, number of 12 ft stock lengths) and rebar.
+
+The section sketch shows the form, the bars, the ties and the anchor, with the circle and the bar and tie layout beside it. Form diameters are the common ones; the maker lists round forms from 6 in up; 14, 18 and 20 in were not confirmed on the maker pages, and the 12 ft stock length is typical (Builder's Tube comes in 4, 8 and 12 ft, Commercial in 12 and 20 ft).
 
 Every footing is deeper than the frost depth and than the anchor embedment plus 3 in of cover.
 
+## Why this footing size? (Size set by)
+
+Every footing carries a line "Size set by: ..." in the table, in the footing's detail and in the report: width or diameter, thickness and depth, each with the check that decided it (soil bearing, uplift, sliding, punching, flexure, shear, the minimum plan size, the minimum thickness of the setting, the frost depth, the anchor edge distance, and so on). It is found by trying the next smaller size and naming the check that fails.
+
 ## Results
 
-A table of all footings (size, bars, cubic yards of concrete, pounds of rebar, utilization), every check of every footing with its code section and governing load combination, a plan sketch and a section sketch of a typical strip footing, pad and beam with the bars and the anchor, a bar takeoff, and an equilibrium line: the footings together carry every load the structure applies.
+A table of all footings (size, bars, cubic yards of concrete, pounds of rebar, utilization), every check of every footing with its code section and governing load combination, a plan sketch and a section sketch of a typical strip footing, pad, continuous footing and tube pier with the bars and the anchor, a bar takeoff and the cardboard form takeoff, and an equilibrium line: the footings together carry every load the structure applies.
 
 ## Limits
 
 - Not a geotechnical report: no settlement, no slope or groundwater, no soil investigation. The bearing value is an input.
 - No frost-protected shallow foundations (ASCE 32), no expansive or collapsible soils, no slabs on grade, no basement walls.
-- Pads are square and the post bases are pinned unless the lateral design supplies a moment for a fixed base.
+- Pads are square (piers may have a round bell) and the post bases are pinned unless the lateral design supplies a moment for a fixed base.
 - The anchor capacity itself (breakout, pullout) belongs to the connector design; the footing only provides the depth and the pedestal for it.
-- The IRC footing size tables are not used to size anything beyond the 12 in minimum width; an engineered width from the soil bearing governs.
+- The IRC footing size tables are not used to size anything beyond the 12 in by 6 in minimum; an engineered width from the soil bearing governs.
+- Piers are checked as short columns: no slenderness amplification, no pile group, no pier in soft clay or liquefiable soil. The lateral bearing is the Table 1806.2 value, without the one-third increase.
