@@ -65,6 +65,10 @@ export interface SteelBeam {
   /** Concentrated force on the web: allowable load (lb) for a bearing length N, interior or at the end. */
   web(N: number, end: boolean): { yielding: number; crippling: number };
   Fy: number;
+  /** The section (HSS: wall, size, section properties) or the shape (W) the checks were made on, for connections to the beam. */
+  sec?: HssSection;
+  shape?: WShape;
+  Fu?: number;
 }
 
 export interface SteelPost {
@@ -122,6 +126,8 @@ export function hssBeam(H: number, B: number, tNom: number, gradeId: string): St
     weakFlexure: (Lb) => flexureStrength(hssSection(B, H, tNom, grade.tdesFactor), grade, Lb).Mc * 1000,
     web: (N, end) => webStrength(grade.Fy, sec.t, sec.t, H, 2, N, end),
     Fy: grade.Fy,
+    Fu: grade.Fu,
+    sec,
   };
 }
 
@@ -218,6 +224,8 @@ export function wBeam(s: WShape): SteelBeam {
     weakFlexure: () => wWeakFlexure(s) * 1000,
     web: (N, end) => webStrength(W_SHAPE_FY, s.tw, s.tf, s.d, 1, N, end),
     Fy: W_SHAPE_FY,
+    Fu: W_SHAPE_FU,
+    shape: s,
   };
 }
 

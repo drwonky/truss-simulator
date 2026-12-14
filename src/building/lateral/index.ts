@@ -11,3 +11,5 @@ export * from './frameDesign';
 export * from './reactions';
 export * from './design';
 export * from './gableEnd';
+export * from './connectionGeometry';
+export * from './steelConnections';

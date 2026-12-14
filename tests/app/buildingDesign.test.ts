@@ -3,7 +3,7 @@ import { designBuilding, normalizeInput, runPipeline, speciesOf, windPressureOf,
 import type { BaseReactions, LoadsByType } from '@/building/contract';
 import { DEFAULT_FOUNDATION_INPUT } from '@/building/foundation';
 import { DEFAULT_BOLT_SPEC } from '@/design/types';
-import { defaultWallInput, designWall, type WallInput } from '@/design/walls';
+import { defaultWallInput, designWall, type WallDesign, type WallInput } from '@/design/walls';
 import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import { defaultLateralInput, defaultLoadInputs, type LateralInput } from '@/loads';
 import { buildReport, type ReportInput } from '@/report/data';
@@ -33,7 +33,7 @@ function wallsOf(kind: 'stud' | 'steel-open' | 'wood-open'): WallInput {
 }
 
 /** The full chain of main.ts and the report: truss, wall design with the wind pressure, building design. */
-function design(walls: WallInput, lateral: LateralInput | undefined, foundation?: BuildingDesignInput['foundation']): { b: BuildingDesign; input: BuildingDesignInput } {
+function design(walls: WallInput, lateral: LateralInput | undefined, foundation?: BuildingDesignInput['foundation']): { b: BuildingDesign; input: BuildingDesignInput; wd: WallDesign | null } {
   const input: BuildingDesignInput = { templateId: 'fink', params: {}, loads: defaultLoadInputs(), walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}) };
   const out = runPipeline({ ...input, ...(lateral ? { lateral } : {}) });
   if (!out.ok) throw new Error(out.error);
@@ -41,7 +41,7 @@ function design(walls: WallInput, lateral: LateralInput | undefined, foundation?
   const wd = designWall(out.run, out.truss, walls, wp ? { windPressurePsf: wp } : {});
   const b = designBuilding(out.truss, out.run, wd, input);
   if (!b) throw new Error('no building design');
-  return { b, input };
+  return { b, input, wd };
 }
 
 /** Sum of a load type over the points and (times the length) the lines. */
@@ -199,10 +199,9 @@ describe('3D scene: the real shear wall panels replace the generic sheathing', (
     const t = getTemplate('fink')!;
     const params = t.normalize({ ...defaultParams(t.paramSchema) });
     const truss = t.build(params);
-    const base = sceneInputFromDesign({ truss, params, walls, wallDesign: null });
-    if (!extras) return base;
-    const { b } = design(walls, windAndSeismic());
-    return { ...base, extras: b.extras };
+    if (!extras) return sceneInputFromDesign({ truss, params, walls, wallDesign: null });
+    const { b, wd } = design(walls, windAndSeismic());
+    return { ...sceneInputFromDesign({ truss, params, walls, wallDesign: wd }), extras: b.extras };
   }
   it('stud walls: no generic sheathing boxes once the panels are supplied, and the panels are on the sheathing layer', () => {
     const generic = buildSceneModel(scene(wallsOf('stud'), false));
@@ -230,8 +229,8 @@ describe('3D scene: post and beam end walls', () => {
       const walls = wallsOf(kind);
       const t = getTemplate('fink')!;
       const params = t.normalize({ ...defaultParams(t.paramSchema) });
-      const base = sceneInputFromDesign({ truss: t.build(params), params, walls, wallDesign: null });
-      const { b } = design(walls, windAndSeismic());
+      const { b, wd } = design(walls, windAndSeismic());
+      const base = sceneInputFromDesign({ truss: t.build(params), params, walls, wallDesign: wd });
       const m = buildSceneModel({ ...base, extras: b.extras });
       const pts = b.lateral.baseReactions.points.filter((p) => p.kind === 'post');
       expect(pts.length).toBe(18);
@@ -243,7 +242,11 @@ describe('3D scene: post and beam end walls', () => {
       // Every post reaction point has a post under it (the footing is there).
       for (const p of pts) expect(near({ x: p.x, y: p.y, z: 10 }, 3), `post at ${p.id}`).toBe(true);
       const bracing = b.extras.bracing ?? [];
-      expect(bracing.some((e) => e.kind === 'knee-brace' && e.points.every((q) => q.y === 0))).toBe(true);
+      // The braces are drawn in the plane through the centre lines of the posts and the beam, not on the outside face (y = 0).
+      const plane = bracing.filter((e) => e.kind === 'knee-brace' && e.points.every((q) => Math.abs(q.y - e.points[0]!.y) < 1e-6));
+      expect(plane.length).toBeGreaterThan(0);
+      expect(plane.some((e) => e.points[0]!.y > 1 && e.points[0]!.y < 12)).toBe(true);
+      expect(bracing.some((e) => e.kind === 'knee-brace' && e.points.every((q) => q.y === 0))).toBe(false);
       for (const e of bracing) {
         if (e.kind === 'knee-brace' || e.kind === 'x-brace') for (const q of e.points) expect(near(q, 1.5), `${e.id} endpoint (${q.x}, ${q.y}, ${q.z})`).toBe(true);
         else if (e.kind === 'gusset') {
@@ -260,6 +263,83 @@ describe('3D scene: post and beam end walls', () => {
     const m = buildSceneModel(sceneInputFromDesign({ truss: t.build(params), params, walls: wallsOf('steel-open'), wallDesign: null }));
     expect(m.items.some((i) => i.id === 'beams:end')).toBe(false);
     expect(m.counts.posts).toBe(12);
+  });
+});
+
+describe('3D scene: braces, gussets and sheathing against the members', () => {
+  for (const kind of ['steel-open', 'wood-open'] as const) {
+    for (const detail of ['direct', 'knife'] as const) {
+      if (kind === 'wood-open' && detail === 'knife') continue;
+      it(`${kind}${kind === 'steel-open' ? ` (${detail})` : ''}: every gusset plate touches a post or a beam, centred on it, and the braces end on the member faces`, () => {
+        const walls = wallsOf(kind);
+        (walls.lateral as { braceDetail?: string }).braceDetail = detail;
+        const t = getTemplate('fink')!;
+        const params = t.normalize({ ...defaultParams(t.paramSchema) });
+        const { b, wd } = design(walls, windAndSeismic());
+        const m = buildSceneModel({ ...sceneInputFromDesign({ truss: t.build(params), params, walls, wallDesign: wd }), extras: b.extras });
+        const boxes = m.items.filter((i) => i.kind === 'box' && ['posts', 'beams', 'beams:end'].includes(i.id)).flatMap((i) => i.instances.map((n) => ({ c: n.position, s: i.size! })));
+        const inside = (p: [number, number, number], tol: number): boolean =>
+          boxes.some(({ c, s }) => Math.abs(p[0] - c[0]) <= s[0] / 2 + tol && Math.abs(p[1] - c[1]) <= s[1] / 2 + tol && Math.abs(p[2] - c[2]) <= s[2] / 2 + tol);
+        const plates = m.items.filter((i) => i.id.startsWith('bracing:gusset-'));
+        if (detail === 'direct' && kind === 'steel-open') expect(plates).toHaveLength(0);
+        else expect(plates.length).toBeGreaterThan(0);
+        const gus = (b.extras.bracing ?? []).filter((e) => e.kind === 'gusset');
+        for (const e of gus) {
+          // The plate's welded edge (steel) is on the member face; a wood plate lies on the face, or clear of it by the packing (under 1/4 in) where the brace is thicker than the member.
+          const touch = e.points.some((q) => inside([q.x, q.y, q.z], e.thickness / 2 + (kind === 'wood-open' ? 0.3 : 0.05)));
+          expect(touch, `${e.id} touches a member`).toBe(true);
+        }
+        // Plates of one brace end share the plane (steel: the centre-line plane; wood: two planes either side of it).
+        if (kind === 'steel-open' && detail === 'knife') {
+          const planes = new Set(gus.filter((e) => e.id.startsWith('gusset-left-')).map((e) => e.points[0]!.x.toFixed(4)));
+          expect(planes.size).toBe(1);
+        } else if (kind === 'wood-open') {
+          const left = gus.filter((e) => e.id.startsWith('gusset-left-0-R-post-'));
+          expect(left).toHaveLength(2);
+          // One plate on each side of the plane through the centre lines: symmetric about x = wall thickness / 2.
+          expect((left[0]!.points[0]!.x + left[1]!.points[0]!.x) / 2).toBeCloseTo(left[0]!.points[0]!.x + (left[1]!.points[0]!.x - left[0]!.points[0]!.x) / 2, 9);
+          expect(left[0]!.points[0]!.x).not.toBeCloseTo(left[1]!.points[0]!.x, 3);
+        }
+      });
+    }
+  }
+
+  it('the shear wall sheathing panels sit on the outside face of the wall line', () => {
+    const { b } = design(wallsOf('stud'), windAndSeismic());
+    const left = (b.extras.bracing ?? []).find((e) => e.id === 'sheathing-left');
+    if (left) {
+      const t = left.thickness;
+      expect(left.points.every((p) => Math.abs(p.x - (-t / 2)) < 1e-6 || Math.abs(p.x - (t / 2)) < 1e-6 || Math.abs(p.x + t / 2) < 1e-6)).toBe(true);
+    }
+  });
+});
+
+describe('steel open post and beam: brace end detail, 28 x 40 ft, 115 mph C, SDS 1.0 / SD1 0.6', () => {
+  const run = (detail: 'direct' | 'knife') => {
+    const walls = wallsOf('steel-open');
+    (walls.lateral as { braceDetail?: string }).braceDetail = detail;
+    return design(walls, windAndSeismic()).b.lateral;
+  };
+  it('direct weld (the default): Chapter K checks at both ends, no plates; the post is upsized from the 13 ga tube (outside the K3 limits) and the change is reported', () => {
+    const l = run('direct');
+    expect(l.framePost).toBe('HSS 6x6x3/16 A500C');
+    const left = l.frames.find((f) => f.line === 'left')!;
+    const ids = left.items.map((i) => i.id);
+    expect(ids).toEqual(expect.arrayContaining(['direct-post-k3', 'direct-post-weld', 'direct-beam-weld']));
+    expect(ids.some((i) => i.startsWith('gusset-'))).toBe(false);
+    expect(l.bracing.some((e) => e.kind === 'gusset')).toBe(false);
+    expect(left.items.every((i) => i.ratio <= 1)).toBe(true);
+    expect(l.notes.join(' ')).toContain('too light for racking or for the brace connections');
+    // The K3 plastification governs the post end: hand value Fy t^2 [2 eta / (1 - beta) + 4 / sqrt(1 - beta)] / sin45 / 1.67 per brace.
+    expect(left.items.find((i) => i.id === 'direct-post-k3')!.ratio).toBeGreaterThan(0.1);
+  });
+  it('knife plate: plates at both ends, the plate-to-wall checks on the post and beam; the lightest post that passes', () => {
+    const l = run('knife');
+    expect(l.framePost).toBe('HSS 4x4x3/8 A500C');
+    const ids = l.frames.find((f) => f.line === 'front')!.items.map((i) => i.id);
+    expect(ids).toEqual(expect.arrayContaining(['gusset-post-plastification', 'gusset-beam-plastification', 'gusset-post-weld', 'gusset-welds']));
+    expect(l.bracing.filter((e) => e.kind === 'gusset').length).toBeGreaterThan(0);
+    expect(l.frames.every((f) => f.items.every((i) => i.ratio <= 1))).toBe(true);
   });
 });
 

@@ -18,6 +18,9 @@ export type SheathingId = 'osb-7/16' | 'ply-15/32' | 'ply-19/32';
 export type NailSpacingChoice = 'auto' | '6' | '4' | '3' | '2';
 export type DiaphragmChoice = 'unblocked' | 'blocked';
 
+/** End detail of the steel knee braces. */
+export type BraceDetail = 'direct' | 'knife';
+
 export interface LateralWallInput {
   /** Shear wall sheathing (stud walls and sheathed post and beam). */
   sheathing: SheathingId;
@@ -31,6 +34,8 @@ export interface LateralWallInput {
   braceLeg: number;
   /** Knee brace section id, or 'auto' for the lightest that passes. */
   braceSize: string;
+  /** Steel frames: the brace tube welded directly to the face of the post and the beam ('direct', the default), or slotted over a knife plate ('knife'). Absent in older saved designs: 'direct'. */
+  braceDetail?: BraceDetail;
   /** Vertical elongation of the hold-down at its design load (SDPWS Eq. 4.3-1 term Delta_a), in. */
   holddownSlip: number;
 }
@@ -46,6 +51,7 @@ export function defaultLateralInput(): LateralWallInput {
     diaphragm: 'unblocked',
     braceLeg: 30,
     braceSize: 'auto',
+    braceDetail: 'direct',
     // Not a code value: a typical published hold-down deflection at its allowable load (replace with the product's value).
     holddownSlip: 0.125,
   };

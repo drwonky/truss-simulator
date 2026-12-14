@@ -10,7 +10,8 @@ import { buildingGeometry } from '@/building/geometry';
 import type { WallDesign, WallInput } from '@/design/walls';
 import { buildCutPieces, groupMembers } from '@/report/cuts';
 import { isSteelSection, parseSteelSection } from '@/steel';
-import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, DEFAULT_STUD } from './sceneModel';
+import { postBeamDims } from '@/building/wallPlane';
+import { DEFAULT_STUD } from './sceneModel';
 import type { PostBeamSpec, RoofStrip, SceneInput, StudWallSpec, TrussPiece, TrussSpec } from './sceneModel';
 
 /** What the app feeds the 3D view after each recompute. */
@@ -41,13 +42,7 @@ function studSpec(walls: WallInput): StudWallSpec {
   }
 }
 
-function postBeamSpec(design: WallDesign | null, walls: WallInput): PostBeamSpec {
-  const wood = design?.postBeam?.recommended?.assembly;
-  if (wood) return { postT: wood.post.t, postW: wood.post.w, beamB: wood.beam.b, beamD: wood.beam.d, steel: false };
-  const steel = design?.steelPostBeam?.recommended?.assembly;
-  if (steel) return { postT: steel.post.H, postW: steel.post.H, beamB: steel.beam.bw, beamD: steel.beam.d, steel: true };
-  return { ...(walls.postBeam.system === 'steel' ? DEFAULT_POST_BEAM_STEEL : DEFAULT_POST_BEAM_WOOD) };
-}
+const postBeamSpec = (design: WallDesign | null, walls: WallInput): PostBeamSpec => postBeamDims(design, walls);
 
 /** The trusses as boards: trimmed outlines of every piece, the top faces for the roof, and the plan origin. */
 export function trussSpec(truss: TrussModel): TrussSpec {

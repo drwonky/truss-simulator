@@ -9,7 +9,7 @@ The roof sheathing spreads the sideways load to the four walls. Each wall gets h
 - **Stud walls** are always sheathed. The sheathing (OSB or plywood nailed to the studs) makes each wall a **shear wall**.
 - **Post and beam walls** have a selector on the Walls & Beams tab, **Walls between the posts**:
   - **Sheathed**: panels nailed to the posts, the beam and the sill make shear walls, as with studs. Each bay between posts is a shear wall segment.
-  - **Open** (the default): there is nothing between the posts. Racking (the frame leaning into a parallelogram, also called lozenging) is resisted by **knee braces**: a short 45 degree brace at every post-to-beam corner, with gusset plates at each end.
+  - **Open** (the default): there is nothing between the posts. Racking (the frame leaning into a parallelogram, also called lozenging) is resisted by **knee braces**: a short 45 degree brace at every post-to-beam corner. Wood braces are bolted between two side plates at each end; steel braces are welded directly to the post and beam (the default) or slotted over a knife plate.
 - **Steel posts** are always treated as open, knee-braced frames. Steel framing with sheathing is not a listed light-frame system.
 
 ## The settings
@@ -32,7 +32,7 @@ The lateral view shows the following:
 - **The seismic system** and its factors R, Omega0 and Cd from ASCE 7-22 Table 12.2-1. It also says whether that system is permitted for your Seismic Design Category and height.
 - **The load on each wall line**, wind against seismic, and which one governs.
 - **Shear walls**: unit shear against the allowable value, the nailing, hold-down forces at the ends of each segment, the sill anchor bolt load, and the story drift.
-- **Knee-braced frames**: brace force and checks, the gusset plates and their bolts or welds, the post (bending and compression together), the long wall beam, and the drift.
+- **Knee-braced frames**: brace force and checks, the brace ends (the side plates and bolts, the direct weld, or the knife plate and its welds), the post (bending and compression together), the long wall beam, and the drift.
 - **The gable end wall**: the posts between the corners, the gable end beam and its checks, and the gable end posts (see below).
 - **The roof diaphragm**: unit shear against the table value, and its length to width ratio.
 - **Notes**, and a list of **values not verified** against the code text.
@@ -72,3 +72,12 @@ Gable end posts between the corners are checked on their own for the gable wall 
 The 3D view draws a post under every post reaction point (with None, only the four corner posts), and the designed end beam over the full width between the long beams, with its underside on the post tops (a deeper end beam than the long beams rises above the eave line by the difference).
 
 See the [engineering reference](/reference/lateral-checks) for the formulas.
+
+## Steel brace ends: direct weld or knife plate
+
+Choose **Steel brace end detail** under the lateral settings on the Walls & Beams tab.
+
+- **Welded directly** (the default). The brace tube is cut on the 45 degree line and welded all round to the face of the post and to the underside of the beam. The weld is the full perimeter of the tube, so it is long and the connection is checked as an HSS-to-HSS joint (AISC Chapter K). Choose this for light, shop-welded braces. It needs a post wall thick enough to take the brace force on its face: a thin wall (a 6 in post of 13 gauge, say) fails the joint checks, and the design then moves to a heavier post and says so.
+- **Knife plate.** A plate is welded to the face of the post and of the beam, centred on the plane through the centre lines, and the brace is slotted over it. Choose this when the brace is bolted or fitted in the field, or when a direct weld does not pass. The plate load goes into the same thin wall, so the wall under the plate is checked too (AISC Table K1.2), and the plate to wall weld is limited by the wall. A through plate or an inner stiffener (not designed here) is the fix when the wall is still too thin.
+
+The 3D view draws the brace cut on the face for the direct weld, and the plates (one per end) for the knife plate; wood braces have two side plates per end, one on each face. Neither detail changes silently: if the chosen one fails, the check says what to change. See Lateral checks in the reference for the equations and the values not verified against the 2022 code text.

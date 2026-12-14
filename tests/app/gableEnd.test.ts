@@ -145,8 +145,8 @@ describe('designBuilding: gable end posts', () => {
         expect(def.lateral.forces.transverse.V).toBeCloseTo(kind === 'steel' ? 9023.279 : 21054.0, 0);
         expect(def.lateral.forces.transverse.rho).toBe(1);
         const left = def.lateral.frames.find((f) => f.line === 'left')!;
-        expect(left.brace.force).toBeCloseTo(kind === 'steel' ? 1932.086 : 4452, 0);
-        expect(def.lateral.framePost).toContain(kind === 'steel' ? 'HSS 6x6x13ga' : '8x8');
+        expect(left.brace.force).toBeCloseTo(kind === 'steel' ? 1814.463 : 4452, 0);
+        expect(def.lateral.framePost).toContain(kind === 'steel' ? 'HSS 6x6x3/16' : '8x8');
         expect(def.foundation.shapes).toHaveLength(18);
         expect(def.connectors.connectors.filter((c) => c.kind === (kind === 'steel' ? 'base-plate' : 'post-base'))).toHaveLength(18);
       });

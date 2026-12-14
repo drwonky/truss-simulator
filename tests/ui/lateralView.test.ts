@@ -55,11 +55,11 @@ describe('lateral view', () => {
     expect(host.textContent).not.toContain('Gable end wall');
   });
 
-  it('knee-braced frames: brace and gusset results', () => {
+  it('knee-braced frames: brace and brace end results', () => {
     const { design } = lateral({ seismic: seismicDemand(), wind: windDemand() }, wallsOf('post-open'));
     renderLateralDesign(host, design);
     expect(host.querySelectorAll('table[aria-label="Knee-braced frame lines"] tbody tr')).toHaveLength(4);
-    expect(host.textContent).toContain('Gussets');
+    expect(host.textContent).toContain('Brace ends');
     expect(host.querySelector('table[aria-label="Shear wall lines"]')).toBeNull();
   });
 });

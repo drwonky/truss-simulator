@@ -67,6 +67,7 @@ const COLORS: Record<ColorKey, number> = {
   concrete: 0xb2b2ab,
   connector: 0x2b2a26,
   brace: 0xa86a3a,
+  plate: 0x2f4256,
   ground: 0x86a06a,
 };
 const OPACITY: Partial<Record<ColorKey, number>> = { sheathing: 0.32, roof: 0.5, ground: 0.22 };

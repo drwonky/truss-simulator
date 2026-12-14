@@ -118,7 +118,7 @@ function frameSection(d: LateralDesign): HTMLElement[] {
     if (f.gusset.length) {
       const ul = el('ul', {});
       for (const g of f.gusset) ul.append(el('li', {}, g));
-      det.append(el('p', {}, 'Gussets:'), ul);
+      det.append(el('p', {}, 'Brace ends:'), ul);
     }
     out.push(det);
   }

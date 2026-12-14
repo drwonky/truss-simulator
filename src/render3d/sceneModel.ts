@@ -12,6 +12,7 @@
  *  - 'extrude': a polygon `profile` in the local x-y plane, extruded `depth` along local z (centred),
  *    placed the same way. A truss member is one profile, repeated along y by its instances.
  */
+import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, gableCentre, wallThickness } from '@/building/wallPlane';
 import type { BracingElement, BuildingGeometry, FoundationConnector, FootingShape, BaseReactions } from '@/building/contract';
 
 export type Vec3 = [number, number, number];
@@ -24,7 +25,7 @@ export interface Vec2 {
 /** Toggle groups of the view. */
 export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'foundation' | 'bracing' | 'connectors' | 'ground';
 /** Colour families: warm wood tones for lumber, grey-blue for steel, grey for concrete. */
-export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'ground';
+export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'plate' | 'ground';
 
 export interface SceneInstance {
   position: Vec3;
@@ -217,8 +218,7 @@ export function evenPositions(length: number, spacing: number, margin: number): 
 /* ------------------------------------------------------------------ */
 
 export const DEFAULT_STUD: StudWallSpec = { depth: 3.5, thickness: 1.5, spacing: 16 };
-export const DEFAULT_POST_BEAM_WOOD: PostBeamSpec = { postT: 5.5, postW: 5.5, beamB: 3, beamD: 9.25, steel: false };
-export const DEFAULT_POST_BEAM_STEEL: PostBeamSpec = { postT: 4, postW: 4, beamB: 4, beamD: 6, steel: true };
+export { DEFAULT_POST_BEAM_WOOD, DEFAULT_POST_BEAM_STEEL };
 const PLATE = 1.5;
 const SHEATHING_THICKNESS = 0.4375;
 /** Placeholder foundation sizes (until the foundation design supplies real footings), in. */
@@ -244,7 +244,7 @@ function layoutOf(input: SceneInput): Layout {
   }
   const pb = input.postBeam ?? (b.wallMaterial === 'steel' ? DEFAULT_POST_BEAM_STEEL : DEFAULT_POST_BEAM_WOOD);
   const ps = b.postSpacing && b.postSpacing > 0 ? b.postSpacing : 96;
-  return { wt: Math.max(pb.beamB, pb.postT), stud: null, pb, longYs: evenPositions(b.length, ps, pb.postW / 2), endXs: [] };
+  return { wt: wallThickness(pb), stud: null, pb, longYs: evenPositions(b.length, ps, pb.postW / 2), endXs: [] };
 }
 
 /* ------------------------------------------------------------------ */
@@ -394,17 +394,27 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   } else if (lay.pb) {
     const pb = lay.pb;
     const postH = Math.max(1, eave - pb.beamD);
-    const posts = xs.flatMap((x) => lay.longYs.map((y) => at(x, y, postH / 2)));
+    // The long wall posts stand at the base reaction points of the lateral design (the knee braces frame into them); without a design, evenly spaced.
+    const reactionYs = [...new Set((ex.reactions?.points ?? []).filter((r) => r.kind === 'post' && (r.x <= 1e-6 || r.x >= b.span - 1e-6)).map((r) => Math.round(Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) * 1000) / 1000))].sort((p, q) => p - q);
+    const longPostYs = reactionYs.length > 0 ? reactionYs : lay.longYs;
+    const posts = xs.flatMap((x) => longPostYs.map((y) => at(x, y, postH / 2)));
     // Posts the foundation design has (the base reactions) that the long walls do not already have: the gable end wall posts.
-    const placed: Vec2[] = xs.flatMap((x) => lay.longYs.map((y) => ({ x, y })));
+    const placed: Vec2[] = xs.flatMap((x) => longPostYs.map((y) => ({ x, y })));
     const endPosts: Vec2[] = [];
+    // The gable end beam (its width, when designed) and the posts between the corner posts share one centre line.
+    const gc = gableCentre(pb, ex.endBeam?.width);
     for (const r of ex.reactions?.points ?? []) {
       if (r.kind !== 'post') continue;
-      const q = { x: Math.min(Math.max(r.x, wt / 2), b.span - wt / 2), y: Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) };
+      const front = r.y <= 1e-6;
+      const back = r.y >= b.length - 1e-6;
+      const gable = (front || back) && r.x > wt && r.x < b.span - wt;
+      const q = gable
+        ? { x: r.x, y: front ? gc : b.length - gc }
+        : { x: Math.min(Math.max(r.x, wt / 2), b.span - wt / 2), y: Math.min(Math.max(r.y, pb.postW / 2), b.length - pb.postW / 2) };
       if (placed.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < pb.postW)) continue;
       placed.push(q);
       posts.push(at(q.x, q.y, postH / 2));
-      if (q.y <= wt || q.y >= b.length - wt) endPosts.push(q);
+      if (gable) endPosts.push(q);
     }
     const postColor: ColorKey = pb.steel ? 'steel' : 'post';
     items.push(box('posts', 'walls', postColor, [pb.postT, pb.postW, postH], posts));
@@ -417,7 +427,7 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     if ((eb || endPosts.length) && endBeamLen > 0) {
       const ebB = eb?.width ?? pb.beamB;
       const ebD = eb?.depth ?? pb.beamD;
-      items.push(box('beams:end', 'walls', eb ? (eb.steel ? 'steel' : 'beam') : beamColor, [endBeamLen, ebB, ebD], [wt / 2, b.length - wt / 2].map((y) => at(b.span / 2, y, postH + ebD / 2))));
+      items.push(box('beams:end', 'walls', eb ? (eb.steel ? 'steel' : 'beam') : beamColor, [endBeamLen, ebB, ebD], [gc, b.length - gc].map((y) => at(b.span / 2, y, postH + ebD / 2))));
     }
     if (b.wallSystem === 'post-beam-sheathed' && !realPanels) {
       // Sheathing between the posts, bay by bay, on the long walls and across each gable end wall.
@@ -461,12 +471,14 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     let it: SceneItem | null = null;
     if (e.kind === 'knee-brace' || e.kind === 'x-brace') {
       const [p, q] = e.points;
-      if (p && q) it = memberItem(`bracing:${e.id}`, 'bracing', color, [p.x, p.y, p.z], [q.x, q.y, q.z], e.thickness, e.width);
+      // Four or more points: the outline of the brace in its plane (ends cut on the member faces), extruded the thickness across the wall; two points: the axis of a square-section member.
+      if (e.points.length >= 4) it = plateItem(`bracing:${e.id}`, 'bracing', color, e.points.map((r): Vec3 => [r.x, r.y, r.z]), e.thickness);
+      else if (p && q) it = memberItem(`bracing:${e.id}`, 'bracing', color, [p.x, p.y, p.z], [q.x, q.y, q.z], e.thickness, e.width);
     } else {
       const pts = e.points.map((p): Vec3 => [p.x, p.y, p.z]);
       it = e.kind === 'sheathing'
         ? plateItem(`bracing:${e.id}`, 'wallSheathing', 'sheathing', pts, e.thickness, { translucent: true, edges: false })
-        : plateItem(`bracing:${e.id}`, 'bracing', e.material === 'steel' ? 'steel' : 'brace', pts, e.thickness);
+        : plateItem(`bracing:${e.id}`, 'bracing', 'plate', pts, e.thickness);
     }
     if (it) items.push(it);
   }

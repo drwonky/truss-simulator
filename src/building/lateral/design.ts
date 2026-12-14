@@ -20,10 +20,11 @@ import { itemOk, type CheckItem, type WallLoad } from '@/design/walls/types';
 import { STEEL_E } from '@/steel/grades';
 import { trimNumber, withThousands } from '@/units';
 import { analyzeFrame, portalBraceForce, type FrameMember } from './frameAnalysis';
-import { designSteelFrame, designWoodFrame, frameCases, woodBraceCandidates, type Gravity } from './frameDesign';
+import { designSteelFrame, designWoodFrame, frameCases, GUSSET_CLEARANCE, SIDE_PLATE_T, woodBraceCandidates, type Gravity } from './frameDesign';
 import { bayCount, endBeamCandidates, gableEndBeam, gableLoads, gablePostItems, gablePosts, gableText, minimumGablePost, selectEndBeam, type EndBeamChoice } from './gableEnd';
 import { DIRECTIONS, directionForces, lineDemands, linesOf, redundancy, wallLines } from './forces';
-import { baseReactions, frameBracing, sheathingPanel, type LateralPoint, type LineGravity, type LineLateral } from './reactions';
+import { baseReactions, frameBracing, sheathingPanel, type BraceDrawing, type FramePlane, type LateralPoint, type LineGravity, type LineLateral } from './reactions';
+import { gableCentre, postBeamDims, wallThickness } from '@/building/wallPlane';
 import { ASD_SEISMIC, ASD_WIND, DIAPHRAGM_ASPECT, DIAPHRAGM_NAILING, getSheathing, specificGravityFactor } from './sdpws';
 import { designShearWallLine, postBaySegments, studSegments } from './shearWalls';
 import { allowableDrift, selectSeismicSystem } from './systems';
@@ -351,6 +352,7 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
           let combo: string;
           let braceGeo: { t: number; d: number };
           let gussetGeo: { thickness: number; length: number; width: number };
+          let detail: BraceDrawing;
           if (fmu.post.wood) {
             const wb = fmu.woodBeam;
             // The gable end beam is checked separately (gableEnd.ts): the frame only needs its width, specific gravity and stiffness for the gusset bolts.
@@ -372,8 +374,8 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
             braceForce = r.braceForce;
             combo = r.combo;
             braceGeo = { t: r.brace.t, d: r.brace.d };
-            const D = walls.postBeam.boltDiameter;
-            gussetGeo = { thickness: 0.25, length: 9 * D + 4 * D, width: r.brace.d };
+            detail = 'side-plates';
+            gussetGeo = { thickness: SIDE_PLATE_T, length: r.plateLength, width: r.brace.d };
           } else {
             const sb = fmu.steelBeam!;
             const r = designSteelFrame({
@@ -381,8 +383,10 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
               cases,
               post: fmu.post.steel!,
               beam: endBeam ? null : { label: sb.label, Mc: sb.flexure(Math.min(g.trussSpacing, bayWidth)).Mc, gravityPerLb: fmu.gravityPerLb },
+              beamMember: endBeam?.beam.steel ?? sb,
               braceSize: lat.braceSize,
               gradeId: walls.postBeam.steel.grade,
+              detail: lat.braceDetail === 'knife' ? 'knife' : 'direct',
             });
             items = r.items;
             gusset = r.gussetText;
@@ -390,7 +394,8 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
             braceForce = r.braceForce;
             combo = r.combo;
             braceGeo = { t: r.brace.H, d: r.brace.H };
-            gussetGeo = { thickness: r.gusset.tg, length: r.gusset.Lw + 2, width: r.gusset.whitmore };
+            detail = r.detail;
+            gussetGeo = r.gusset ? { thickness: r.gusset.tg, length: r.gusset.Lw, width: r.gusset.plateWidth } : { thickness: 0, length: 0, width: 0 };
           }
           const Ie = seismic?.Ie ?? 1;
           const limit = allowableDrift(h, Ie);
@@ -421,22 +426,35 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
             });
           }
           run.lateral.push({ line: l, E: d.E, W: d.W, points: analysis.base.map((b) => ({ s: pos[Math.round(b.s / bayWidth)] ?? b.s, h: b.h, v: b.v, kind: 'post' as const })), sillAsLine: false });
-          run.bracing.push(...frameBracing(l, pos, h, a, { material, brace: braceGeo, gusset: gussetGeo }));
+          // The members of this line as the 3D view draws them: the braces and their plates are in the plane through their centre lines.
+          const dims = postBeamDims(wd, walls);
+          const wt = wallThickness(dims);
+          const plane: FramePlane = long
+            ? { offset: wt / 2, postHalf: dims.postW / 2, endInset: dims.postW / 2, postAcross: dims.postT, beamAcross: dims.beamB, beamDepth: dims.beamD }
+            : { offset: gableCentre(dims, endBeam?.beam.b), postHalf: dims.postT / 2, endInset: wt / 2, postAcross: dims.postW, beamAcross: endBeam?.beam.b ?? dims.beamB, beamDepth: endBeam?.beam.d ?? dims.beamD };
+          run.bracing.push(...frameBracing(l, pos, h, a, { material, detail, brace: braceGeo, gusset: gussetGeo, clearance: GUSSET_CLEARANCE, plane }));
         }
         return run;
       };
       // The gravity post first, then larger posts until every frame line passes (racking often needs a bigger post).
+      // The beam is not changed by the lateral design, but a stiffer post takes moment out of it: when the lightest post that passes its own checks leaves the beam over its limit, a heavier post that brings the beam in is preferred.
       let best: { fm: Frames; run: FrameRun; worst: number } | null = null;
+      let firstPost: { fm: Frames; run: FrameRun; worst: number } | null = null;
       for (const cand of largerPosts(fm, walls)) {
         const run = runWith(cand);
         const postItems = [...run.frameLines.flatMap((f) => f.items.filter((i) => i.id !== 'beam-frame')), ...(run.gablePostItems ?? [])];
         const worst = Math.max(0, ...postItems.map((i) => i.ratio));
         if (postItems.every(itemOk)) {
-          best = { fm: cand, run, worst };
-          break;
+          firstPost ??= { fm: cand, run, worst };
+          if (run.frameLines.every((f) => f.items.every(itemOk))) {
+            best = { fm: cand, run, worst };
+            break;
+          }
+          continue;
         }
-        if (!best || worst < best.worst) best = { fm: cand, run, worst };
+        if (!firstPost && (!best || worst < best.worst)) best = { fm: cand, run, worst };
       }
+      best = firstPost && !(best && best.run.frameLines.every((f) => f.items.every(itemOk)) && best.worst <= 1) ? firstPost : best;
       const chosenRun = best!.run;
       frameLines.push(...chosenRun.frameLines);
       framePost = best!.fm.post.wood?.label ?? best!.fm.post.steel?.label ?? '';
@@ -445,18 +463,20 @@ export function designLateralSystem(inp: LateralDesignInput): LateralDesign {
       bracing.push(...chosenRun.bracing);
       const gravityPost = fm.post.wood?.label ?? fm.post.steel?.label ?? '';
       if (framePost !== gravityPost) {
-        notes.push(`Posts: the gravity design's ${gravityPost} posts are too light for racking; the frames use ${framePost} posts (${best!.worst > 1 ? 'the closest to passing: none in the list passes' : 'the lightest that passes'}).`);
+        notes.push(`Posts: the gravity design's ${gravityPost} posts are too light for racking or for the brace connections; the frames use ${framePost} posts (${best!.worst > 1 ? 'the closest to passing: none in the list passes' : 'the lightest that passes'}).`);
       }
       notes.push(
         'Knee-braced frames: every post-to-beam corner of every wall line has a 45 degree knee brace (one each side of an interior post). The long walls resist the longitudinal load; the gable end walls are framed the same way (posts at the spacing chosen for the gable end walls in Walls & Beams, or the corner posts only, a beam at the eave, knee braces) and resist the transverse load, which the roof diaphragm brings to them. The gable end beam is designed on its own (see the gable end notes). The interior trusses need no knee braces.',
         'Frame model (2D frame solver of this app, per wall line): posts pinned at the base and to the beam, a continuous beam, braces pinned at both ends. The portal method (each brace carries sqrt(2) F h / (2 n a)) is shown as a hand check; the solver gives larger forces in the end braces of multi-bay lines.',
         material === 'steel'
-          ? 'Steel: square HSS braces slotted over A36 gusset plates welded to the post and the beam (AISC 360-22). The steel posts and beam are those of the Walls & Beams design.'
-          : 'Wood: braces bolted between two 1/4 in steel side plates (gussets) that are bolted to the post and the beam (NDS 2024). The posts and beam are those of the Walls & Beams design.',
+          ? lat.braceDetail === 'knife'
+            ? 'Steel, knife plate detail: square HSS braces slotted over an A36 knife plate at each end, welded across the face of the post and of the beam (AISC 360-22). The plates are in the plane through the centre lines of the post and the beam; the wall of the post under the plate is checked (wall plastification, AISC 360-10 Table K1.2). The steel posts and beam are those of the Walls & Beams design.'
+            : 'Steel, direct weld detail: square HSS braces cut on the face of the post and of the beam and fillet welded all round, an HSS-to-HSS T/Y connection (AISC 360-22 Chapter K, K3 and K5). Use the knife plate detail for a bolted or field-fitted brace, or when the post wall is too thin for a direct weld. The steel posts and beam are those of the Walls & Beams design.'
+          : 'Wood: braces bolted between two 1/4 in steel side plates (gussets) that are bolted to the post and the beam, one plate on each face (NDS 2024). The posts and beam are those of the Walls & Beams design.',
       );
       unverified.push(
         material === 'steel'
-          ? 'Steel posts are checked as sway columns with K = 2.0 in the wall plane over the post below the knee (AISC Commentary Table C-A-7.1 case f) and B2 from the frame drift; the gusset buckling length (2 in clearance, K = 1.2) is an assumption, not a code value.'
+          ? `Steel posts are checked as sway columns with K = 2.0 in the wall plane over the post below the knee (AISC Commentary Table C-A-7.1 case f) and B2 from the frame drift. ${lat.braceDetail === 'knife' ? 'The knife plate buckling length (2 in clearance, K = 1.2) is an assumption, not a code value; the wall plastification under the plate is AISC 360-10 Table K1.2 (K1-12), checked against the 360-10 text only (the 2016 edition refers plates on rectangular HSS to Chapter J; the 2022 text was not available). ' : 'The direct weld uses AISC 360-16 Table K3.2 and K5 (checked against the 2016 text; the 2022 numbering is the same for these tables, not verified); the end distance limit of Table K3.2A and the chord stress at the joint (U) are approximate here. '}The brace end is at the beam underside (z = the post height), the centre line to centre line leg of the frame model.`
           : 'Wood posts are checked as sway columns with Ke = 2.4 over the post below the knee (NDS Appendix G Table G1, recalled: not verified online).',
       );
     }

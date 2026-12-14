@@ -23,11 +23,15 @@
  *   knee brace   square HSS, E3/E7 compression (K = 1, L = brace length), D2 tension: yielding on Ag and
  *                rupture on Ae = U An, An = Ag - 2 t (tg + 1/16) (slot for the gusset), U = 1 - xbar / l with
  *                xbar = (B^2 + 2 B H) / (4 (B + H)) (Table D3.1 case 6, l >= H)
- *   gusset       A36 plate in the slotted brace end, four fillet welds of length l (E70): weld J2.4 (Fnw =
+ *   direct weld  (default) the brace cut on the face of the post and the beam and welded all round: HSS T/Y connection,
+ *                Chapter K (K3 Table K3.2 and K3.2A, weld K5 Table K5.1), see steelConnections.ts
+ *   knife plate  (option) A36 plate in the slotted brace end, four fillet welds of length l (E70): weld J2.4 (Fnw =
  *                0.6 FEXX, Omega 2.00), HSS wall shear rupture 0.6 Fu t (J4.2, Omega 2.00); Whitmore section
  *                Lw = B + 2 l tan 30 deg: yielding J4.1 (Omega 1.67) and compression J4.4 (K = 1.2, L = the
  *                2 in clearance from the brace end to the member face: an assumption, not a code value);
- *                block shear J4.3 (Omega 2.00); the gusset-to-member fillet welds for the whole brace force
+ *                block shear J4.3 (Omega 2.00); the plate welded across the face of the post and beam: wall
+ *                plastification under a longitudinal plate (AISC 360-10 Table K1.2, K1-12), wall shear, and the
+ *                fillet welds limited by the thin wall (J2.4), see steelConnections.ts
  *   post         H1 combined axial and bending, KL = 2.0 (h - a) in the wall plane (Commentary Table C-A-7.1
  *                case f), L = h out of plane, moment amplified by B2 = 1 / (1 - 1.6 P_story / P_e,story),
  *                P_e,story = 0.85 H h / Delta_H from the first-order drift (Appendix 8)
@@ -44,6 +48,8 @@ import { getSteelGrade, STEEL_E } from '@/steel/grades';
 import { steelPostCandidates } from '@/design/walls/steelPostBeam';
 import { trimNumber, withThousands } from '@/units';
 import type { FrameAnalysis } from './types';
+import { directWeld, filletPerInch, FEXX, knifePlateOnMember, matchingLeg, type ConnChord, type ChordStress, type ConnectionResult } from './steelConnections';
+import type { SteelBeam } from '@/design/walls/steelPostBeam';
 
 export const CD_LATERAL = 1.6;
 /** NDS Appendix G Table G1 recommended Ke for a pinned base, rotation fixed and translation free at the top. */
@@ -54,7 +60,7 @@ export const SIDE_PLATE_T = 0.25;
 export const SIDE_PLATE_FY = 36000;
 export const GUSSET_FY = 36;
 export const GUSSET_FU = 58;
-export const FEXX = 70;
+export { FEXX };
 export const GUSSET_CLEARANCE = 2;
 export const GUSSET_THICKNESSES = [0.25, 0.3125, 0.375, 0.5, 0.625, 0.75];
 
@@ -176,6 +182,8 @@ export interface WoodFrameResult {
   combo: string;
   items: CheckItem[];
   gusset: string[];
+  /** Length of each side plate along the brace from the member face, in (bolt group of the brace end, from the design). */
+  plateLength: number;
   ok: boolean;
 }
 
@@ -268,7 +276,7 @@ export function designWoodFrame(inp: WoodFrameInput): WoodFrameResult {
     `Into the brace: ${end.n} bolt${end.n === 1 ? '' : 's'} in a row along the brace at ${trimNumber(4 * D, 2)} in (4D), the first ${trimNumber(7 * D, 2)} in (7D) from the brace end: plates about ${trimNumber(plateLen, 1)} in long on the brace.`,
     `Into the post: ${postEnd.n} bolt${postEnd.n === 1 ? '' : 's'}; into the beam: ${beamEnd.n} bolt${beamEnd.n === 1 ? '' : 's'} (same plates, load at 45 degrees to the grain).`,
   ];
-  return { brace: chosen, braceForce: N, combo, items, gusset, ok: items.every(itemOk) };
+  return { brace: chosen, braceForce: N, combo, items, gusset, plateLength: plateLen, ok: items.every(itemOk) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -289,21 +297,23 @@ export interface GussetDesign {
   /** Weld length along each of the four lines, in. */
   Lw: number;
   whitmore: number;
+  /** Plate width, in: the Whitmore width, or more when the welds along the member face need the length. */
+  plateWidth: number;
+  /** Weld edge along the member face, in (plateWidth / sin 45 degrees). */
+  edge: number;
   /** Weld of the gusset to the post or beam face (two fillets), size and length, in. */
   memberWeld: { size: number; length: number };
   items: CheckItem[];
   ok: boolean;
 }
 
-/** Fillet weld allowable strength per inch, kips/in (J2.4, Fnw = 0.6 FEXX, Awe = 0.707 w, Omega 2.00). */
-export const filletPerInch = (w: number): number => (0.6 * FEXX * 0.707 * w) / 2.0;
-
 /** Whitmore width of a slotted HSS brace end: B + 2 l tan 30. */
 export const whitmoreWidth = (B: number, l: number): number => B + 2 * l * Math.tan(Math.PI / 6);
 
 /**
  * Gusset plate for a slotted square HSS brace (B x B, design wall t, nominal tNom) carrying N kips, tension and compression.
- * memberWall: wall thickness of the post or beam the gusset is welded to, in.
+ * memberWall: design wall thickness of the post or beam the gusset is welded to (the thinner of the two), in; FuHss is the
+ * strength of that wall too. The plate is welded across the face: the edge along the face is the plate width / sin 45 degrees.
  */
 export function designGusset(N: number, B: number, t: number, tNom: number, FuHss: number, memberWall: number, combo: string): GussetDesign {
   let last: GussetDesign | null = null;
@@ -325,61 +335,93 @@ export function designGusset(N: number, B: number, t: number, tNom: number, FuHs
     const Ant = B * tg;
     const blockCap = (Math.min(0.6 * GUSSET_FU * Agv, 0.6 * GUSSET_FY * Agv) + GUSSET_FU * Ant) / 2.0;
     const weldCap = 4 * Lw * Math.min(perWeld, hssShear);
-    const mWeld = Math.max(minFilletSize(Math.min(tg, memberWall)), 0.1875);
-    const mLen = Math.max(Math.ceil((N / (2 * filletPerInch(mWeld))) * 2 - 1e-9) / 2, Math.ceil(Ww * Math.SQRT2 * 2) / 2);
-    const mCap = 2 * mLen * filletPerInch(mWeld);
+    // The plate across the member face: two fillets with the leg that matches the thin wall (J2.4: a weld cannot carry more than the wall base metal, 0.6 Fu t / 2.00 per inch).
+    const mWeld = matchingLeg(FuHss, memberWall);
+    const perIn = Math.min(filletPerInch(mWeld), (0.6 * FuHss * memberWall) / 2.0);
+    const mLen = Math.max(Math.ceil((N / (2 * perIn)) * 2 - 1e-9) / 2, Math.ceil(Ww * Math.SQRT2 * 2) / 2);
+    const mCap = 2 * mLen * perIn;
     const k = (v: number): string => `${trimNumber(v, 1)} kips`;
     const items: CheckItem[] = [
       { id: 'gusset-welds', label: 'Brace-to-gusset welds and HSS wall shear (J2.4, J4.2)', ratio: N / weldCap, combo, detail: `four ${trimNumber(weld * 16, 0)}/16 in E70 fillets ${trimNumber(Lw, 1)} in long: ${k(weldCap)} against ${k(N)}` },
       { id: 'gusset-whitmore', label: 'Gusset yielding on the Whitmore section (J4.1)', ratio: N / yieldCap, combo, detail: `Whitmore width ${trimNumber(Ww, 2)} in = ${trimNumber(B, 2)} + 2 x ${trimNumber(Lw, 1)} tan 30; ${k(yieldCap)} against ${k(N)}` },
       { id: 'gusset-buckling', label: 'Gusset compression (J4.4, K 1.2, L = 2 in clearance)', ratio: N / compCap, combo, detail: `KL/r ${KLr.toFixed(1)}${KLr <= 25 ? ' (25 or less: Fy)' : ''}, Fcr ${trimNumber(Fcr, 1)} ksi: ${k(compCap)} against ${k(N)}` },
       { id: 'gusset-block', label: 'Gusset block shear (J4.3)', ratio: N / blockCap, combo, detail: `Agv ${trimNumber(Agv, 2)} in2, Ant ${trimNumber(Ant, 2)} in2: ${k(blockCap)} against ${k(N)}` },
-      { id: 'gusset-member-weld', label: 'Gusset-to-member welds (J2.4)', ratio: N / mCap, combo, detail: `two ${trimNumber(mWeld * 16, 0)}/16 in fillets ${trimNumber(mLen, 1)} in long: ${k(mCap)} against ${k(N)}` },
+      { id: 'gusset-member-weld', label: 'Gusset-to-member welds (J2.4)', ratio: N / mCap, combo, detail: `two ${trimNumber(mWeld * 16, 0)}/16 in fillets ${trimNumber(mLen, 1)} in long (the leg matches the member wall ${trimNumber(memberWall, 3)} in): ${k(mCap)} against ${k(N)}` },
     ];
-    last = { tg, weld, Lw, whitmore: Ww, memberWeld: { size: mWeld, length: mLen }, items, ok: items.every(itemOk) };
+    last = { tg, weld, Lw, whitmore: Ww, plateWidth: mLen / Math.SQRT2, edge: mLen, memberWeld: { size: mWeld, length: mLen }, items, ok: items.every(itemOk) };
     if (last.ok) return last;
   }
   return last!;
 }
+
+/** The brace end detail of the steel frames. */
+export type SteelBraceDetail = 'direct' | 'knife';
 
 export interface SteelFrameInput {
   analysis: FrameAnalysis;
   cases: FrameCase[];
   post: SteelPost;
   beam: { label: string; Mc: number; gravityPerLb: number } | null;
+  /** The member the brace is welded to at its upper end (the beam, or the gable end beam): for the connection checks. */
+  beamMember: SteelBeam | null;
   braceSize: string;
   gradeId: string;
+  /** 'direct' (default): brace welded to the member faces; 'knife': slotted over a gusset plate. */
+  detail?: SteelBraceDetail;
 }
 
 export interface SteelFrameResult {
   brace: SteelPost;
   braceForce: number;
   combo: string;
-  gusset: GussetDesign;
+  detail: SteelBraceDetail;
+  /** The knife plate design (detail 'knife'). */
+  gusset: GussetDesign | null;
+  /** The connections of the direct weld (detail 'direct'). */
+  direct: { post: ConnectionResult; beam: ConnectionResult } | null;
   items: CheckItem[];
   gussetText: string[];
   ok: boolean;
 }
 
-function steelBraceItems(b: SteelPost, N: number, combo: string, L: number, gradeId: string, tg: number, Lw: number): CheckItem[] {
+/** The chord of a connection from the post section. */
+export function postChord(post: SteelPost, Fy: number, Fu: number): ConnChord {
+  const s = post.sec;
+  return { kind: 'hss', label: post.label, B: s.B, H: s.H, t: s.t, Fy, Fu, A: s.A, S: s.Sx };
+}
+
+/** The chord of a connection from the beam (HSS: the face under the brace is B wide; W: the underside of the bottom flange). */
+export function beamChord(b: SteelBeam): ConnChord | null {
+  if (b.sec) return { kind: 'hss', label: b.label, B: b.sec.B, H: b.sec.H, t: b.sec.t, Fy: b.Fy, Fu: b.Fu ?? 58, A: b.sec.A, S: b.sec.Sx };
+  if (b.shape) return { kind: 'w', label: b.label, bf: b.shape.bf, tf: b.shape.tf, tw: b.shape.tw, d: b.shape.d, Fy: b.Fy, Fu: b.Fu ?? 65, A: b.shape.A, S: b.shape.Sx, web: (N, end) => b.web(N, end) };
+  return null;
+}
+
+function steelBraceItems(b: SteelPost, N: number, combo: string, L: number, gradeId: string, slot: { tg: number; Lw: number } | null): CheckItem[] {
   const grade = getSteelGrade(gradeId);
   const c = compressionStrength(b.sec, grade, L, L);
   const tens = tensionStrength(b.sec, grade);
   const B = b.H;
-  const xbar = (B * B + 2 * B * B) / (4 * (B + B));
-  const U = Math.max(0, 1 - xbar / Math.max(Lw, B));
-  const An = b.sec.A - 2 * b.sec.t * (tg + 1 / 16);
-  const rupture = (grade.Fu * U * An) / 2.0;
   const k = (v: number): string => `${trimNumber(v, 1)} kips`;
+  const compression: CheckItem = { id: 'brace-compression', label: 'Knee brace in compression (E3, E7)', ratio: N / (c.Pc * 1000), combo, detail: `${lb(N)} against ${k(c.Pc)} (KL/r ${c.KLr.toFixed(0)}, Fcr ${trimNumber(c.Fcr, 1)} ksi)` };
+  if (!slot) {
+    // Welded all round to the faces: no slot, no shear lag (U = 1), Ae = Ag.
+    return [compression, { id: 'brace-tension', label: 'Knee brace in tension (D2, welded all round)', ratio: N / (tens.Pc * 1000), combo, detail: `yielding ${k(tens.Pny / 1.67)}, rupture ${k(tens.Pnr / 2)} (Ae = Ag) against ${lb(N)}` }];
+  }
+  const xbar = (B * B + 2 * B * B) / (4 * (B + B));
+  const U = Math.max(0, 1 - xbar / Math.max(slot.Lw, B));
+  const An = b.sec.A - 2 * b.sec.t * (slot.tg + 1 / 16);
+  const rupture = (grade.Fu * U * An) / 2.0;
   return [
-    { id: 'brace-compression', label: 'Knee brace in compression (E3, E7)', ratio: N / (c.Pc * 1000), combo, detail: `${lb(N)} against ${k(c.Pc)} (KL/r ${c.KLr.toFixed(0)}, Fcr ${trimNumber(c.Fcr, 1)} ksi)` },
+    compression,
     { id: 'brace-tension', label: 'Knee brace in tension (D2, slotted end, U from Table D3.1)', ratio: N / (Math.min(tens.Pny / 1.67, rupture) * 1000), combo, detail: `yielding ${k(tens.Pny / 1.67)}, rupture ${k(rupture)} (An ${An.toFixed(2)} in2, U ${U.toFixed(2)}) against ${lb(N)}` },
   ];
 }
 
-/** Check the steel frame of one line; the chosen (or lightest passing) HSS brace and its gusset. */
+/** Check the steel frame of one line; the chosen (or lightest passing) HSS brace and its end connections. */
 export function designSteelFrame(inp: SteelFrameInput): SteelFrameResult {
   const { analysis: fa, cases, post, beam } = inp;
+  const detail: SteelBraceDetail = inp.detail ?? 'direct';
   const L = Math.SQRT2 * fa.leg;
   const governing = cases.reduce<FrameCase | null>((a, c) => (!a || c.F > a.F ? c : a), null);
   const N = governing ? fa.braceForce * governing.F : 0;
@@ -387,19 +429,61 @@ export function designSteelFrame(inp: SteelFrameInput): SteelFrameResult {
   const all = steelPostCandidates(inp.gradeId);
   const filtered = inp.braceSize === 'auto' ? all : all.filter((b) => b.id === inp.braceSize);
   const list = filtered.length ? filtered : all;
-  let chosen = list[list.length - 1]!;
-  let braceItems: CheckItem[] = [];
-  let gusset: GussetDesign | null = null;
   const grade = getSteelGrade(inp.gradeId);
-  for (const b of list) {
-    const g = designGusset(N / 1000, b.H, b.sec.t, b.sec.tNom, grade.Fu, post.sec.tNom, combo);
-    const items = steelBraceItems(b, N, combo, L, inp.gradeId, g.tg, g.Lw);
-    chosen = b;
-    braceItems = items;
-    gusset = g;
-    if (items.every(itemOk) && g.ok) break;
+  const pChord = postChord(post, grade.Fy, grade.Fu);
+  const bChord = inp.beamMember ? beamChord(inp.beamMember) : null;
+  // The wall of the member the plate or the weld lands on: the thinner of the post and an HSS beam.
+  const wallT = Math.min(post.sec.t, bChord?.kind === 'hss' ? bChord.t : Infinity);
+  // Chord stress at the joint per case: the post carries the gravity of its tributary length (the side above the brace) and the knee moment; the beam the frame axial force and moment.
+  const caseSet = (c: FrameCase, where: 'post' | 'beam'): { N: number; stress: ChordStress; combo: string } => ({
+    N: (fa.braceForce * c.F) / 1000,
+    combo: c.label,
+    stress: where === 'post' ? { Pro: Math.max(0, c.P) / 1000, Mro: Math.abs(fa.postMoment * c.F) / 1000 } : { Pro: Math.abs(fa.beamAxial * c.F) / 1000, Mro: Math.abs(fa.beamMoment * c.F) / 1000 },
+  });
+  const postCases = cases.map((c) => caseSet(c, 'post'));
+  const beamCases = cases.map((c) => caseSet(c, 'beam'));
+  const noConn = (): ConnectionResult => ({ items: [], ok: true, weld: null, text: [], outside: [] });
+  // The lightest brace for which everything passes; when the connection fails whatever the brace (a thin post wall), the lightest brace whose own checks pass.
+  interface Trial {
+    b: SteelPost;
+    braceItems: CheckItem[];
+    gusset: GussetDesign | null;
+    direct: { post: ConnectionResult; beam: ConnectionResult } | null;
+    connItems: CheckItem[];
+    own: boolean;
   }
-  const items: CheckItem[] = [...braceItems, ...gusset!.items];
+  let trial: Trial | null = null;
+  let firstOwn: Trial | null = null;
+  let lastTrial: Trial | null = null;
+  for (const b of list) {
+    const section = { B: b.H, t: b.sec.t, Fy: grade.Fy, Fu: grade.Fu };
+    let t: Trial;
+    if (detail === 'knife') {
+      const g = designGusset(N / 1000, b.H, b.sec.t, b.sec.tNom, grade.Fu, wallT, combo);
+      const items = steelBraceItems(b, N, combo, L, inp.gradeId, { tg: g.tg, Lw: g.Lw });
+      const pc = postCases.length ? knifePlateOnMember({ cases: postCases, tg: g.tg, edge: g.edge, chord: pChord, where: 'post' }) : noConn();
+      const bc = beamCases.length && bChord ? knifePlateOnMember({ cases: beamCases, tg: g.tg, edge: g.edge, chord: bChord, where: 'beam' }) : noConn();
+      t = { b, braceItems: items, gusset: g, direct: null, connItems: [...g.items, ...pc.items, ...bc.items], own: items.every(itemOk) && g.items.every(itemOk) };
+    } else {
+      const pc = postCases.length ? directWeld({ cases: postCases, brace: section, chord: pChord, where: 'post' }) : noConn();
+      const bc = beamCases.length && bChord ? directWeld({ cases: beamCases, brace: section, chord: bChord, where: 'beam' }, inp.beamMember?.web) : noConn();
+      const items = steelBraceItems(b, N, combo, L, inp.gradeId, null);
+      t = { b, braceItems: items, gusset: null, direct: { post: pc, beam: bc }, connItems: [...pc.items, ...bc.items], own: items.every(itemOk) };
+    }
+    lastTrial = t;
+    firstOwn ??= t.own ? t : null;
+    if (t.own && t.connItems.every(itemOk)) {
+      trial = t;
+      break;
+    }
+  }
+  const pick = trial ?? firstOwn ?? lastTrial!;
+  const chosen = pick.b;
+  const braceItems = pick.braceItems;
+  const gusset = pick.gusset;
+  const direct = pick.direct;
+  const connItems = pick.connItems;
+  const items: CheckItem[] = [...braceItems, ...connItems];
   // Post: H1 with the sway amplifier B2.
   const strength = compressionStrength(post.sec, grade, K_SWAY_STEEL * (fa.height - fa.leg), fa.height);
   const flex = flexureStrength(post.sec, grade, fa.height);
@@ -423,11 +507,17 @@ export function designSteelFrame(inp: SteelFrameInput): SteelFrameResult {
   }
   items.push({ id: 'post-combined', label: `Post ${post.label}, axial and bending (H1)`, ratio: pw.r, combo: pw.c, detail: pw.text });
   if (beam) items.push({ id: 'beam-frame', label: `Beam ${beam.label}, frame moment plus gravity bending`, ratio: bw.r, combo: bw.c, detail: bw.text });
-  const g = gusset!;
-  const gussetText = [
-    `Brace ends slotted for a ${trimNumber(g.tg, 4)} in A36 gusset plate, welded with four ${trimNumber(g.weld * 16, 0)}/16 in E70 fillets ${trimNumber(g.Lw, 1)} in long (Whitmore width ${trimNumber(g.whitmore, 2)} in).`,
-    `Each gusset is welded to the post face (knee end) or the beam underside (beam end) with two ${trimNumber(g.memberWeld.size * 16, 0)}/16 in fillets ${trimNumber(g.memberWeld.length, 1)} in long, with a ${GUSSET_CLEARANCE} in clearance from the brace end to the member face.`,
-  ];
-  return { brace: chosen, braceForce: N, combo, gusset: g, items, gussetText, ok: items.every(itemOk) };
+  const g = gusset;
+  const gussetText =
+    detail === 'knife' && g
+      ? [
+          `Knife plate detail: brace ends slotted for a ${trimNumber(g.tg, 4)} in A36 gusset plate, welded with four ${trimNumber(g.weld * 16, 0)}/16 in E70 fillets ${trimNumber(g.Lw, 1)} in long (Whitmore width ${trimNumber(g.whitmore, 2)} in).`,
+          `One plate at each brace end, in the plane through the centre lines of the post and the beam, ${trimNumber(g.plateWidth, 1)} in wide, welded across the post face (knee end) or the beam underside (beam end) with two ${trimNumber(g.memberWeld.size * 16, 0)}/16 in fillets ${trimNumber(g.edge, 1)} in long, the HSS brace ending ${GUSSET_CLEARANCE} in short of the member face.`,
+        ]
+      : [
+          'Direct weld detail: the brace tube is cut on the face of the post and of the beam and fillet welded all round (no plate).',
+          ...(direct ? [...direct.post.text, ...direct.beam.text] : []),
+        ];
+  return { brace: chosen, braceForce: N, combo, detail, gusset: g, direct, items, gussetText, ok: items.every(itemOk) };
 }
 

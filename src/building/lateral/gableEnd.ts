@@ -114,6 +114,8 @@ export interface EndBeamCandidate {
   G: number;
   /** Stiffness in the wall plane, for the frame analysis. */
   member: FrameMember;
+  /** Steel: the beam, for the connection of the knee braces to it. */
+  steel?: SteelBeam;
   check(ctx: EndBeamContext): CheckItem[];
 }
 
@@ -251,7 +253,7 @@ function steelItems(b: SteelBeam, ctx: EndBeamContext): CheckItem[] {
 export function endBeamCandidates(walls: WallInput, steel: boolean): EndBeamCandidate[] {
   const pb = walls.postBeam;
   if (steel) {
-    return steelBeamCandidates(pb.steel.beamShape, pb.steel.grade).map((b): EndBeamCandidate => ({ id: b.id, label: b.label, kind: 'steel', b: b.bw, d: b.d, weightPlf: b.weightPlf, G: 0.42, member: { E: E_STEEL_PSI, A: b.A, I: b.I }, check: (ctx) => steelItems(b, ctx) }));
+    return steelBeamCandidates(pb.steel.beamShape, pb.steel.grade).map((b): EndBeamCandidate => ({ id: b.id, label: b.label, kind: 'steel', b: b.bw, d: b.d, weightPlf: b.weightPlf, G: 0.42, member: { E: E_STEEL_PSI, A: b.A, I: b.I }, steel: b, check: (ctx) => steelItems(b, ctx) }));
   }
   const style: BeamStyle = pb.connection === 'top' ? 'top' : 'sandwich';
   return beamCandidates(pb.lumber, style, pb.material).map((b): EndBeamCandidate => ({ id: b.id, label: style === 'top' ? b.label : beamName(b, style), kind: 'wood', b: b.b, d: b.d, weightPlf: b.weight * 12, G: b.G, member: { E: b.E, A: b.A, I: b.I }, check: (ctx) => woodItems(b, ctx) }));

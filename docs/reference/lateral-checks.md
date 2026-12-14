@@ -59,7 +59,7 @@ The results per lb (brace force, post moment at the knee, beam moment at the bra
 **Wood** (NDS 2024, CD = 1.6):
 
 - Brace: 2x4 or 2x6 lumber, or a post size. Checked in compression (3.7, le = sqrt(2) a) and in tension (3.8).
-- Brace ends: bolted between two 1/4 in A36 side plates (the gusset) in double shear (12.3, yield modes). The group action factor Cg comes from 12.3.6, and the bolts are at 45 degrees to the grain in the post and the beam.
+- Brace ends: bolted between two 1/4 in A36 side plates (the gusset), one on each face of the post and of the beam, centred on the wall plane at the member half width plus half the plate thickness, in double shear (12.3, yield modes). The group action factor Cg comes from 12.3.6, and the bolts are at 45 degrees to the grain in the post and the beam.
 - Plates: checked for yielding.
 - Post: checked for combined bending and compression (3.9.2) with the sway column effective length Ke = 2.4 over the post below the knee.
 - Beam: the frame moment is added to the gravity bending.
@@ -67,13 +67,23 @@ The results per lb (brace force, post moment at the knee, beam moment at the bra
 **Steel** (AISC 360-22):
 
 - Brace: square HSS. Checked in compression (E3, K = 1) and in tension (D2).
-- Gusset: an A36 plate slotted into the HSS, with four fillet welds of E70 electrodes. The checks are:
-  - the weld (J2.4, Fnw = 0.6 FEXX, Omega 2.00), with the minimum size from Table J2.4;
-  - shear of the HSS wall;
-  - Whitmore yielding, width B + 2 L tan 30 degrees (J4.1, Omega 1.67);
-  - Whitmore buckling (J4.4: Fy when KL/r is 25 or less, else Chapter E, with K = 1.2 over a 2 in clearance);
-  - block shear (J4.3);
-  - the weld of the gusset to the post or beam.
+- Brace end detail, chosen on the Walls & Beams tab (**Steel brace end detail**). Two details are designed, and the one chosen is never changed silently: if it fails, the item fails and the advice says what to change. The design may try heavier posts (and, for the knife plate, heavier braces) first and says so.
+  - **Welded directly** (the default). The brace tube is cut square to the post face (and to the beam underside) at 45 degrees to its axis and fillet welded all round. This is the usual shop detail: the weld length is the whole perimeter, not four short slot welds. The ends are checked as an HSS-to-HSS T/Y connection (AISC 360-16 Chapter K3, Tables K3.2 and K3.2A), for the brace in tension and in compression:
+    - chord wall plastification (beta <= 0.85): Rn sin(theta) = Fy t^2 [2 eta / (1 - beta) + 4 / sqrt(1 - beta)] Qf, Omega 1.67;
+    - chord punching shear (beta <= 1 - 1/gamma), chord sidewall yielding or crippling (beta = 1), and branch local yielding with the effective width (Be, Beoi), Omega 1.58 (sidewall 2.00);
+    - the limits of applicability (B/t, H/t, branch to chord widths, Fy, theta). Outside them Chapter K gives no strength and the item fails with a note;
+    - Qf from the chord stress ratio U at the joint (the gravity axial force and the knee moment for a post, the frame axial force and moment for a beam), Qf = 1 for a chord in tension, 1.3 - 0.4 U / beta (at most 1) otherwise.
+    - The weld (K5, Table K5.1): effective length le = 2 Hb / sin(theta) + 2 Be, with Be = 10 / (B/t) (Fy t / Fyb tb) Bb at most Bb. Rn = 0.6 FEXX (0.707 w) le with Omega 2.00 (J2.4). The leg w is the smaller of that which develops the brace wall and the force, in 1/16 in steps. The result is shown (for example 3/16 in, le = 11.2 in).
+    - A wide brace on the narrow face of a beam (beta over 0.85, H/B over 2) is outside Table K3.2A. The beam wall is then checked for the normal component as a local load on the two sidewalls: web yielding and crippling (J10.2, J10.3). A W-shape beam is checked the same way, plus the bottom flange local bending (J10.1, 6.25 tf^2 Fyf, Omega 1.67), with the K5 weld length used as an assumption.
+  - **Knife plate** (slotted tube). A 1/4 in A36 plate, one at each brace end, slotted into the HSS and welded with four fillet welds. The plate is centred on the plane through the centre lines of the post and the beam. One edge is welded to the member face along its length (the width of the plate divided by sin 45 degrees), the sides are parallel to the brace axis, and the far edge is square to it, at the slot weld length plus the clearance from the face. The brace overlaps the plate by the weld length and stops at the clearance. The checks are:
+    - the weld (J2.4, Fnw = 0.6 FEXX, Omega 2.00), with the minimum size from Table J2.4;
+    - shear of the HSS wall;
+    - Whitmore yielding, width B + 2 L tan 30 degrees (J4.1, Omega 1.67);
+    - Whitmore buckling (J4.4: Fy when KL/r is 25 or less, else Chapter E, with K = 1.2 over a 2 in clearance);
+    - block shear (J4.3);
+    - **the plate on the thin wall of the post or beam** (AISC 360-10 Table K1.2, longitudinal plate on a rectangular HSS). For a chord face loaded by a plate along the tube, the wall plastifies under the component of the brace force normal to the face: Rn sin(theta) = Fy t^2 / (1 - tp / B) [2 lb / B + 4 sqrt(1 - tp / B)] Qf (K1-12), Omega 1.50, where lb is the weld length along the face (the plate width divided by sin 45 degrees) and Qf is as above. The component along the face is carried by shear of the wall along the two weld lines, 2 lb 0.6 Fu t / 2.00 (J4.2). The limits of applicability (B/t at most 40, and the others of Table K1.2A) are checked and an HSS outside them fails;
+    - **the plate to wall weld**, limited by the thin base metal (J2.4, J4): the fillet leg matches the wall (about Fu t / (0.707 FEXX), in 1/16 in steps, at least 1/16 in) and the capacity per inch of weld is the smaller of the weld (0.6 FEXX 0.707 w / 2.00) and the wall (0.6 Fu t / 2.00). The plate thickness limit tp <= (Fu / Fy) t of K1-3 is reported, not enforced.
+  - If a connection fails on a thin post wall, the item says so and gives a fix: a heavier wall on the post (the frame design already tries heavier posts first, and notes when the post differs from the gravity post), a reinforcing plate (doubler) on the member face under the brace (CIDECT Design Guide 3, as in the truss joints), or for the knife plate a through plate or an internal stiffener. A doubler is not designed here.
 - Post: H1 interaction with K = 2.0 in the wall plane (Commentary Table C-A-7.1 case f) and the B2 amplifier from the frame drift.
 - Drift: Cd delta_xe / Ie against Table 12.12-1. For a moment frame in SDC D to F, the limit is divided by rho (12.12.1.1).
 
@@ -108,7 +118,10 @@ Reactions are unfactored, per ASCE 7 load type (D, Lr, S, W, E), in plan coordin
 ## Values not verified against the code text
 
 - Ke = 2.4 for a wood sway column with a pinned base (NDS Appendix G, recalled).
-- The gusset buckling length (2 in clearance, K = 1.2): an assumption, not a code value.
+- The knife plate buckling length (2 in clearance, K = 1.2): an assumption, not a code value.
+- The plate-to-HSS-wall checks (Table K1.2, K1-12 and K1-17) were checked against the 2010 text of AISC 360. The 2016 edition sends plates on rectangular HSS to Chapter J, and the 2022 text of these provisions was not available. The direct weld uses Tables K3.2, K3.2A and K5.1 of the 2016 text (the 2022 edition keeps the same tables; its text was not available).
+- The chord stress ratio U at the joint (the gravity axial force and the knee moment added) is an approximation; the end distance limit of Table K3.2A is approximated.
+- The K5 weld length for a W-shape beam (the branch on a flange) and the use of J10 for a beam face with beta over 0.85 are engineering judgement, not a table of the standard.
 - Hold-down elongation 0.125 in: a typical product value. Replace it with the product's value.
 - The ASCE 7-22 Table 12.2-1 values were checked against ASCE 7-05 and 7-16 copies; the timber frame row G is not confirmed for 7-22.
 - The SDPWS 2021 table values were taken from the 2015 tables (a single nominal v equals the 2015 vw) and a transcription of the 2021 tables; the 10d factor 0.92 is from a secondary source.

@@ -174,7 +174,7 @@ function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema; g
       sheathing: {
         type: 'string',
         title: 'Walls between the posts',
-        description: 'Sheathed: wood structural panels nailed to the posts, beam and sill make shear walls (SDPWS 2021). Open: no sheathing; knee braces with gusset plates at every post-to-beam corner resist racking.',
+        description: 'Sheathed: wood structural panels nailed to the posts, beam and sill make shear walls (SDPWS 2021). Open: no sheathing; knee braces at every post-to-beam corner resist racking.',
         enum: ['open', 'sheathed'],
         enumLabels: ['Open (knee-braced frames)', 'Sheathed (shear walls)'],
         default: 'open',
@@ -224,6 +224,14 @@ function lateralSchemas(): { postSheathing: ParamSchema; lateral: ParamSchema; g
         default: def.diaphragm,
       },
       braceLeg: { type: 'number', title: 'Knee brace leg (open walls)', description: 'Horizontal and vertical leg of the 45 degree knee brace, centre line to centre line.', unit: 'length', default: def.braceLeg, minimum: BRACE_LEG_MIN, maximum: BRACE_LEG_MAX, step: 1 },
+      braceDetail: {
+        type: 'string',
+        title: 'Steel brace end detail',
+        description: 'Direct weld: the brace tube cut on the face of the post and the beam and welded all round (light shop-welded braces). Knife plate: the tube slotted over a plate welded across the face (a bolted or field-fitted brace, or a post wall too thin for a direct weld).',
+        enum: ['direct', 'knife'],
+        enumLabels: ['Direct weld (HSS to HSS, Chapter K)', 'Knife plate (slotted tube)'],
+        default: def.braceDetail ?? 'direct',
+      },
       braceSize: {
         type: 'string',
         title: 'Knee brace size (wood)',
@@ -354,7 +362,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
     ),
   );
   const lat = (): LateralWallInput => (input.lateral ??= defaultLateralInput());
-  const lateralValues = (l: LateralWallInput): TemplateParams => ({ sheathing: l.sheathing, nailSpacing: l.nailSpacing, openingPercent: l.openingPercent, diaphragm: l.diaphragm, braceLeg: l.braceLeg, braceSize: l.braceSize });
+  const lateralValues = (l: LateralWallInput): TemplateParams => ({ sheathing: l.sheathing, nailSpacing: l.nailSpacing, openingPercent: l.openingPercent, diaphragm: l.diaphragm, braceLeg: l.braceLeg, braceDetail: l.braceDetail ?? 'direct', braceSize: l.braceSize });
   const gableForm: SchemaForm = createSchemaForm(gableHost, gable, { ...gableEndOf(input.postBeam) }, (v) => {
     const prev = gableEndOf(input.postBeam);
     const mode = v.mode as GableEndMode;
@@ -378,6 +386,7 @@ export function createWallsPanel(container: HTMLElement, opts: WallsPanelOptions
       l.diaphragm = v.diaphragm as LateralWallInput['diaphragm'];
       l.braceLeg = v.braceLeg as number;
       l.braceSize = v.braceSize as string;
+      l.braceDetail = (v.braceDetail as LateralWallInput['braceDetail']) ?? 'direct';
       changed();
     }),
   );

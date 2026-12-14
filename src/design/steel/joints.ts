@@ -129,9 +129,8 @@ export interface SteelJointChecks {
 /* Geometry of a joint                                                 */
 /* ------------------------------------------------------------------ */
 
-interface Branch {
-  member: TrussMember;
-  info: MemberInfo;
+/** A branch (web, brace) of a connection, kips and inches. The geometry part is all the strength functions use. */
+export interface BranchGeom {
   name: string;
   /** Angle to the chord (acute, radians) and its sine. */
   theta: number;
@@ -148,9 +147,13 @@ interface Branch {
   Fub: number;
 }
 
-interface Chord {
-  members: TrussMember[];
+interface Branch extends BranchGeom {
+  member: TrussMember;
   info: MemberInfo;
+}
+
+/** The chord (connecting member) of a connection: wall, yield and strength, section properties. */
+export interface ChordGeom {
   B: number;
   H: number;
   t: number;
@@ -158,6 +161,11 @@ interface Chord {
   Fu: number;
   A: number;
   S: number;
+}
+
+interface Chord extends ChordGeom {
+  members: TrussMember[];
+  info: MemberInfo;
 }
 
 const unit = (dx: number, dy: number): { x: number; y: number } => {
@@ -180,22 +188,23 @@ export function weldThroatFactor(Fyb: number): number {
   return Math.max(0.92, Math.min(1.1, 0.96 + ((Fyb - 39.9) / (51.5 - 39.9)) * (1.1 - 0.96)));
 }
 
-const ceil16 = (v: number): number => Math.ceil(v * 16 - 1e-9) / 16;
+export const ceil16 = (v: number): number => Math.ceil(v * 16 - 1e-9) / 16;
 const ceil2 = (v: number): number => Math.ceil(v * 2 - 1e-9) / 2;
 
 /* ------------------------------------------------------------------ */
 /* Limit-state strengths                                               */
 /* ------------------------------------------------------------------ */
 
-interface Face {
+export interface Face {
   /** The chord face: wall thickness and yield stress (the plate's when reinforced), width. */
   t: number;
   Fy: number;
   B: number;
 }
 
-const beop = (face: Face, Bb: number): number => Math.min(Bb, (10 / (face.B / face.t)) * Bb);
-const beoi = (face: Face, br: Branch): number => Math.min(br.Bb, (10 / (face.B / face.t)) * ((face.Fy * face.t) / (br.Fyb * br.tb)) * br.Bb);
+export const beop = (face: Face, Bb: number): number => Math.min(Bb, (10 / (face.B / face.t)) * Bb);
+/** Effective width Be of a branch on a chord face (K1-1 / K3.2 beoi): 10 / (B / t) (Fy t / Fyb tb) Bb <= Bb. */
+export const beoi = (face: Face, br: BranchGeom): number => Math.min(br.Bb, (10 / (face.B / face.t)) * ((face.Fy * face.t) / (br.Fyb * br.tb)) * br.Bb);
 
 /**
  * AISC 360-22 Table K3.2A, T and Y connections, chord wall plastification (beta <= 0.85), nominal strength along the branch, kips:
@@ -216,20 +225,20 @@ export function plastificationKGap(face: { Fy: number; t: number; B: number }, b
   return (face.Fy * face.t * face.t * 9.8 * betaEff * Math.sqrt(gamma) * Qf) / sinTheta;
 }
 
-function qfOf(U: number, beta: number): number {
+export function qfOf(U: number, beta: number): number {
   return Math.min(1, 1.3 - (0.4 * U) / beta);
 }
 
-interface Setup {
-  chord: Chord;
-  branches: Branch[];
+export interface Setup {
+  chord: ChordGeom;
+  branches: BranchGeom[];
   /** U: chord stress ratio of the compressed side, 0 when the chord is in tension at the joint. */
   U: number;
   /** Chord axial force for the shear interaction, kips (the larger side). */
   Pro: number;
 }
 
-function kGapStrengths(s: Setup, br: Branch, others: Branch[], face: Face, g: number): JointLimitState[] {
+function kGapStrengths(s: Setup, br: BranchGeom, others: BranchGeom[], face: Face, g: number): JointLimitState[] {
   const { chord } = s;
   const all = [br, ...others];
   const betaEff = all.reduce((a, b) => a + b.Bb + b.Hb, 0) / (4 * chord.B);
@@ -263,7 +272,7 @@ function kGapStrengths(s: Setup, br: Branch, others: Branch[], face: Face, g: nu
   return out;
 }
 
-function tyStrengths(s: Setup, br: Branch, face: Face): JointLimitState[] {
+export function tyStrengths(s: Setup, br: BranchGeom, face: Face): JointLimitState[] {
   const { chord } = s;
   const beta = br.Bb / face.B;
   const gamma = face.B / (2 * face.t);
@@ -302,7 +311,7 @@ function tyStrengths(s: Setup, br: Branch, face: Face): JointLimitState[] {
 /* Limits of applicability                                             */
 /* ------------------------------------------------------------------ */
 
-function limits(s: Setup, kind: 'K gap' | 'T/Y', gap: number | null, doubler: boolean): { reasons: string[]; doublerCures: boolean } {
+export function limits(s: Setup, kind: 'K gap' | 'T/Y', gap: number | null, doubler: boolean): { reasons: string[]; doublerCures: boolean } {
   const { chord, branches } = s;
   const out: string[] = [];
   let cures = false;
@@ -359,7 +368,7 @@ function chordInfo(run: AnalysisRun, members: TrussMember[]): Chord | null {
 }
 
 /** The doubler's geometry for a joint (length by the CIDECT rules above), or null when it cannot be sized. */
-function doublerFor(spec: DoublerSpec, s: Setup, kind: 'K gap' | 'T/Y', gap: number | null): DoublerResult {
+export function doublerFor(spec: DoublerSpec, s: Setup, kind: 'K gap' | 'T/Y', gap: number | null): DoublerResult {
   const { chord, branches } = s;
   const grade = getPlateGrade(spec.grade);
   const tp = spec.thickness;

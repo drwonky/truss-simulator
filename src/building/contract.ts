@@ -135,7 +135,7 @@ export interface FootingShape {
 export interface BracingElement {
   id: string;
   kind: 'knee-brace' | 'gusset' | 'x-brace' | 'sheathing';
-  /** End points in 3D, in. For a gusset or sheathing panel: the corners of the plate in order. */
+  /** End points in 3D, in. For a gusset or sheathing panel: the corners of the plate in order. A knee brace may also give the corners of its outline in the plane of the wall (ends cut on the member faces), its thickness extruded across the wall. */
   points: { x: number; y: number; z: number }[];
   /** Member thickness (plate / panel thickness) and width, in. */
   thickness: number;

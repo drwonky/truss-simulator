@@ -258,7 +258,7 @@ describe('scene model: extras from the building design', () => {
     expect(k.size![0]).toBeCloseTo(Math.hypot(30, 30));
     const g = byId(m.items, 'bracing:g');
     expect(g.kind).toBe('extrude');
-    expect(g.color).toBe('steel');
+    expect(g.color).toBe('plate');
     const s = byId(m.items, 'bracing:s');
     expect(s.translucent).toBe(true);
     // The plate's profile keeps its real size in its own plane.

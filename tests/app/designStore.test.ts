@@ -293,3 +293,18 @@ describe('last session slot', () => {
     expect(storage.getItem(SESSION_KEY)).toBeNull();
   });
 });
+
+describe('steel brace end detail in a saved design', () => {
+  it('older designs without the field open as the direct weld; a saved knife plate round-trips; an unknown value is not a knife plate', () => {
+    const old = JSON.parse(JSON.stringify(input()));
+    delete old.walls.lateral.braceDetail;
+    expect(normalizeInput(old).input.walls?.lateral?.braceDetail).toBe('direct');
+    const knife = JSON.parse(JSON.stringify(input()));
+    knife.walls.lateral.braceDetail = 'knife';
+    expect(normalizeInput(JSON.parse(JSON.stringify(normalizeInput(knife).input))).input.walls?.lateral?.braceDetail).toBe('knife');
+    const bad = JSON.parse(JSON.stringify(input()));
+    bad.walls.lateral.braceDetail = 'zip';
+    // An unknown value is not a knife plate: the design treats anything but 'knife' as the direct weld.
+    expect(normalizeInput(bad).input.walls?.lateral?.braceDetail).not.toBe('knife');
+  });
+});

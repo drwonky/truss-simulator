@@ -81,7 +81,7 @@ export function lateralReportBlocks(d: LateralDesign): ReportBlock[] {
     });
     for (const f of d.frames) {
       blocks.push(checksTable(`lateral-fr-${f.line}`, `${f.name}: checks`, f.items));
-      if (f.gusset.length) blocks.push({ kind: 'list', items: f.gusset.map((g) => `Gusset: ${g}`) });
+      if (f.gusset.length) blocks.push({ kind: 'list', items: f.gusset.map((g) => `Brace end: ${g}`) });
     }
   }
   const ge = d.gableEnd;

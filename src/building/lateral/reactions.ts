@@ -16,6 +16,7 @@
  * reactions of the other sign (E and lateral W negated, roof uplift unchanged).
  */
 import type { BaseReactionLine, BaseReactionPoint, BaseReactions, BracingElement, BuildingGeometry, LateralDirection, LoadVector, LoadsByType, WallMaterial } from '@/building/contract';
+import { cutBrace, endSetback, kneeEnds, knifePlate, sidePlate, squareBrace, type BraceEnd, type P2 } from './connectionGeometry';
 import type { WallLineGeometry, WallLineId } from './types';
 
 export interface LineGravity {
@@ -271,44 +272,89 @@ export function sumReactions(r: BaseReactions, type: keyof LoadsByType): LoadVec
 /* Bracing for the 3D view                                             */
 /* ------------------------------------------------------------------ */
 
-const at = (l: WallLineGeometry, s: number, z: number): { x: number; y: number; z: number } => {
+/** Inward normal of a wall line (into the building). The line is the OUTSIDE FACE of the wall (contract.ts). */
+function inward(l: WallLineGeometry): { nx: number; ny: number } {
   const u = unit(l);
-  return { x: l.x0 + u.ux * s, y: l.y0 + u.uy * s, z };
+  // The building lies on the left of the front line (+y), the right of the back line, and so on: the normal that points to the plan side of the line.
+  const side = l.id === 'front' || l.id === 'left' ? 1 : -1;
+  return l.direction === 'transverse' ? { nx: 0, ny: side * Math.sign(u.ux || 1) } : { nx: side * Math.sign(u.uy || 1), ny: 0 };
+}
+
+/** A point at distance s along the line, height z, and `off` from the outside face toward the inside of the building (negative: outside). */
+const at = (l: WallLineGeometry, s: number, z: number, off = 0): { x: number; y: number; z: number } => {
+  const u = unit(l);
+  const n = inward(l);
+  return { x: l.x0 + u.ux * s + n.nx * off, y: l.y0 + u.uy * s + n.ny * off, z };
 };
 
-/** A sheathing panel over a segment of a line, full height. */
+/** A sheathing panel over a segment of a line, full height, on the outside face of the wall (its inner surface on the face). */
 export function sheathingPanel(l: WallLineGeometry, s0: number, s1: number, h: number, thickness: number, idx: number): BracingElement {
-  return { id: `sheathing-${l.id}-${idx}`, kind: 'sheathing', points: [at(l, s0, 0), at(l, s1, 0), at(l, s1, h), at(l, s0, h)], thickness, width: s1 - s0, material: 'wood' };
+  const o = -thickness / 2;
+  return { id: `sheathing-${l.id}-${idx}`, kind: 'sheathing', points: [at(l, s0, 0, o), at(l, s1, 0, o), at(l, s1, h, o), at(l, s0, h, o)], thickness, width: s1 - s0, material: 'wood' };
 }
 
-/** Plate in the wall plane centred at (s, z) along the unit axis (es, ez): corners in order. */
-function plate(l: WallLineGeometry, s: number, z: number, es: number, ez: number, length: number, width: number): { x: number; y: number; z: number }[] {
-  const ns = -ez;
-  const nz = es;
-  const c = (a: number, b: number): { x: number; y: number; z: number } => at(l, s + es * a + ns * b, z + ez * a + nz * b);
-  return [c(-length / 2, -width / 2), c(length / 2, -width / 2), c(length / 2, width / 2), c(-length / 2, width / 2)];
+/** Where the posts and the beam of a frame line stand, in the plane of the wall (inches). */
+export interface FramePlane {
+  /** Distance from the outside face to the centre line plane of the posts and the beam. */
+  offset: number;
+  /** Half the post size along the line; the end posts are `endInset` from the ends of the line (centre). */
+  postHalf: number;
+  endInset: number;
+  /** Post and beam across the wall (their faces are half of this either side of the centre line plane), and the beam depth. */
+  postAcross: number;
+  beamAcross: number;
+  beamDepth: number;
 }
+
+export type BraceDrawing = 'direct' | 'knife' | 'side-plates';
 
 export interface BraceGeometry {
   material: WallMaterial;
+  /** Steel: 'direct' (the tube welded to the member face) or 'knife' (slotted over a plate); wood: 'side-plates'. */
+  detail: BraceDrawing;
+  /** Brace section: thickness across the wall and width in the plane, in. */
   brace: { t: number; d: number };
+  /** Knife plate: thickness, slot weld length Lw (plate past the brace end) and width; side plates: thickness, length along the brace from the face, and width. */
   gusset: { thickness: number; length: number; width: number };
+  /** Gap along the axis from the nearer corner of the square brace end to the member face (knife plate), in. */
+  clearance: number;
+  plane: FramePlane;
 }
 
-/** Knee braces and their gussets for every post of a frame line (posts at `pos`, beam at height h, leg a). */
+const toPts = (l: WallLineGeometry, off: number, poly: P2[]): { x: number; y: number; z: number }[] => poly.map((p) => at(l, p.u, p.z, off));
+
+/** Knee braces and their end plates for every post of a frame line (posts at `pos`, beam underside at height h, leg a), in the plane through the centre lines of the members. */
 export function frameBracing(l: WallLineGeometry, pos: number[], h: number, a: number, geo: BraceGeometry): BracingElement[] {
   const out: BracingElement[] = [];
-  const k = Math.SQRT1_2;
+  const { plane, brace, gusset } = geo;
+  const c = plane.offset;
   pos.forEach((s, i) => {
+    const sPost = Math.min(Math.max(s, plane.endInset), l.length - plane.endInset);
     for (const side of [-1, 1] as const) {
       if ((side < 0 && i === 0) || (side > 0 && i === pos.length - 1)) continue;
       const id = `${l.id}-${i}-${side < 0 ? 'L' : 'R'}`;
-      out.push({ id: `knee-${id}`, kind: 'knee-brace', points: [at(l, s, h - a), at(l, s + side * a, h)], thickness: geo.brace.t, width: geo.brace.d, material: geo.material });
-      const es = side * k;
-      const ez = k;
-      const half = geo.gusset.length / 2;
-      out.push({ id: `gusset-${id}-post`, kind: 'gusset', points: plate(l, s + es * half, h - a + ez * half, es, ez, geo.gusset.length, geo.gusset.width), thickness: geo.gusset.thickness, width: geo.gusset.width, material: 'steel' });
-      out.push({ id: `gusset-${id}-beam`, kind: 'gusset', points: plate(l, s + side * a - es * half, h - ez * half, es, ez, geo.gusset.length, geo.gusset.width), thickness: geo.gusset.thickness, width: geo.gusset.width, material: 'steel' });
+      const ends = kneeEnds(sPost, side, h, a, plane.postHalf);
+      const knife = geo.detail === 'knife';
+      const body = knife ? squareBrace(ends, brace.d / 2, endSetback(brace.d, geo.clearance)) : cutBrace(ends, brace.d / 2);
+      out.push({ id: `knee-${id}`, kind: 'knee-brace', points: toPts(l, c, body), thickness: brace.t, width: brace.d, material: geo.material });
+      if (geo.detail === 'direct') continue;
+      if (knife) {
+        // One plate per end, its thickness centred on the member centre line plane.
+        const reach = endSetback(brace.d, geo.clearance) + gusset.length;
+        out.push({ id: `gusset-${id}-post`, kind: 'gusset', points: toPts(l, c, knifePlate(ends.post, gusset.width, reach)), thickness: gusset.thickness, width: gusset.width, material: 'steel' });
+        out.push({ id: `gusset-${id}-beam`, kind: 'gusset', points: toPts(l, c, knifePlate(ends.beam, gusset.width, reach)), thickness: gusset.thickness, width: gusset.width, material: 'steel' });
+      } else {
+        // Two side plates per end, one on each face of the members, through-bolted.
+        const ends2: [string, BraceEnd, number, number][] = [
+          ['post', ends.post, plane.postAcross, 2 * plane.postHalf],
+          ['beam', ends.beam, plane.beamAcross, plane.beamDepth],
+        ];
+        for (const [name, end, across, depth] of ends2) {
+          const poly = sidePlate(end, gusset.width, gusset.length, Math.min(depth, gusset.length));
+          const off = Math.max(across, brace.t) / 2 + gusset.thickness / 2;
+          [-1, 1].forEach((sign, k) => out.push({ id: `gusset-${id}-${name}-${k === 0 ? 'a' : 'b'}`, kind: 'gusset', points: toPts(l, c + sign * off, poly), thickness: gusset.thickness, width: gusset.width, material: 'steel' }));
+        }
+      }
     }
   });
   return out;
