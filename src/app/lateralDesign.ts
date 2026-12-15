@@ -18,7 +18,7 @@ import {
 } from '@/loads';
 import type { LoadCase, TrussModel } from '@/model/types';
 import { defaultParams, getTemplate, type TemplateParams } from '@/templates';
-import { SOLAR_LOAD_ID, solarWeightLb, type SolarInput } from '@/solar';
+import { isSolarLoadId, solarWeightLb, type SolarInput } from '@/solar';
 
 export interface LateralResolved {
   geometry: BuildingGeometry;
@@ -63,7 +63,7 @@ export function resolveLateral(truss: TrussModel, input: LateralDesignInput): La
   if (!params) return null;
   const walls = input.walls ?? defaultWallInput();
   const geometry = buildingGeometry(truss, params, walls);
-  const weights = seismicWeightsOf(input.loads.filter((l) => l.id !== SOLAR_LOAD_ID), walls, solarWeightLb(truss, input.solar, walls));
+  const weights = seismicWeightsOf(input.loads.filter((l) => !isSolarLoadId(l.id)), walls, solarWeightLb(truss, input.solar, walls));
   const wallMemberSpacingIn = walls.option === 'stud' ? walls.stud.spacing : walls.postBeam.postSpacing;
   return { geometry, weights, demand: lateralDemand(geometry, input.lateral, weights, { wallMemberSpacingIn }) };
 }

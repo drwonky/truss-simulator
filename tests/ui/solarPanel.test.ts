@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultWallInput } from '@/design/walls';
-import { DEFAULT_SOLAR_INPUT } from '@/solar';
+import { DEFAULT_SOLAR_ARRAY, DEFAULT_SOLAR_INPUT, type SolarInput } from '@/solar';
 import { getTemplate } from '@/templates';
 import { riseToAngle } from '@/units';
 import { createLoadsPanel, createSolarPanel } from '@/ui';
@@ -22,6 +22,7 @@ const pick = (label: string, value: string): void => {
   s.value = value;
   s.dispatchEvent(new Event('change'));
 };
+const lastArray = (fn: ReturnType<typeof vi.fn>) => (fn.mock.calls[fn.mock.calls.length - 1]![0] as SolarInput).arrays[0]!;
 const dual = getTemplate('dual-pitch')!.build({ span: 240, upperPitch: riseToAngle(8.5), lowerPitch: riseToAngle(4) });
 const walls = { ...defaultWallInput(), wallLength: 384 };
 
@@ -46,7 +47,7 @@ describe('solar panel', () => {
     expect(sel.value).toBe('left:1');
     sel.value = 'right:0';
     sel.dispatchEvent(new Event('change'));
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ side: 'right', segment: 0 }));
+    expect(lastArray(onChange)).toMatchObject({ side: 'right', segment: 0 });
     // A truss with one plane per side lists two.
     p.setRoof(getTemplate('fink')!.build({}), walls);
     const sel2 = host.querySelector('.ui-solar select option[value="left:0"]')!.parentElement as HTMLSelectElement;
@@ -58,16 +59,16 @@ describe('solar panel', () => {
     const p = createSolarPanel(host, { input: { ...DEFAULT_SOLAR_INPUT, enabled: true }, onChange });
     p.setRoof(dual, walls);
     pick('Panel size', 'p144');
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ panel: 'p144', length: 89.7, width: 44.6, weight: 60 }));
+    expect(lastArray(onChange)).toMatchObject({ panel: 'p144', length: 89.7, width: 44.6, weight: 60 });
     expect(fieldOf('Panel weight').disabled).toBe(true);
     pick('Panel size', 'custom');
     expect(fieldOf('Panel weight').disabled).toBe(false);
     pick('Rows and columns', 'manual');
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ layout: 'manual', count: 10 }));
+    expect(lastArray(onChange)).toMatchObject({ layout: 'manual', count: 10 });
     const rows = fieldOf('Rows (up the slope)') as HTMLInputElement;
     rows.value = '1';
     rows.dispatchEvent(new Event('input'));
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ rows: 1, columns: 5, count: 5 }));
+    expect(lastArray(onChange)).toMatchObject({ rows: 1, columns: 5, count: 5 });
   });
 
   it('shows the fit, the weight, the load and a warning when the count does not fit; reset puts the defaults back', () => {
@@ -84,7 +85,45 @@ describe('solar panel', () => {
     fieldOf('Number of panels').dispatchEvent(new Event('input'));
     expect(host.querySelector('[data-testid="solar-warning"]')).toBeNull();
     (host.querySelector('button[aria-label="Reset Solar panels to defaults"]') as HTMLButtonElement).click();
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, count: 10, orientation: 'portrait', gap: 1, setbackEave: 18 }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, gap: 1, setbackEave: 18 }));
+    expect(lastArray(onChange)).toMatchObject({ count: 10, orientation: 'portrait' });
+    expect(p.getInput().enabled).toBe(false);
+  });
+
+  it('adds, fills and removes arrays; each card has its fit summary and the tab shows the totals; reset goes back to one array', () => {
+    const onChange = vi.fn();
+    const p = createSolarPanel(host, { input: { ...DEFAULT_SOLAR_INPUT, enabled: true, arrays: [{ ...DEFAULT_SOLAR_ARRAY, orientation: 'landscape', count: 4 }] }, onChange });
+    p.setRoof(dual, walls);
+    const cards = (): HTMLElement[] => Array.from(host.querySelectorAll('[data-testid="solar-array"]'));
+    expect(cards()).toHaveLength(1);
+    expect((host.querySelector('[data-testid="solar-remove"]') as HTMLButtonElement).disabled).toBe(true);
+    // Add array: a second card on a free plane of the same side.
+    (host.querySelector('[data-testid="solar-add"]') as HTMLButtonElement).click();
+    expect(cards()).toHaveLength(2);
+    expect(p.getInput().arrays).toHaveLength(2);
+    expect(p.getInput().arrays[1]).toMatchObject({ side: 'left', segment: 0, orientation: 'landscape' });
+    expect(cards().every((c) => c.querySelector('[data-testid="solar-array-fit"]'))).toBe(true);
+    expect(host.querySelector('[data-testid="solar-totals"]')!.textContent).toContain('Panels');
+    expect(host.querySelector('[data-testid="solar-overlap-warning"]')).toBeNull();
+    // Choosing the same plane in the second card flags the overlap.
+    const sel = cards()[1]!.querySelector('select option[value="left:1"]')!.parentElement as HTMLSelectElement;
+    sel.value = 'left:1';
+    sel.dispatchEvent(new Event('change'));
+    expect(host.querySelector('[data-testid="solar-overlap-warning"]')!.textContent).toContain('overlap');
+    // Fill both slopes of the right side keeps the left arrays and adds two.
+    const side = host.querySelector('[data-testid="solar-fill-side"]') as HTMLSelectElement;
+    side.value = 'right';
+    side.dispatchEvent(new Event('change'));
+    (host.querySelector('[data-testid="solar-fill"]') as HTMLButtonElement).click();
+    expect(p.getInput().arrays.map((a) => `${a.side}:${a.segment}`)).toEqual(['left:null', 'left:1', 'right:0', 'right:1']);
+    expect(host.querySelector('[data-testid="solar-status"]')!.textContent).toContain('2 arrays on the right side');
+    expect(cards()).toHaveLength(4);
+    // Remove the second array.
+    (cards()[1]!.querySelector('[data-testid="solar-remove"]') as HTMLButtonElement).click();
+    expect(p.getInput().arrays).toHaveLength(3);
+    expect(host.querySelector('[data-testid="solar-overlap-warning"]')).toBeNull();
+    (host.querySelector('button[aria-label="Reset Solar panels to defaults"]') as HTMLButtonElement).click();
+    expect(p.getInput().arrays).toHaveLength(1);
     expect(p.getInput().enabled).toBe(false);
   });
 });

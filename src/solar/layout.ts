@@ -10,7 +10,10 @@
  */
 import type { TrussModel } from '@/model/types';
 import { memberDepth } from '@/templates/common';
-import { solarPreset, type SolarInput, type SolarSide } from './panels';
+import { SOLAR_FRAME_THICKNESS, SOLAR_STANDOFF, solarPreset, type SolarArray, type SolarShared, type SolarSide } from './panels';
+
+/** What one array's layout needs: the shared settings and the array. */
+export type SolarArrayInput = SolarShared & SolarArray;
 
 export interface RoofPlane {
   /** Stable id: side and index from the eave, e.g. 'left:1'. */
@@ -104,7 +107,7 @@ export function roofPlanes(truss: TrussModel): RoofPlane[] {
 }
 
 /** The plane an input chooses: its side and segment where they exist, else the larger plane on the side, else the largest plane of the roof. */
-export function choosePlane(planes: RoofPlane[], input: Pick<SolarInput, 'side' | 'segment'>): RoofPlane | null {
+export function choosePlane(planes: RoofPlane[], input: Pick<SolarArray, 'side' | 'segment'>): RoofPlane | null {
   if (planes.length === 0) return null;
   const onSide = planes.filter((p) => p.side === input.side || p.side === 'flat');
   const pool = onSide.length > 0 ? onSide : planes;
@@ -137,7 +140,7 @@ export interface PlacedPanel {
 export interface SolarLayout {
   plane: RoofPlane;
   panel: { label: string; length: number; width: number; weight: number; cells: { across: number; along: number } };
-  orientation: SolarInput['orientation'];
+  orientation: SolarArray['orientation'];
   /** Panel size up the slope and along the building, in. */
   alongIn: number;
   acrossIn: number;
@@ -162,6 +165,11 @@ export interface SolarLayout {
   maxRows: number;
   maxColumns: number;
   fits: boolean;
+  /** The distance kept from the eave or break at the lower end of the plane and from the ridge or break at the upper end, in (a break setback is raised to the clearance the panel standoff needs at a change of slope). */
+  setbackLow: number;
+  setbackHigh: number;
+  /** The least clearance the standoff of the panels needs at a break in the pitch, in (0 where the slope falls away or there is no break). */
+  breakClearance: number;
   /** Footprint area of the array, ft2, the area of the panels alone, ft2. */
   areaFt2: number;
   panelAreaFt2: number;
@@ -205,10 +213,21 @@ function autoGrid(n: number, avail: { along: number; across: number }, size: { a
 const fitCount = (room: number, size: number, gap: number): number => (room < size - 1e-9 ? 0 : Math.floor((room + gap + 1e-9) / (size + gap)));
 
 /**
+ * The least distance a panel must keep from a break in the pitch so that panels on the two planes do not meet. The panels stand
+ * SOLAR_STANDOFF + the frame thickness above the roof covering; where the upper plane is steeper than the lower (the roof bends up) the
+ * two raised surfaces cross at that height times tan(half the change of angle) from the break on each plane. Where the slope falls away
+ * (the roof bends down) the raised surfaces move apart and no clearance is needed.
+ */
+export function breakClearanceIn(lowerAngle: number, upperAngle: number): number {
+  const delta = upperAngle - lowerAngle;
+  return delta > 1e-9 ? (SOLAR_STANDOFF + SOLAR_FRAME_THICKNESS) * Math.tan(delta / 2) : 0;
+}
+
+/**
  * The array of `input` on the plane it chooses, for a building `buildingLength` long (in) with trusses every `spacing` (in) and a
  * roof plan area `roofPlanFt2` (for the average psf over the roof). Null when the truss has no top chord plane.
  */
-export function solarLayout(planes: RoofPlane[], input: SolarInput, buildingLength: number, spacing: number, roofPlanFt2: number): SolarLayout | null {
+export function solarLayout(planes: RoofPlane[], input: SolarArrayInput, buildingLength: number, spacing: number, roofPlanFt2: number): SolarLayout | null {
   const plane = choosePlane(planes, input);
   if (!plane) return null;
   const preset = solarPreset(input.panel);
@@ -217,8 +236,14 @@ export function solarLayout(planes: RoofPlane[], input: SolarInput, buildingLeng
   const alongIn = portrait ? input.length : input.width;
   const acrossIn = portrait ? input.width : input.length;
   const gap = input.gap;
-  const low = plane.eaveEnd ? input.setbackEave : input.setbackBreak;
-  const high = plane.ridgeEnd ? input.setbackRidge : input.setbackBreak;
+  // At a break the setback is at least the clearance the standoff of the panels needs against the panels of the neighbouring plane.
+  const sameSide = planes.filter((p) => p.side === plane.side);
+  const below = sameSide.find((p) => p.index === plane.index - 1);
+  const above = sameSide.find((p) => p.index === plane.index + 1);
+  const clearLow = below && !plane.eaveEnd ? breakClearanceIn(below.angle, plane.angle) : 0;
+  const clearHigh = above && !plane.ridgeEnd ? breakClearanceIn(plane.angle, above.angle) : 0;
+  const low = plane.eaveEnd ? input.setbackEave : Math.max(input.setbackBreak, clearLow);
+  const high = plane.ridgeEnd ? input.setbackRidge : Math.max(input.setbackBreak, clearHigh);
   const availAlong = plane.length - low - high;
   const availAcross = buildingLength - 2 * input.setbackRake;
   const maxRows = fitCount(availAlong, alongIn, gap);
@@ -280,7 +305,7 @@ export function solarLayout(planes: RoofPlane[], input: SolarInput, buildingLeng
 
   return {
     plane, panel, orientation: input.orientation, alongIn, acrossIn, count, rows, columns, availAlong, availAcross, extentAlong, extentAcross, s0, s1, y0, y1, panels,
-    maxFit: maxRows * maxColumns, maxRows, maxColumns, fits, areaFt2, panelAreaFt2, panelsLb, rackingLb, totalLb, psfArray,
+    maxFit: maxRows * maxColumns, maxRows, maxColumns, fits, setbackLow: low, setbackHigh: high, breakClearance: Math.max(clearLow, clearHigh), areaFt2, panelAreaFt2, panelsLb, rackingLb, totalLb, psfArray,
     psfRoofPlan: roofPlanFt2 > 0 ? totalLb / roofPlanFt2 : 0, loaded, psfLoad, trussesLoaded, lbPerTruss, warnings,
   };
 }

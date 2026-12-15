@@ -193,3 +193,10 @@
 .ui-reset { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; padding: 0 10px; white-space: nowrap; }
 .ui-hint.fails { color: #a3261b; font-weight: 600; }
 .ui-hint.over-limit { color: #a3261b; font-weight: 600; }
+
+/* Solar tab: one card per array. */
+.ui-solar-head { display: flex; justify-content: flex-end; }
+.ui-solar-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.ui-solar-fill { display: inline-flex; gap: 6px; align-items: center; }
+.ui-solar-array { border: 1px solid var(--border, #c8ccd2); border-radius: 6px; padding: 8px; margin: 8px 0; }
+.ui-solar-array-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

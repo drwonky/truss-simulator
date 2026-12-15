@@ -90,5 +90,52 @@ for (const [name, url] of Object.entries(targets)) {
       await expect.poll(async () => (await scene(page))?.counts.panels).toBeUndefined();
       expect(errors).toEqual([]);
     });
+
+    test('Solar tab: add a second array on the other slope, fill both slopes, and the panels of all arrays are in the 3D scene', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(url);
+      await expect(page.locator('#game canvas')).toBeVisible();
+      await open(page, 'Template');
+      await panel(page).getByLabel('Truss type').selectOption('dual-pitch');
+      await open(page, 'Solar');
+      await panel(page).getByLabel('Put solar panels on the roof').check();
+      const cards = panel(page).locator('[data-testid="solar-array"]');
+      await expect(cards).toHaveCount(1);
+      await cards.first().getByLabel('Orientation').selectOption('landscape');
+      await cards.first().getByRole('textbox', { name: 'Number of panels' }).fill('2');
+      await expect.poll(async () => (await scene(page))?.counts.panels).toBe(2);
+
+      // Add array: a second card on a free plane, with the most panels that fit.
+      await panel(page).getByRole('button', { name: 'Add array' }).click();
+      await expect(cards).toHaveCount(2);
+      await expect(panel(page).locator('[data-testid="solar-totals"]')).toContainText('Panels');
+      const second = cards.nth(1).getByRole('textbox', { name: 'Number of panels' });
+      const fitted = Number(await second.inputValue());
+      expect(fitted).toBeGreaterThan(1);
+      await expect.poll(async () => (await scene(page))?.counts.panels).toBe(2 + fitted);
+      await second.fill('1');
+      await expect.poll(async () => (await scene(page))?.counts.panels).toBe(3);
+      await expect(panel(page).locator('[data-testid="solar-overlap-warning"]')).toHaveCount(0);
+
+      // Both arrays are in the same frame and glass items of the scene.
+      const s = (await scene(page))!;
+      expect(s.items.find((i) => i.id === 'solar:frame')!.instances).toHaveLength(3);
+
+      // Fill both slopes of the left side: the most that fit on each plane.
+      await panel(page).getByRole('button', { name: 'Fill both slopes of this side' }).click();
+      await expect(cards).toHaveCount(2);
+      const counts = await cards.getByRole('textbox', { name: 'Number of panels' }).evaluateAll((els) => els.map((e) => Number((e as HTMLInputElement).value)));
+      expect(counts.every((c) => c >= 1)).toBe(true);
+      await expect.poll(async () => (await scene(page))?.counts.panels).toBe(counts[0]! + counts[1]!);
+
+      // The Loads tab shows both arrays, and removing one drops its panels.
+      await open(page, 'Loads');
+      await expect(panel(page).locator('[data-testid="solar-load"]')).toContainText('Array 2');
+      await open(page, 'Solar');
+      await cards.nth(1).getByRole('button', { name: 'Remove array 2' }).click();
+      await expect(cards).toHaveCount(1);
+      await expect.poll(async () => (await scene(page))?.counts.panels).toBe(counts[0]!);
+      expect(errors).toEqual([]);
+    });
   });
 }

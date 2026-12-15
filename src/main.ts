@@ -130,15 +130,22 @@ const DEFAULT_VIZ_SETTINGS: VizSettings = {
 
 declare const __APP_VERSION__: string;
 
-/** The lines the Loads tab shows for the solar array: the dead load it adds to the top chord. */
+/** The lines the Loads tab shows for the solar arrays: the dead load they add to the top chord. */
 function solarLoadLines(r: NonNullable<ReturnType<typeof resolveSolar>>): string[] {
-  const l = r.layout;
   const f = (v: number): string => String(Math.round(v * 100) / 100);
-  return [
-    `Dead load: ${f(l.psfArray)} psf of roof surface over the array (${l.count} panels and racking, ${Math.round(l.totalLb)} lb), ${f(l.psfRoofPlan)} psf averaged over the plan area of the whole roof.`,
-    `On the truss: ${f(l.psfLoad)} psf along the slope over ${f((l.loaded.s1 - l.loaded.s0) / 12)} ft of the top chord of the ${l.plane.label} plane, ${Math.round(l.lbPerTruss)} lb per truss; the ${l.trussesLoaded} trusses under the array carry it, the others none. It is part of the dead load (D) in every combination.`,
-    ...l.warnings,
-  ];
+  const lines: string[] = [];
+  const many = r.layouts.length > 1;
+  if (many) lines.push(`${r.totals.count} panels in ${r.layouts.length} arrays, ${Math.round(r.totals.totalLb)} lb with racking, ${f(r.totals.psfRoofPlan)} psf averaged over the plan area of the whole roof. ${r.governing.text}`);
+  r.layouts.forEach((l, i) => {
+    const on = r.governing.arrays.includes(i);
+    const tag = many ? `Array ${i + 1}: ` : '';
+    lines.push(
+      `${tag}Dead load: ${f(l.psfArray)} psf of roof surface over the array (${l.count} panels and racking, ${Math.round(l.totalLb)} lb)${many ? '' : `, ${f(l.psfRoofPlan)} psf averaged over the plan area of the whole roof`}.`,
+      `${tag}On the truss: ${f(l.psfLoad)} psf along the slope over ${f((l.loaded.s1 - l.loaded.s0) / 12)} ft of the top chord of the ${l.plane.label} plane, ${Math.round(l.lbPerTruss)} lb per truss; the ${l.trussesLoaded} trusses under the array carry it, the others none${on ? '' : '. It is not over the analysed truss, so it is not in the analysis'}. It is part of the dead load (D) in every combination.`,
+      ...l.warnings.map((w) => `${tag}${w}`),
+    );
+  });
+  return [...lines, ...r.warnings];
 }
 
 function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch) => void, view3d: View3DHandle): void {
@@ -311,7 +318,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     solarPanel.setRoof(out.truss ?? null, wallsPanel.getInput());
     const solarResult = out.truss ? resolveSolar(out.truss, state.solar, wallsPanel.getInput()) : null;
     loadsPanel.setSolar(solarResult ? solarLoadLines(solarResult) : null);
-    if (out.truss) view3d.update({ truss: out.truss, params: state.params, walls: wallsPanel.getInput(), wallDesign: wallsPanel.getDesign(), solar: solarResult?.layout ?? null });
+    if (out.truss) view3d.update({ truss: out.truss, params: state.params, walls: wallsPanel.getInput(), wallDesign: wallsPanel.getDesign(), solar: solarResult?.layouts ?? null });
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
     loadsPanel.setLateralDemand(out.ok && lateralOn ? (resolveLateral(out.truss, { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, solar: state.solar })?.demand ?? null) : null);
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
@@ -372,7 +379,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     state.templateId = picker.value;
     state.params = {};
     // The planes of another truss are not the planes of this one: back to the larger plane.
-    state.solar = { ...state.solar, segment: null };
+    state.solar = { ...state.solar, arrays: state.solar.arrays.map((a) => ({ ...a, segment: null })) };
     solarPanel.setInput(state.solar);
     showTemplate();
     recompute();
