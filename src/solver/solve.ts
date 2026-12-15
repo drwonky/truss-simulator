@@ -229,10 +229,10 @@ export function solve(model: AnalysisModel, loads: AnalysisLoad[], options: Solv
         const z = nullVector(fac, j);
         const wantRot = qj % 3 === 2;
         let max = 0;
-        for (let a = 0; a <= j; a++) {
+        for (let a = 0; a < nf; a++) {
           if ((freeDofs[a]! % 3 === 2) === wantRot) max = Math.max(max, Math.abs(z[a]!));
         }
-        for (let a = 0; a <= j; a++) {
+        for (let a = 0; a < nf; a++) {
           const qa = freeDofs[a]!;
           if ((qa % 3 === 2) === wantRot && Math.abs(z[a]!) > 1e-3 * max) mechNodes.add(Math.floor(qa / 3));
         }

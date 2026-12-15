@@ -1,6 +1,7 @@
 import { memberName } from '@/model/numbering';
 import type { AnalysisRun } from '@/analysis/types';
 import { formatForce, formatLength, formatStress, trimNumber, withThousands } from '@/units';
+import { memberSizeLabel } from '@/data/lumberLabel';
 import { ENVELOPE_VIEW, ROLE_LABEL, downloadText, findCombo, governing, rowsForView, toCsv } from './csv';
 import { el } from './dom';
 
@@ -30,7 +31,7 @@ interface Col {
 const COLS: Col[] = [
   { key: 'member', label: 'Member', numeric: false },
   { key: 'type', label: 'Type', numeric: false },
-  { key: 'section', label: 'Section', numeric: false },
+  { key: 'section', label: 'Size', numeric: false },
   { key: 'length', label: 'Length', numeric: true },
   { key: 'axial', label: 'Axial (lb)', numeric: true },
   { key: 'moment', label: 'Max M (in-lb)', numeric: true },
@@ -56,7 +57,7 @@ export function createResultsTable(container: HTMLElement, opts: ResultsTableOpt
     switch (key) {
       case 'member': return run ? memberName(run.ctx.truss, r.member) : r.member;
       case 'type': return ROLE_LABEL[r.role];
-      case 'section': return r.section;
+      case 'section': return memberSizeLabel(r.section, r.lumber);
       case 'length': return r.length;
       case 'axial': return r.axial;
       case 'moment': return Math.abs(r.moment);
@@ -159,7 +160,7 @@ export function createResultsTable(container: HTMLElement, opts: ResultsTableOpt
       const cells: string[] = [
         memberName(r.ctx.truss, m.member),
         ROLE_LABEL[m.role],
-        m.section,
+        memberSizeLabel(m.section, m.lumber),
         formatLength(m.length),
         axial,
         num0(Math.abs(m.moment)),

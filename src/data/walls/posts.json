@@ -1,0 +1,28 @@
+{
+  "provenance": {
+    "source": "NDS 2024 Supplement Table 4A (4x4 and 4x6 dimension lumber, same values as the lumber data) and Table 4D (Posts and Timbers, 5x5 and larger).",
+    "checked": "2026-12",
+    "illustrative": "The Table 4D row below was transcribed for Douglas Fir-Larch No. 2 Posts and Timbers (Fb 750, Ft 475, Fv 170, Fc,perp 625, Fc 700, E 1.3e6, Emin 0.47e6) and cross-checked against a third-party reproduction of the table, but not against the supplement itself in this project; verify it before relying on results for 6x and larger posts. The other grades and species of Table 4D are not in the data yet."
+  },
+  "species": [
+    {
+      "id": "dfl-no2",
+      "label": "Douglas Fir-Larch No. 2",
+      "dimensionLumber": "dfl-no2",
+      "timbers": {
+        "grade": "No. 2 (Posts and Timbers)",
+        "G": 0.5,
+        "values": { "Fb": 750, "Ft": 475, "Fv": 170, "FcPerp": 625, "Fc": 700, "E": 1300000, "Emin": 470000 },
+        "sizeFactorFc": 1.0,
+        "tables": "4D"
+      }
+    }
+  ],
+  "sizes": [
+    { "id": "4x4", "nominal": "4x4", "thicknessIn": 3.5, "widthIn": 3.5, "kind": "dimension" },
+    { "id": "4x6", "nominal": "4x6", "thicknessIn": 3.5, "widthIn": 5.5, "kind": "dimension" },
+    { "id": "6x6", "nominal": "6x6", "thicknessIn": 5.5, "widthIn": 5.5, "kind": "timber" },
+    { "id": "6x8", "nominal": "6x8", "thicknessIn": 5.5, "widthIn": 7.5, "kind": "timber" },
+    { "id": "8x8", "nominal": "8x8", "thicknessIn": 7.5, "widthIn": 7.5, "kind": "timber" }
+  ]
+}

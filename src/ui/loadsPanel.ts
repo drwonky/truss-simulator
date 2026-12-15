@@ -1,8 +1,12 @@
 import type { LoadInput, LoadInputType } from '@/analysis/types';
 import type { LoadCaseId } from '@/model/types';
 import { formatForce, formatLength, formatPressure, parseLength } from '@/units';
+import { computeUnbalanced, resolveGroundSnow } from '@/loads/unbalanced';
+import { SNOW_EDITIONS, THERMAL_LABELS, computeSnowForSlopes, DEFAULT_SNOW_CALC, type SnowCalcInput } from '@/loads/snow';
 import { el, nextId } from './dom';
 import { createQuantityField } from './fields';
+import { createLateralSections, type LateralSections } from './lateralPanel';
+import type { LateralDemandDetail, LateralInput } from '@/loads';
 
 export interface SnowRegionOption {
   id: string;
@@ -14,12 +18,35 @@ export interface LoadsPanelOptions {
   inputs: LoadInput[];
   snowRegions: SnowRegionOption[];
   onChange(inputs: LoadInput[]): void;
+  /** Top chord slopes in degrees (for the ASCE 7 snow calculator) and eave-to-ridge distance in feet. */
+  roofSlopes?: number[];
+  roofWidthFt?: number;
+  /** Eave-to-ridge distance W (ft) and mean slope (deg) of each roof side, for the unbalanced snow preview. */
+  roofSides?: RoofSides;
+  /** Wind and seismic (ASCE 7-22) sections: the input (default: both off) and the change callback. Omitted: no sections. */
+  lateral?: LateralInput;
+  onLateralChange?(lateral: LateralInput): void;
+}
+
+export interface RoofSides {
+  left: { W: number; thetaDeg: number };
+  right: { W: number; thetaDeg: number };
 }
 
 export interface LoadsPanel {
   getInputs(): LoadInput[];
   /** Replace the list (does not fire onChange). */
   setInputs(inputs: LoadInput[]): void;
+  /** New roof geometry for the snow calculator (does not fire onChange). */
+  setRoof(slopesDeg: number[], widthFt: number, sides?: RoofSides): void;
+  /** The wind and seismic input (the default when the panel was made without sections). */
+  getLateral(): LateralInput | undefined;
+  /** Replace the wind and seismic input (does not fire onLateralChange). */
+  setLateral(lateral: LateralInput | undefined): void;
+  /** Show the computed wind and seismic outputs. */
+  setLateralDemand(d: LateralDemandDetail | null): void;
+  /** Show the solar array's dead load (lines of text) below the load list; null or empty hides it. */
+  setSolar(lines: string[] | null): void;
   destroy(): void;
 }
 
@@ -30,6 +57,7 @@ export const LOAD_TYPE_LABELS: Record<LoadInputType, string> = {
   roofLive: 'Roof live',
   person: 'Person',
   atticLive: 'Attic live',
+  solar: 'Solar array (Solar tab)',
   solarArea: 'Solar (area)',
   solarPoints: 'Solar (points)',
   custom: 'Custom',
@@ -53,6 +81,7 @@ function defaultFor(type: LoadInputType, id: string, regions: SnowRegionOption[]
     case 'roofLive': return { id, type, psf: 20 };
     case 'person': return { id, type, lb: 250, x: 120, chord: 'top', caseType: 'Lr' };
     case 'atticLive': return { id, type, psf: 20, range };
+    case 'solar': return { id, type, psf: 3, range };
     case 'solarArea': return { id, type, psf: 3, range };
     case 'solarPoints': return { id, type, lbEach: 25, xs: [48, 96, 144, 192] };
     case 'custom': return { id, type, caseType: 'D', point: { x: 120, chord: 'top', fx: 0, fy: -100 } };
@@ -68,17 +97,25 @@ export function findDefaultRegion(regions: SnowRegionOption[]): SnowRegionOption
   );
 }
 
-function summary(l: LoadInput): string {
+function summary(l: LoadInput, roof?: { slopes: number[]; widthFt: number }): string {
   switch (l.type) {
     case 'tcdl':
     case 'bcdl':
     case 'roofLive':
       return formatPressure(l.psf);
     case 'snow':
+      if (l.calc && roof) {
+        const r = computeSnowForSlopes(l.calc, roof.slopes, roof.widthFt).results;
+        const lo = Math.min(...r.map((x) => x.ps));
+        const hi = Math.max(...r.map((x) => x.ps));
+        const txt = lo === hi ? formatPressure(lo) : `${formatPressure(lo)} to ${formatPressure(hi)}`;
+        return `${txt} (ASCE 7)${l.unbalanced ? ' + unbalanced' : ''}`;
+      }
       return `${formatPressure(l.psf)}${l.unbalanced ? ' + unbalanced' : ''}`;
     case 'person':
       return `${formatForce(l.lb)} at ${formatLength(l.x)}`;
     case 'atticLive':
+    case 'solar':
     case 'solarArea':
       return `${formatPressure(l.psf)}, ${formatLength(l.range.x0)} to ${formatLength(l.range.x1)}`;
     case 'solarPoints':
@@ -90,6 +127,9 @@ function summary(l: LoadInput): string {
 
 export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions): LoadsPanel {
   let inputs: LoadInput[] = opts.inputs.map((l) => structuredClone(l));
+  const roof: { slopes: number[]; widthFt: number; sides?: RoofSides } = { slopes: opts.roofSlopes ?? [], widthFt: opts.roofWidthFt ?? 0, ...(opts.roofSides ? { sides: opts.roofSides } : {}) };
+  const snowSteps = new Map<string, () => void>();
+  const sumOf = (l: LoadInput): string => summary(l, roof);
   const root = el('div', { class: 'ui-loads' });
   container.append(root);
 
@@ -117,7 +157,7 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
       onValue: (v) => {
         replace(id, (l) => set(l, v));
         const cur = inputs.find((x) => x.id === id);
-        if (cur) summaryEl.textContent = summary(cur);
+        if (cur) summaryEl.textContent = sumOf(cur);
       },
     });
     parent.append(f.el);
@@ -136,6 +176,100 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
     return sel;
   }
 
+  function appendUnbalanced(l: Extract<LoadInput, { type: 'snow' }>, body: HTMLElement, sum: HTMLElement): void {
+    const wrap = el('div', { class: 'ui-field ui-check' });
+    const cid = nextId('ui-chk');
+    const box = el('input', { id: cid, type: 'checkbox', class: 'ui-checkbox' });
+    box.checked = Boolean(l.unbalanced);
+    box.addEventListener('change', () => {
+      replace(l.id, (x) => ({ ...x, unbalanced: box.checked }) as LoadInput);
+      render();
+    });
+    wrap.append(box, el('label', { for: cid, class: 'ui-label' }, 'Unbalanced (ASCE 7 section 7.6.1, hip and gable roofs)'));
+    body.append(wrap);
+    if (!l.unbalanced) return;
+    const cur = (): Extract<LoadInput, { type: 'snow' }> => (inputs.find((x) => x.id === l.id) as Extract<LoadInput, { type: 'snow' }> | undefined) ?? l;
+    const preview = el('div', { class: 'ui-snow-steps', 'aria-live': 'polite' });
+    const showPreview = (): void => {
+      const c = cur();
+      const g = resolveGroundSnow(c);
+      const kids: HTMLElement[] = [];
+      if (!g) {
+        kids.push(el('p', { class: 'ui-hint' }, 'Enter the ground snow load pg to use the ASCE 7 procedure; without it a simplified rule is used (leeward 1.5x, windward 0.3x of the balanced load).'));
+      } else if (roof.sides) {
+        const lee = roof.sides.left;
+        const r = computeUnbalanced({ edition: g.edition, pg: g.pg, Is: g.Is, W: lee.W, thetaDeg: lee.thetaDeg, rafterRule: c.rafterRule === true });
+        const list = el('ul', { class: 'ui-snow-step-list' });
+        for (const t of [`Ground snow load: ${g.source}`, ...r.steps]) list.append(el('li', {}, t));
+        kids.push(list);
+      }
+      preview.replaceChildren(...kids);
+    };
+    snowSteps.set(`${l.id}:unbal`, showPreview);
+    if (!l.calc) {
+      body.append(
+        createQuantityField({ label: 'Ground snow load pg (for the unbalanced procedure)', kind: 'pressure', value: l.pg ?? 0, minimum: 0, onValue: (v) => {
+          replace(l.id, (x) => ({ ...x, pg: v }) as LoadInput);
+          showPreview();
+        } }).el,
+      );
+    }
+    const rid = nextId('ui-chk');
+    const rbox = el('input', { id: rid, type: 'checkbox', class: 'ui-checkbox' });
+    rbox.checked = l.rafterRule === true;
+    rbox.addEventListener('change', () => {
+      replace(l.id, (x) => ({ ...x, rafterRule: rbox.checked }) as LoadInput);
+      showPreview();
+    });
+    const rwrap = el('div', { class: 'ui-field ui-check' });
+    rwrap.append(rbox, el('label', { for: rid, class: 'ui-label' }, 'Members are simply supported prismatic rafters (allows the W ≤ 20 ft rule; not for trusses)'));
+    body.append(rwrap, preview);
+    showPreview();
+    sum.textContent = sumOf(cur());
+  }
+
+  /** ASCE 7 calculator fields and the live calculation steps. */
+  function snowCalcFields(l: Extract<LoadInput, { type: 'snow' }>, c: SnowCalcInput, body: HTMLElement, sum: HTMLElement): void {
+    const id = l.id;
+    const steps = el('div', { class: 'ui-snow-steps', 'aria-live': 'polite' });
+    const showSteps = (): void => {
+      const cur = inputs.find((x) => x.id === id) as Extract<LoadInput, { type: 'snow' }> | undefined;
+      if (!cur?.calc) return;
+      const r = computeSnowForSlopes(cur.calc, roof.slopes, roof.widthFt);
+      const list = el('ul', { class: 'ui-snow-step-list' });
+      for (const t of r.steps) list.append(el('li', {}, t));
+      steps.replaceChildren(list, ...r.notes.map((t) => el('p', { class: 'ui-hint' }, t)));
+      sum.textContent = sumOf(cur);
+    };
+    snowSteps.set(id, showSteps);
+    const set = (patch: Partial<SnowCalcInput>, rerender: boolean): void => {
+      replace(id, (x) => ({ ...x, calc: { ...(x as Extract<LoadInput, { type: 'snow' }>).calc!, ...patch } }) as LoadInput);
+      if (rerender) render();
+      else showSteps();
+    };
+    selectField(body, 'Code edition', SNOW_EDITIONS.map((e): [string, string] => [e.id, e.label]), c.edition, (v) => set({ edition: v as SnowCalcInput['edition'] }, true));
+    selectField(body, 'Starting value', [['pf', 'Flat roof snow load pf (from the truss sheet)'], ['pg', 'Ground snow load pg']], c.start, (v) => set({ start: v as 'pf' | 'pg' }, true));
+    const valueLabel = c.start === 'pg' ? (c.edition === 'asce7-22' ? 'Ground snow load pg (risk category map)' : 'Ground snow load pg') : 'Flat roof snow load pf';
+    body.append(
+      createQuantityField({ label: valueLabel, kind: 'pressure', value: c.value, minimum: 0, onValue: (v) => set({ value: v }, false) }).el,
+    );
+    if (c.start === 'pg' || l.unbalanced) {
+      if (c.start === 'pf') body.append(el('p', { class: 'ui-hint' }, 'Used only to back-calculate pg from pf for the unbalanced snow procedure:'));
+      selectField(body, 'Exposure category', [['B', 'B'], ['C', 'C'], ['D', 'D']], c.exposure, (v) => set({ exposure: v as SnowCalcInput['exposure'] }, false));
+      selectField(body, 'Roof exposure', [['fully', 'Fully exposed'], ['partially', 'Partially exposed'], ['sheltered', 'Sheltered']], c.roofExposure, (v) => set({ roofExposure: v as SnowCalcInput['roofExposure'] }, false));
+      if (c.edition !== 'asce7-22') {
+        selectField(body, 'Risk category (Is, Table 1.5-2)', [['I', 'I (Is 0.8)'], ['II', 'II (Is 1.0)'], ['III', 'III (Is 1.1)'], ['IV', 'IV (Is 1.2)']], c.riskCategory, (v) => set({ riskCategory: v as SnowCalcInput['riskCategory'] }, false));
+      }
+    }
+    selectField(body, 'Thermal condition (Ct)', Object.entries(THERMAL_LABELS) as [string, string][], c.thermal, (v) => set({ thermal: v as SnowCalcInput['thermal'] }, true));
+    if (c.thermal === 'custom') {
+      body.append(createQuantityField({ label: 'Thermal factor Ct', kind: 'count', value: c.ct ?? 1, minimum: 0, onValue: (v) => set({ ct: v }, false) }).el);
+    }
+    selectField(body, 'Roof surface', [['non', 'Non-slippery (asphalt shingles, rough surfaces)'], ['slip', 'Slippery (metal, slate, glass, membranes), unobstructed']], c.slippery ? 'slip' : 'non', (v) => set({ slippery: v === 'slip' }, false));
+    body.append(steps);
+    showSteps();
+  }
+
   function fieldsFor(l: LoadInput, body: HTMLElement, sum: HTMLElement): void {
     const id = l.id;
     switch (l.type) {
@@ -143,8 +277,35 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
       case 'bcdl':
       case 'roofLive':
         numberField(body, 'Load', 'pressure', l.psf, (x, v) => ({ ...x, psf: v }) as LoadInput, id, sum, 0);
+        if (l.type === 'tcdl') {
+          const aid = nextId('ui-chk');
+          const abox = el('input', { id: aid, type: 'checkbox', class: 'ui-checkbox' });
+          abox.checked = l.alongSlope === true;
+          abox.addEventListener('change', () => replace(id, (x) => ({ ...x, alongSlope: abox.checked }) as LoadInput));
+          const awrap = el('div', { class: 'ui-field ui-check' });
+          awrap.append(abox, el('label', { for: aid, class: 'ui-label' }, 'Along the slope (conservative); default is the horizontal projection'));
+          body.append(awrap);
+        }
         break;
       case 'snow': {
+        selectField<'direct' | 'calc'>(
+          body,
+          'Snow input',
+          [['direct', 'Roof snow load (enter directly)'], ['calc', 'Calculate (ASCE 7)']],
+          l.calc ? 'calc' : 'direct',
+          (mode) => {
+            replace(id, (x) => {
+              const { calc: _c, ...rest } = x as Extract<LoadInput, { type: 'snow' }>;
+              return mode === 'calc' ? { ...rest, calc: { ...DEFAULT_SNOW_CALC } } : rest;
+            });
+            render();
+          },
+        );
+        if (l.calc) {
+          snowCalcFields(l, l.calc, body, sum);
+          appendUnbalanced(l, body, sum);
+          break;
+        }
         const regionSel = selectField<string>(
           body,
           'Region (typical starting point; check local code)',
@@ -155,7 +316,7 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
             if (r) {
               replace(id, (x) => ({ ...x, psf: r.psf, regionId: r.id }) as LoadInput);
               psf.set(r.psf);
-              sum.textContent = summary(inputs.find((x) => x.id === id) ?? l);
+              sum.textContent = sumOf(inputs.find((x) => x.id === id) ?? l);
             } else {
               replace(id, (x) => {
                 const { regionId: _r, ...rest } = x as Extract<LoadInput, { type: 'snow' }>;
@@ -178,16 +339,7 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
           sum,
           0,
         );
-        const wrap = el('div', { class: 'ui-field ui-check' });
-        const cid = nextId('ui-chk');
-        const box = el('input', { id: cid, type: 'checkbox', class: 'ui-checkbox' });
-        box.checked = Boolean(l.unbalanced);
-        box.addEventListener('change', () => {
-          replace(id, (x) => ({ ...x, unbalanced: box.checked }) as LoadInput);
-          sum.textContent = summary(inputs.find((x) => x.id === id) ?? l);
-        });
-        wrap.append(box, el('label', { for: cid, class: 'ui-label' }, 'Unbalanced'));
-        body.append(wrap);
+        appendUnbalanced(l, body, sum);
         break;
       }
       case 'person':
@@ -215,7 +367,7 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
             input.removeAttribute('aria-invalid');
             err.textContent = '';
             replace(id, (x) => ({ ...x, xs }) as LoadInput);
-            sum.textContent = summary(inputs.find((x) => x.id === id) ?? l);
+            sum.textContent = sumOf(inputs.find((x) => x.id === id) ?? l);
           } catch (e) {
             input.setAttribute('aria-invalid', 'true');
             err.textContent = e instanceof Error ? e.message : 'Invalid positions';
@@ -253,12 +405,13 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
 
   function render(): void {
     root.replaceChildren();
+    snowSteps.clear();
     const list = el('ul', { class: 'ui-load-list', 'aria-label': 'Loads' });
     if (inputs.length === 0) root.append(el('p', { class: 'ui-empty' }, 'No loads. Use "Add load" to start.'));
     for (const l of inputs) {
       const li = el('li', { class: 'ui-load-row', 'data-load': l.id, 'data-type': l.type });
       const head = el('div', { class: 'ui-load-head' });
-      const sum = el('span', { class: 'ui-load-value' }, summary(l));
+      const sum = el('span', { class: 'ui-load-value' }, sumOf(l));
       const rm = el('button', { type: 'button', class: 'ui-button ui-remove', 'aria-label': `Remove ${LOAD_TYPE_LABELS[l.type]}` }, 'Remove');
       rm.addEventListener('click', () => {
         inputs = inputs.filter((x) => x.id !== l.id);
@@ -301,13 +454,44 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
 
   render();
 
+  // The solar array of the Solar tab is a dead load the Loads tab only shows (it is entered in the Solar tab).
+  const solarBox = el('div', { class: 'ui-solar-load', 'data-testid': 'solar-load', hidden: '' });
+  root.after(solarBox);
+
+  // Wind and seismic sections below the load list.
+  let lateral: LateralSections | null = null;
+  if (opts.lateral) {
+    const host = el('div', { class: 'ui-lateral-host' });
+    solarBox.after(host);
+    lateral = createLateralSections(host, opts.lateral, (l) => opts.onLateralChange?.(l));
+  }
+
   return {
     getInputs: () => inputs.map((l) => structuredClone(l)),
+    getLateral: () => lateral?.getInput(),
+    setLateral(next) {
+      if (next) lateral?.setInput(next);
+    },
+    setLateralDemand(d) {
+      lateral?.setDemand(d);
+    },
+    setSolar(lines) {
+      solarBox.hidden = !lines || lines.length === 0;
+      solarBox.replaceChildren(...(lines && lines.length > 0 ? [el('div', { class: 'ui-section-title' }, 'Solar array (entered in the Solar tab)'), ...lines.map((t) => el('p', { class: 'ui-hint' }, t))] : []));
+    },
+    setRoof(slopes, widthFt, sides) {
+      roof.slopes = slopes;
+      roof.widthFt = widthFt;
+      if (sides) roof.sides = sides;
+      for (const f of snowSteps.values()) f();
+    },
     setInputs(next) {
       inputs = next.map((l) => structuredClone(l));
       render();
     },
     destroy() {
+      lateral?.destroy();
+      solarBox.remove();
       root.remove();
     },
   };

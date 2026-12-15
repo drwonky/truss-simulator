@@ -1,4 +1,4 @@
-import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines } from './common';
+import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines, overhangs } from './common';
 import type { ParamSpec, Template } from './types';
 import { TemplateParamError } from './types';
 
@@ -31,7 +31,7 @@ function panelTemplate(kind: 'howe' | 'pratt'): Template {
       if (num(p, 'panels') % 2 !== 0) throw new TemplateParamError('Panels must be an even number', 'panels');
     },
     define: (p) => {
-      const o = { overhang: num(p, 'overhang') };
+      const o = overhangs(p);
       const n = num(p, 'panels');
       const k = n / 2;
       // t(i): top node above bottom node b(i); the middle one is the peak itself.
@@ -61,6 +61,7 @@ function panelTemplate(kind: 'howe' | 'pratt'): Template {
           span: num(p, 'span'),
           pitch: num(p, 'pitch'),
           overhang: o.overhang,
+          overhangRight: o.overhangRight,
           heelHeight: num(p, 'heelHeight'),
         }),
         dsl: [

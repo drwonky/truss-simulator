@@ -2,7 +2,13 @@
   "source": "Bolt yield values per ANSI/AWC NDS-2024 Chapter 12 (Table 12.3.3 for dowel bending yield, Table 12.3.3B for steel side member bearing); allowable bolt shear per AISC 360 Table J3.2 / ASD (Omega = 2.00).",
   "bolts": {
     "grade": "ASTM A307",
-    "diameters": [0.5, 0.625, 0.75, 0.875, 1],
+    "diameters": [
+      0.5,
+      0.625,
+      0.75,
+      0.875,
+      1
+    ],
     "Fyb": 45000,
     "FybSource": "NDS 2024 Table 12.3.3 default dowel bending yield strength, 45,000 psi (applies to bolts of D = 1/4 in and larger unless tested values are available).",
     "allowableShear": 13500,
@@ -18,5 +24,31 @@
   "groupAction": {
     "gammaCoefficient": 270000,
     "gammaSource": "NDS 2024 11.3.6: load/slip modulus gamma = 270,000 D^1.5 lb/in for bolts with steel side members (180,000 D^1.5 with wood side members)."
+  },
+  "woodGroupAction": {
+    "gammaCoefficient": 180000,
+    "gammaSource": "NDS 2024 11.3.6: load/slip modulus gamma = 180,000 D^1.5 lb/in for bolts in wood-to-wood connections (270,000 D^1.5 with steel side members)."
+  },
+  "spacing": {
+    "source": "NDS 2024 Tables 12.5.1A to 12.5.1D (bolt spacing, end and edge distances), simplified to the single row or few rows used by the wall and beam connections. Multipliers are of the bolt diameter D; l is the length of the bolt in the member.",
+    "parallel": {
+      "inRowD": 4,
+      "betweenRowsD": 1.5,
+      "edgeD": 1.5,
+      "endCompressionD": 4,
+      "endTensionD": 7
+    },
+    "perpendicular": {
+      "inRowD": 3,
+      "loadedEdgeD": 4,
+      "unloadedEdgeD": 1.5,
+      "endD": 4,
+      "betweenRows": {
+        "lowRatio": 2,
+        "lowD": 2.5,
+        "highRatio": 6,
+        "highD": 5
+      }
+    }
   }
 }

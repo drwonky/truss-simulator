@@ -30,6 +30,13 @@ export type MemberRole = 'topChord' | 'bottomChord' | 'web';
 /** Nominal lumber section names, e.g. '2x4'. Actual dressed sizes live in data. */
 export type SectionId = '2x3' | '2x4' | '2x6' | '2x8' | '2x10' | '2x12';
 
+/**
+ * A member's section: a lumber section id, or for a steel truss an HSS id 'HSS{H}x{B}x{t}' (inches; H the
+ * depth in the truss plane, B the width, t the nominal wall), see src/steel. The member's `lumber` field
+ * then holds the steel grade id ('a500c').
+ */
+export type MemberSection = SectionId | (string & {});
+
 export interface TrussNode extends Point {
   id: NodeId;
   /** Panel point number: 1 at the left end, then clockwise around the outside (see numbering.ts). */
@@ -44,12 +51,19 @@ export interface TrussMember {
   /** Start and end node. Chords are split at every node they pass through. */
   start: NodeId;
   end: NodeId;
-  section: SectionId;
-  /** Lumber record id from the lumber registry, e.g. 'spf-no2'. */
+  section: MemberSection;
+  /** Lumber record id from the lumber registry, e.g. 'spf-no2'; for a steel section, the steel grade id. */
   lumber: string;
   /** Moment release (pin) at each end. Webs: both true. Chords: false (continuous). */
   releaseStart: boolean;
   releaseEnd: boolean;
+  /**
+   * The short piece of bottom chord between a heel joint (where the chord centre lines meet) and the
+   * bearing node inside it (see geometry/envelope.ts). It carries the heel reaction between the two,
+   * through the heel plate and the top chord end bearing on it, so it is part of the heel joint: it
+   * stays in the analysis (stiffness, forces) but is not checked as a member.
+   */
+  heelStub?: boolean;
 }
 
 export type SupportType = 'pin' | 'roller';
@@ -61,12 +75,12 @@ export interface TrussSupport {
   bearingWidth: number;
 }
 
-export type ConnectionType = 'plate' | 'bolted';
+export type ConnectionType = 'plate' | 'bolted' | 'welded';
 
 export interface TrussJoint {
   node: NodeId;
   connection: ConnectionType;
-  /** Plate product id (e.g. 'mitek-mt20') when connection === 'plate'. */
+  /** Plate product id (e.g. 'mitek-mt20') when connection === 'plate'. ('welded' joints are the steel truss's welded HSS joints.) */
   plate?: string;
   /** True for heel joints (top chord bearing on bottom chord at a support). */
   isHeel?: boolean;
@@ -82,6 +96,12 @@ export interface TrussJoint {
 
 export type HeelFixity = 'pinned' | 'semiRigid' | 'rigid';
 
+/** Out-of-plane bracing of a steel truss: the spacing of the lateral braces (purlins, ceiling) of each chord, inches. */
+export interface SteelSettings {
+  braceTop: number;
+  braceBottom: number;
+}
+
 export interface TrussModel {
   schemaVersion: 1;
   name: string;
@@ -91,6 +111,8 @@ export interface TrussModel {
   joints: TrussJoint[];
   /** Truss spacing on center, inches (converts psf to plf). */
   spacing: number;
+  /** Steel trusses only: the out-of-plane bracing of the chords (see SteelSettings). */
+  steel?: SteelSettings;
 }
 
 /* ------------------------------------------------------------------ */

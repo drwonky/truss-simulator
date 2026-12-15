@@ -274,13 +274,49 @@ export interface Legend {
   destroy(): void;
 }
 
+const LEGEND_KEY = 'truss.legendOpen';
+
+/** Whether the legend starts open: the user's last choice, else open on wide screens only. */
+function legendStartsOpen(): boolean {
+  try {
+    const saved = localStorage.getItem(LEGEND_KEY);
+    if (saved !== null) return saved === '1';
+  } catch {
+    /* storage unavailable (file://, privacy mode): fall back to the screen size */
+  }
+  return typeof window === 'undefined' || !window.matchMedia || !window.matchMedia('(max-width: 700px)').matches;
+}
+
 export function createLegend(container: HTMLElement): Legend {
   const root = el('div', { class: 'ui-legend', role: 'group', 'aria-label': 'Legend' });
   container.append(root);
   root.hidden = true;
+  let open = legendStartsOpen();
+  const body = el('div', { class: 'ui-legend-body', id: nextId('ui-legend-body') });
+  const toggle = el('button', { type: 'button', class: 'ui-legend-toggle', 'aria-controls': body.id });
+  const label = el('span', { class: 'ui-legend-title' });
+  const chevron = el('span', { class: 'ui-legend-chevron', 'aria-hidden': 'true' });
+  toggle.append(label, chevron);
+  const apply = (): void => {
+    body.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.title = open ? 'Hide the legend' : 'Show the legend';
+    chevron.textContent = open ? '\u25be' : '\u25b8';
+    root.classList.toggle('ui-legend-collapsed', !open);
+  };
+  toggle.addEventListener('click', () => {
+    open = !open;
+    try {
+      localStorage.setItem(LEGEND_KEY, open ? '1' : '0');
+    } catch {
+      /* not remembered */
+    }
+    apply();
+  });
   return {
     update(legend, info) {
       root.replaceChildren();
+      body.replaceChildren();
       const defl =
         info && Number.isFinite(info.exaggeration) && Number.isFinite(info.maxDeflection)
           ? info.exaggeration > 0
@@ -288,8 +324,9 @@ export function createLegend(container: HTMLElement): Legend {
             : `Max deflection ${info.maxDeflection.toFixed(2)} in`
           : null;
       root.hidden = !legend && !defl && !info?.message;
+      label.textContent = legend?.title ?? 'Legend';
+      root.append(toggle, body);
       if (legend) {
-        root.append(el('div', { class: 'ui-legend-title' }, legend.title));
         const list = el('ul', { class: 'ui-legend-bands' });
         for (const b of legend.bands) {
           const li = el('li', { class: 'ui-legend-band' });
@@ -298,12 +335,14 @@ export function createLegend(container: HTMLElement): Legend {
           li.append(sw, el('span', {}, b.label));
           list.append(li);
         }
-        root.append(list);
-        if (legend.units) root.append(el('div', { class: 'ui-legend-units' }, legend.units));
-        if (legend.note) root.append(el('div', { class: 'ui-legend-note' }, legend.note));
+        body.append(list);
+        if (legend.units) body.append(el('div', { class: 'ui-legend-units' }, legend.units));
+        if (legend.note) body.append(el('div', { class: 'ui-legend-note' }, legend.note));
       }
-      if (defl) root.append(el('div', { class: 'ui-legend-defl' }, defl));
+      if (defl) body.append(el('div', { class: 'ui-legend-defl' }, defl));
+      // Warnings stay visible even when the legend is collapsed.
       if (info?.message) root.append(el('div', { class: 'ui-legend-message', role: 'status' }, info.message));
+      apply();
     },
     destroy() {
       root.remove();

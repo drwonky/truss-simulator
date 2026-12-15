@@ -6,7 +6,9 @@
   },
   "repetitiveMember": {
     "Cr": 1.15,
-    "appliesTo": ["Fb"],
+    "appliesTo": [
+      "Fb"
+    ],
     "note": "Truss chords spaced 24 in o.c. or less qualify (PLAN.md 6.5)."
   },
   "wetService": {
@@ -15,17 +17,62 @@
     "factors": {
       "Fb": {
         "CM": 0.85,
-        "exception": { "product": "Fb*CF", "atMost": 1150, "CM": 1.0 }
+        "exception": {
+          "product": "Fb*CF",
+          "atMost": 1150,
+          "CM": 1.0
+        }
       },
-      "Ft": { "CM": 1.0 },
-      "Fv": { "CM": 0.97 },
-      "Fc_perp": { "CM": 0.67 },
+      "Ft": {
+        "CM": 1.0
+      },
+      "Fv": {
+        "CM": 0.97
+      },
+      "Fc_perp": {
+        "CM": 0.67
+      },
       "Fc": {
         "CM": 0.8,
-        "exception": { "product": "Fc*CF", "atMost": 750, "CM": 1.0 }
+        "exception": {
+          "product": "Fc*CF",
+          "atMost": 750,
+          "CM": 1.0
+        }
       },
-      "E": { "CM": 0.9 },
-      "Emin": { "CM": 0.9 }
+      "E": {
+        "CM": 0.9
+      },
+      "Emin": {
+        "CM": 0.9
+      }
+    }
+  },
+  "trussChord": {
+    "source": "ANSI/TPI 1-2014 Sections 6.4.2.1(a), 6.4.5 (E6.4-1) and 7.2; NDS 2024 Section 4.4.2 for CT",
+    "repetitive": {
+      "Fb": 1.15,
+      "Fc": 1.1,
+      "Ft": 1.1,
+      "Emin": 1.1,
+      "maxSpacingIn": 24,
+      "note": "Truss chords spaced 24 in or less and joined by roof sheathing or ceiling: +15% on Fb and +10% on Fc, Ft and Emin (TPI 1 6.4.2.1(a)). Webs are not repetitive members."
+    },
+    "bucklingStiffness": {
+      "KM": 2300,
+      "kVisual": 0.59,
+      "kMachine": 0.82,
+      "maxEffectiveLengthIn": 96,
+      "maxNominalWidthIn": 4,
+      "note": "CT = 1 + KM L' / (k E) (E6.4-1) for 2x4 and smaller compression chords with 3/8 in or thicker structural panel sheathing, in combined bending and compression, dry service. L' is capped at 96 in. k = 0.59 for visually graded lumber, 0.82 for machine stress rated."
+    },
+    "chordEffectiveLength": {
+      "minK": 0.65,
+      "minKInteriorContinuous": 0.55,
+      "interiorPanels": 5,
+      "overhangK": 2.1,
+      "webFactor": 0.8,
+      "note": "TPI 1 7.2.1.1 (E7.2-1, K not below 0.65, or 0.55 for interior panels of chords spanning five or more panels), 7.2.1.2 (overhangs, K at least 2.1) and 7.2.2 (webs 0.8 x length)."
     }
   }
 }

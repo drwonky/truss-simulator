@@ -2,7 +2,7 @@
   "$id": "truss-lumber-adjustments.schema.json",
   "title": "Lumber adjustment factors (Cr, wet service CM)",
   "type": "object",
-  "required": ["provenance", "repetitiveMember", "wetService"],
+  "required": ["provenance", "repetitiveMember", "wetService", "trussChord"],
   "additionalProperties": false,
   "definitions": {
     "cmFactor": {
@@ -25,6 +25,53 @@
     }
   },
   "properties": {
+    "trussChord": {
+      "type": "object",
+      "required": ["source", "repetitive", "bucklingStiffness", "chordEffectiveLength"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string" },
+        "repetitive": {
+          "type": "object",
+          "required": ["Fb", "Fc", "Ft", "Emin", "maxSpacingIn"],
+          "additionalProperties": false,
+          "properties": {
+            "Fb": { "type": "number", "minimum": 1 },
+            "Fc": { "type": "number", "minimum": 1 },
+            "Ft": { "type": "number", "minimum": 1 },
+            "Emin": { "type": "number", "minimum": 1 },
+            "maxSpacingIn": { "type": "number", "exclusiveMinimum": 0 },
+            "note": { "type": "string" }
+          }
+        },
+        "bucklingStiffness": {
+          "type": "object",
+          "required": ["KM", "kVisual", "kMachine", "maxEffectiveLengthIn", "maxNominalWidthIn"],
+          "additionalProperties": false,
+          "properties": {
+            "KM": { "type": "number", "exclusiveMinimum": 0 },
+            "kVisual": { "type": "number", "exclusiveMinimum": 0 },
+            "kMachine": { "type": "number", "exclusiveMinimum": 0 },
+            "maxEffectiveLengthIn": { "type": "number", "exclusiveMinimum": 0 },
+            "maxNominalWidthIn": { "type": "number", "exclusiveMinimum": 0 },
+            "note": { "type": "string" }
+          }
+        },
+        "chordEffectiveLength": {
+          "type": "object",
+          "required": ["minK", "minKInteriorContinuous", "interiorPanels", "overhangK", "webFactor"],
+          "additionalProperties": false,
+          "properties": {
+            "minK": { "type": "number", "exclusiveMinimum": 0 },
+            "minKInteriorContinuous": { "type": "number", "exclusiveMinimum": 0 },
+            "interiorPanels": { "type": "integer", "minimum": 1 },
+            "overhangK": { "type": "number", "exclusiveMinimum": 0 },
+            "webFactor": { "type": "number", "exclusiveMinimum": 0 },
+            "note": { "type": "string" }
+          }
+        }
+      }
+    },
     "provenance": {
       "type": "object",
       "required": ["source", "edition", "checked"],

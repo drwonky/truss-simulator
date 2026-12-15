@@ -21,6 +21,7 @@ export function modelToJSON(model: TrussModel): TrussModel {
     lumber: m.lumber,
     releaseStart: m.releaseStart,
     releaseEnd: m.releaseEnd,
+    ...(m.heelStub ? { heelStub: true } : {}),
   }));
   const supports: TrussSupport[] = model.supports.map((s) => ({
     node: s.node,
@@ -41,6 +42,7 @@ export function modelToJSON(model: TrussModel): TrussModel {
     members,
     supports,
     joints,
+    ...(model.steel ? { steel: { braceTop: model.steel.braceTop, braceBottom: model.steel.braceBottom } } : {}),
   };
 }
 

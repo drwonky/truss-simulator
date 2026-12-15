@@ -1,8 +1,25 @@
 import type { AnalysisLoad, LoadCase, TrussModel } from '@/model/types';
 import type { Combination, CombineLoads } from '@/analysis';
-import { getTemplate } from '@/templates';
+import { buildTruss } from '@/geometry';
+import { numberTruss } from '@/model/numbering';
+import { getTemplate, withCentreLineConvention } from '@/templates';
 
+/**
+ * A template built in the legacy CENTRE-LINE convention: the envelope is the working-line outline, the heel
+ * joints are at x = 0 and x = span and the supports sit on them. The analysis tests were written against
+ * hand calculations (method of joints on a pin-jointed truss with the reaction at the heel) in that
+ * geometry, which tests the solver and the load application independent of the heel convention. The
+ * industry convention the templates now use (supports at the bearing centres, a bottom chord stub to the
+ * heel working point) has its own tests (tests/geometry/envelope.test.ts, tests/analysis/heel-bearing.test.ts).
+ */
 export function build(id: string, params: Record<string, number | string | boolean> = {}): TrussModel {
+  const t = getTemplate(id);
+  if (!t) throw new Error(`no template ${id}`);
+  return withCentreLineConvention(() => numberTruss(buildTruss(t.definition(params)).model));
+}
+
+/** A template built in the truss-industry (edge) convention, as the app builds it. */
+export function buildEdge(id: string, params: Record<string, number | string | boolean> = {}): TrussModel {
   const t = getTemplate(id);
   if (!t) throw new Error(`no template ${id}`);
   return t.build(params);

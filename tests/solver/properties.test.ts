@@ -140,7 +140,7 @@ describe('solver properties', () => {
         const mScale = maxAbs(r1.elements.flatMap((e) => [e.momentI, e.momentJ]));
         r1.elements.forEach((e, k) => {
           const f = r2.elements[k]!;
-          expect(Math.abs(f.axial - e.axial)).toBeLessThan(1e-6 * nScale);
+          expect(Math.abs(f.axial - e.axial)).toBeLessThan(1e-6 * nScale + 1e-9); // absolute floor: a case whose axial forces are all ~0 leaves only roundoff
           expect(Math.abs(f.momentI - e.momentI)).toBeLessThan(1e-6 * mScale + 1e-6);
           expect(Math.abs(f.momentJ - e.momentJ)).toBeLessThan(1e-6 * mScale + 1e-6);
         });
@@ -165,7 +165,22 @@ describe('solver properties', () => {
           expect(r.nodes!.length).toBeGreaterThan(0);
         }
       }),
-      { numRuns: 60 },
+      { numRuns: Number(process.env.PROP_RUNS ?? 60) },
     );
+  });
+
+  it('regression: mechanism behind a weak (but legitimate) pivot is still detected', () => {
+    // seed 1193084959 counterexample: near-level top chord, drop d1 -> pivots 2.6e-7 then 3.5e-10.
+    const H = [12, 12.000000000000004, 18.266560409211348];
+    const X = [0, 45.7269480675114, 69.7269480675114];
+    const nodes: NodeSpec[] = [];
+    H.forEach((h, k) => nodes.push([`b${k}`, X[k]!, 0], [`t${k}`, X[k]!, h]));
+    const els: ElemSpec[] = [['d0', 'b0', 't1', bar]];
+    for (let k = 0; k < 2; k++) els.push([`bc${k}`, `b${k}`, `b${k + 1}`, bar], [`tc${k}`, `t${k}`, `t${k + 1}`, bar]);
+    for (let k = 0; k < 3; k++) els.push([`v${k}`, `b${k}`, `t${k}`, bar]);
+    const r = solve(model(nodes, els, [pin('b0'), { ...pin('b2'), ux: false }]), [
+      { kind: 'nodal', node: 't1', fx: 100, fy: -100 },
+    ]);
+    expect(r.ok).toBe(false);
   });
 });

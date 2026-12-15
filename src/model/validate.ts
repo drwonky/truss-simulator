@@ -1,4 +1,5 @@
 import type { SectionId, TrussModel } from './types';
+import { isSteelSection } from '@/steel/catalog';
 import type { Diagnostic } from './diagnostics';
 import { DiagnosticError, hasErrors } from './diagnostics';
 
@@ -6,7 +7,7 @@ export const CURRENT_SCHEMA_VERSION = 1;
 export const SECTION_IDS: readonly SectionId[] = ['2x3', '2x4', '2x6', '2x8', '2x10', '2x12'];
 const ROLES = ['topChord', 'bottomChord', 'web'];
 const SUPPORT_TYPES = ['pin', 'roller'];
-const CONNECTIONS = ['plate', 'bolted'];
+const CONNECTIONS = ['plate', 'bolted', 'welded'];
 
 /** Nodes closer than this (inches) are considered the same point. */
 export const COINCIDENT_TOLERANCE = 1e-6;
@@ -86,7 +87,7 @@ export function validateModel(model: unknown): Diagnostic[] {
     if (memberIds.has(id)) err('duplicate-member', `Duplicate member id "${id}"`, [id]);
     memberIds.add(id);
     if (!ROLES.includes(m.role as string)) err('bad-role', `Member "${id}" has invalid role ${JSON.stringify(m.role)}`, [id]);
-    if (!SECTION_IDS.includes(m.section as SectionId)) {
+    if (!SECTION_IDS.includes(m.section as SectionId) && !(typeof m.section === 'string' && isSteelSection(m.section))) {
       err('bad-section', `Member "${id}" has unknown section ${JSON.stringify(m.section)}`, [id]);
     }
     if (!isStr(m.lumber)) err('bad-lumber', `Member "${id}" needs a lumber id`, [id]);

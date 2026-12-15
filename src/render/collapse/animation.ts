@@ -8,7 +8,7 @@ import type { DrawCommand, SketchStyle, VizFrame } from '@/viz/types';
 import { drawCommands, TextPool } from '@/render/phaserAdapter';
 import { hexToInt } from '@/render/sketch/color';
 import { DEFAULT_SKETCH_STYLE } from '@/render/sketch/style';
-import { buildCollapseModel, type CollapseFailure, type CollapseModel } from './model';
+import { buildCollapseModel, type CollapseInput, type CollapseModel, type CollapsePlan } from './model';
 import { pieceCommands, sceneCommands } from './pieces';
 import { createCollapseSim, type CollapseSim, type MatterLib } from './sim';
 
@@ -28,8 +28,9 @@ export class CollapseAnimation {
   private sim: CollapseSim | null = null;
   private model: CollapseModel | null = null;
   private empty: TextPool;
-  private age = 0;
   private style: SketchStyle;
+  /** Initial pose of every piece, to move its bolts along with it until they shear off. */
+  private home = new Map<string, { x: number; y: number; angle: number }>();
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -47,18 +48,26 @@ export class CollapseAnimation {
     return this.sim !== null;
   }
 
+  /** True once the collapse has finished moving: the picture no longer changes. */
+  get settled(): boolean {
+    const sim = this.sim;
+    if (!sim) return false;
+    const last = Math.max(0, ...(this.model?.plan.map((p) => p.time) ?? []));
+    return sim.done && sim.time > last + BURST_MS;
+  }
+
   /** Floor level (world y) while active, for framing the camera. */
   get floorTop(): number | null {
     return this.model?.floor.top ?? null;
   }
 
-  start(frame: VizFrame, failure: CollapseFailure): void {
+  start(frame: VizFrame, input: CollapseInput): void {
     this.clear();
-    const model = buildCollapseModel(frame, failure);
+    const model = buildCollapseModel(frame, input);
     this.model = model;
     const matter = (Phaser.Physics.Matter as unknown as { Matter: MatterLib }).Matter;
     this.sim = createCollapseSim(matter, model);
-    this.age = 0;
+    this.home = new Map(model.bodies.map((b) => [b.id, { x: b.x, y: b.y, angle: b.angle }]));
 
     drawCommands(this.staticGfx, this.texts, sceneCommands(frame, model, this.style));
 
@@ -79,8 +88,8 @@ export class CollapseAnimation {
   update(deltaMs: number): void {
     const sim = this.sim;
     if (!sim) return;
-    this.age += deltaMs;
-    if (sim.done && this.age > BURST_MS) return;
+    const last = Math.max(0, ...(this.model?.plan.map((p) => p.time) ?? []));
+    if (sim.done && sim.time > last + BURST_MS) return;
     sim.advance(deltaMs);
     for (const p of this.pieces) {
       const pose = sim.pose(p.id);
@@ -97,8 +106,17 @@ export class CollapseAnimation {
     if (!g || !sim || !model) return;
     g.clear();
     model.bolts.forEach((b, i) => {
-      const pose = sim.bolt(i);
-      if (!pose) return;
+      let pose = sim.bolt(i);
+      if (!pose) {
+        // not sheared off yet: it sits in its plate, which moves with the piece that carries it
+        const hub = sim.pose(b.hub);
+        const home = this.home.get(b.hub);
+        if (!hub || !home) return;
+        const turn = hub.angle - home.angle;
+        const dx = b.x - home.x;
+        const dy = b.y - home.y;
+        pose = { x: hub.x + dx * Math.cos(turn) - dy * Math.sin(turn), y: hub.y + dx * Math.sin(turn) + dy * Math.cos(turn), angle: 0 };
+      }
       g.fillStyle(hexToInt('#8a9298'), 1);
       g.fillCircle(pose.x, pose.y, b.radius);
       g.lineStyle(0.5, hexToInt(this.style.ink), 0.9);
@@ -106,20 +124,25 @@ export class CollapseAnimation {
     });
   }
 
-  /** A red pencil burst at the failed joint that swells and fades. */
+  /** A red pencil burst at each failure that swells and fades. */
   private drawBurst(): void {
     const g = this.burst;
     const model = this.model;
-    if (!g || !model) return;
+    const sim = this.sim;
+    if (!g || !model || !sim) return;
     g.clear();
-    const t = Math.min(1, this.age / BURST_MS);
-    if (t >= 1) return;
-    const { x, y } = model.failurePoint;
+    for (const p of model.plan) this.burstAt(g, p, sim.time - p.time);
+  }
+
+  private burstAt(g: Phaser.GameObjects.Graphics, p: CollapsePlan, age: number): void {
+    const t = Math.min(1, age / BURST_MS);
+    if (age < 0 || t >= 1) return;
+    const { x, y } = p.at;
     const alpha = (1 - t) * (1 - t);
-    const spikes = 11;
+    const spikes = p.kind === 'member' ? 15 : 11;
     g.lineStyle(1.1, BURST_COLOR, alpha);
     for (let i = 0; i < spikes; i++) {
-      const a = (i / spikes) * Math.PI * 2 + 0.3;
+      const a = (i / spikes) * Math.PI * 2 + 0.3 + p.index;
       const r0 = 3 + t * 8;
       const r1 = r0 + (i % 2 ? 9 : 15) * (0.4 + t);
       g.beginPath();

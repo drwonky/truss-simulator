@@ -226,4 +226,52 @@ describe('legend', () => {
     l.destroy();
     expect(host.querySelector('.ui-legend')).toBeNull();
   });
+
+  const LEGEND = { title: 'Force in each member', bands: [{ color: '#3366cc', label: '0 lb' }], units: 'lb' };
+  const setWidth = (narrow: boolean): void => {
+    window.matchMedia = ((q: string) => ({ matches: narrow && q.includes('max-width'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  };
+
+  it('collapses and expands from its title button, keeping warnings visible, and remembers the choice', () => {
+    localStorage.clear();
+    setWidth(false);
+    const l = createLegend(host);
+    l.update(LEGEND, { exaggeration: 0, maxDeflection: 0.37, message: 'Truss is unstable' });
+    const root = host.querySelector('.ui-legend') as HTMLElement;
+    const toggle = root.querySelector('button.ui-legend-toggle') as HTMLButtonElement;
+    const body = root.querySelector('.ui-legend-body') as HTMLElement;
+    expect(toggle.textContent).toContain('Force in each member');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(body.hidden).toBe(false);
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(body.hidden).toBe(true);
+    expect(root.classList.contains('ui-legend-collapsed')).toBe(true);
+    // warnings are outside the collapsible body
+    expect(body.contains(root.querySelector('.ui-legend-message'))).toBe(false);
+    // a later update (every recompute) keeps it collapsed
+    l.update(LEGEND, { exaggeration: 0, maxDeflection: 0.4 });
+    expect((root.querySelector('.ui-legend-body') as HTMLElement).hidden).toBe(true);
+    expect(localStorage.getItem('truss.legendOpen')).toBe('0');
+    l.destroy();
+    // a new legend (reload) starts the way it was left
+    const again = createLegend(host);
+    again.update(LEGEND);
+    expect((host.querySelector('.ui-legend-body') as HTMLElement).hidden).toBe(true);
+    again.destroy();
+  });
+
+  it('starts collapsed on narrow screens and open on wide ones when nothing is remembered', () => {
+    localStorage.clear();
+    setWidth(true);
+    const narrow = createLegend(host);
+    narrow.update(LEGEND);
+    expect((host.querySelector('.ui-legend-body') as HTMLElement).hidden).toBe(true);
+    narrow.destroy();
+    setWidth(false);
+    const wide = createLegend(host);
+    wide.update(LEGEND);
+    expect((host.querySelector('.ui-legend-body') as HTMLElement).hidden).toBe(false);
+    wide.destroy();
+  });
 });

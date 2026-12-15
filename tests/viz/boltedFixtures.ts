@@ -1,4 +1,4 @@
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import type { AnalysisRun } from '@/analysis/types';
 import { defaultLoadInputs } from '@/loads';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type BoltedPiece, type JointCheck, type JointChecks } from '@/design/types';

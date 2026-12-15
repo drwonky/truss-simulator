@@ -28,9 +28,10 @@ function slice(frame: VizFrame, members: VizMember[], joints: VizJoint[], suppor
     delete c.force;
     return c;
   });
-  const { message: _message, failure: _failure, ...rest } = frame;
+  const { message: _message, failure: _failure, failures: _failures, ...rest } = frame;
   void _message;
   void _failure;
+  void _failures;
   return { ...rest, members: bare, joints, supports, arrows: [], loadBands: [], legend: null };
 }
 
@@ -40,7 +41,9 @@ const inBand = (c: DrawCommand, lo: number, hi: number): boolean => c.kind !== '
  * Commands per body id, relative to the body's centre: the board itself, plus the plates (and
  * bolts) of the joints it carries. The failed joint's bolts are left off: they fly off separately.
  */
-export function pieceCommands(frame: VizFrame, model: CollapseModel, style: SketchStyle): Map<string, DrawCommand[]> {
+export function pieceCommands(source: VizFrame, model: CollapseModel, style: SketchStyle): Map<string, DrawCommand[]> {
+  // The model's own frame: members that break are already cut into pieces.
+  const frame = model.frame ?? source;
   const out = new Map<string, DrawCommand[]>();
   const byMember = new Map(frame.members.map((m) => [m.member, m]));
   for (const b of model.bodies) {

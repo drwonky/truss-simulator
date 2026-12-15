@@ -45,7 +45,7 @@ function inside(p: Pt, poly: Pt[]): boolean {
 
 const texts = (cmds: DrawCommand[]) => cmds.filter((c): c is Extract<DrawCommand, { kind: 'text' }> => c.kind === 'text');
 
-describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'attic', 'dual-pitch'])('layout: %s', (templateId) => {
+describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'attic', 'dual-pitch', 'gambrel'])('layout: %s', (templateId) => {
   it('labels never overlap each other', () => {
     const { cmds } = render(templateId);
     const boxes = texts(cmds).map((t) => labelBox(t.text, t.size, { at: t.at, rotation: t.rotation }, 0.05));
@@ -91,7 +91,7 @@ describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'att
   });
 });
 
-describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'attic', 'dual-pitch'])('layout, bolted: %s', (templateId) => {
+describe.each(['fink', 'king-post', 'queen-post', 'fan', 'scissor', 'mono', 'attic', 'dual-pitch', 'gambrel'])('layout, bolted: %s', (templateId) => {
   it('labels never overlap each other or a plate', () => {
     const { frame, cmds } = renderBolted(templateId);
     const boxes = texts(cmds).map((t) => labelBox(t.text, t.size, { at: t.at, rotation: t.rotation }, 0.05));

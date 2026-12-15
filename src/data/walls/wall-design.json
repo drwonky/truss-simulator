@@ -1,0 +1,96 @@
+{
+  "provenance": {
+    "source": "Wall and beam design inputs: NDS 2024 chapters 3, 4, 5, 12 for the factors named in each entry; dimensions are standard dressed sizes.",
+    "checked": "2026-12",
+    "illustrative": "The default wall height, wall weight, lateral tie fraction, candidate lists and unit weights are illustrative choices, listed here so they can be changed without touching code."
+  },
+  "studWall": {
+    "studs": [
+      {
+        "id": "2x4",
+        "wallDepthIn": 3.5,
+        "flatUseFactor": 1.1
+      },
+      {
+        "id": "2x6",
+        "wallDepthIn": 5.5,
+        "flatUseFactor": 1.15
+      }
+    ],
+    "flatUseSource": "NDS Supplement Table 4A flat use factor Cfu for 2 in thick lumber laid flat: 1.1 for 4 in wide, 1.15 for 6 in wide.",
+    "spacingsIn": [
+      12,
+      16,
+      19.2,
+      24
+    ],
+    "defaultHeightIn": 97.125,
+    "heightNote": "8 ft 1-1/8 in: a 92-5/8 in precut stud between one bottom plate and a double top plate (3 x 1-1/2 in) makes a 97-1/8 in wall, the usual 8 ft ceiling wall.",
+    "plateCount": 3,
+    "plateThicknessIn": 1.5,
+    "defaultWallWeightPsf": 8,
+    "wallWeightNote": "Illustrative 8 psf of wall surface for studs, sheathing, drywall and siding. Added to the dead load at the foot of the wall.",
+    "irc": {
+      "source": "International Residential Code (2018 edition wording, as reproduced in the 2018 Seattle Residential Code chapter 6; check the edition your jurisdiction adopts): Table R602.3(5), R602.3.2 and R602.3.3.",
+      "table": [
+        {
+          "id": "2x4",
+          "maxHeightFt": 10,
+          "maxSpacingRoofOnlyIn": 24,
+          "maxSpacingRoofAndOneFloorIn": 16
+        },
+        {
+          "id": "2x6",
+          "maxHeightFt": 10,
+          "maxSpacingRoofOnlyIn": 24,
+          "maxSpacingRoofAndOneFloorIn": 24
+        }
+      ],
+      "tableNote": "Table R602.3(5), bearing walls: maximum stud spacing where supporting a roof-ceiling assembly only (or a habitable attic assembly: a 2x4 wall is limited to a roof span of 32 ft), and one floor plus a roof. Laterally unsupported stud height 10 ft; walls sheathed on one side or bridged.",
+      "bearingRule": {
+        "section": "R602.3.3",
+        "text": "Where joists, trusses or rafters are spaced more than 16 inches on center and the bearing studs below are spaced 24 inches on center, such members shall bear within 5 inches of the studs beneath. Exceptions: the top plates are two 2x6 or two 3x4 members; a third top plate is installed; solid blocking equal in size to the studs reinforces the double top plate.",
+        "trussSpacingOverIn": 16,
+        "studSpacingIn": 24,
+        "withinIn": 5,
+        "exemptWallDepthIn": 5.5,
+        "reading": "The 5 in is taken from the face of the stud to the center of the truss bearing (the literal reading, and the less favorable of the two). The wording does not say how it is measured."
+      }
+    }
+  },
+  "postBeam": {
+    "defaultPostHeightIn": 96,
+    "defaultNotchDepthIn": 1.5,
+    "defaultLateralPercent": 5,
+    "lateralNote": "Illustrative: the nominal lateral tie force for connections that only restrain the beam (saddle bolts and T-cap bolts) is 5% of the post's gravity load. It stands in for wind and sway until wind loads exist in the app.",
+    "boltDiametersIn": [
+      0.5,
+      0.625,
+      0.75,
+      0.875,
+      1
+    ],
+    "steelCapThicknessIn": 0.25,
+    "dimensionBeam": {
+      "nominalSizes": [
+        "2x8",
+        "2x10",
+        "2x12"
+      ],
+      "pliesPerSide": [
+        1,
+        2
+      ],
+      "pliesTop": [
+        2,
+        3,
+        4
+      ],
+      "unitWeightPcf": 35,
+      "unitWeightSource": "Illustrative: about 35 pcf for dry sawn lumber."
+    },
+    "maxBoltsPerRow": 8,
+    "maxBoltColumns": 3,
+    "maxCapBolts": 8
+  }
+}

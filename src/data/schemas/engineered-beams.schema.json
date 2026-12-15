@@ -1,0 +1,216 @@
+{
+  "$id": "truss-engineered-beams.schema.json",
+  "title": "Engineered beam products (LVL, glulam)",
+  "type": "object",
+  "required": [
+    "provenance",
+    "products"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "provenance": {
+      "type": "object",
+      "required": [
+        "source",
+        "checked",
+        "illustrative"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checked": {
+          "type": "string",
+          "minLength": 1
+        },
+        "illustrative": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "products": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "source",
+          "values",
+          "bearingAreaFactor",
+          "unitWeightPcf",
+          "unitWeightSource",
+          "depthsIn"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "lvl",
+              "glulam"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "layup": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "required": [
+              "Fb",
+              "Ft",
+              "Fv",
+              "FcPerp",
+              "Fc",
+              "E",
+              "Emin",
+              "G"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "Fb": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "Ft": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "Fv": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "FcPerp": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "Fc": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "E": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "Emin": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "G": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          },
+          "depthAdjustment": {
+            "type": "object",
+            "required": [
+              "referenceDepthIn",
+              "exponent"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "referenceDepthIn": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "exponent": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          },
+          "volumeFactor": {
+            "type": "object",
+            "required": [
+              "exponent",
+              "referenceWidthIn",
+              "referenceDepthIn",
+              "referenceLengthFt"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "exponent": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "referenceWidthIn": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "referenceDepthIn": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "referenceLengthFt": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          },
+          "bearingAreaFactor": {
+            "type": "boolean"
+          },
+          "unitWeightPcf": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "unitWeightSource": {
+            "type": "string",
+            "minLength": 1
+          },
+          "plyThicknessIn": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "plyCounts": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "widthsIn": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "depthsIn": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

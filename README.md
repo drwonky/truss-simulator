@@ -26,3 +26,7 @@ See [PLAN.md](./PLAN.md) for the architecture and phased delivery plan.
 Do not open the repository's root `index.html` directly: it is the development source page and loads
 TypeScript through Vite. Either run `npm run dev` and open the address it prints, or run
 `npm run build` and open `dist/index.html` (works from disk, no server needed).
+
+## License
+
+This project is licensed under the GNU General Public License, version 2 (GPL-2.0-only). See [LICENSE](LICENSE).

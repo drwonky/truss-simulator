@@ -38,11 +38,17 @@ describe('psf to plf conversion', () => {
 });
 
 describe('uniform chord loads', () => {
-  it('tcdl is global (along slope) on every top chord element including overhangs', () => {
+  it('tcdl is projected (MiTek convention: psf on the horizontal projection) on every top chord element including overhangs', () => {
     const d = caseOf([{ id: 't', type: 'tcdl', psf: 10 }], 'D')!;
     const ds = distributed(d.loads);
     expect(ds.map((l) => l.element).sort()).toEqual(['e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
-    expect(ds.every((l) => l.direction === 'global' && l.a === undefined && l.b === undefined)).toBe(true);
+    expect(ds.every((l) => l.direction === 'projected' && l.a === undefined && l.b === undefined)).toBe(true);
+    expect(totalDown(ctx, d.loads)).toBeCloseTo(psfToLbPerIn(10, 24) * HORIZ_TOP, 9);
+  });
+
+  it('tcdl with alongSlope applies per unit length along the slope (conservative)', () => {
+    const d = caseOf([{ id: 't', type: 'tcdl', psf: 10, alongSlope: true }], 'D')!;
+    expect(distributed(d.loads).every((l) => l.direction === 'global')).toBe(true);
     expect(totalDown(ctx, d.loads)).toBeCloseTo(psfToLbPerIn(10, 24) * SLOPED_TOP, 9);
   });
 
@@ -80,7 +86,7 @@ describe('uniform chord loads', () => {
     );
     expect(cases.map((c) => c.id)).toEqual(['D']);
     const expected =
-      psfToLbPerIn(10, 24) * SLOPED_TOP + psfToLbPerIn(10, 24) * 240 + psfToLbPerIn(3, 24) * 120;
+      psfToLbPerIn(10, 24) * HORIZ_TOP + psfToLbPerIn(10, 24) * 240 + psfToLbPerIn(3, 24) * 120;
     expect(totalDown(ctx, cases[0]!.loads)).toBeCloseTo(expected, 9);
   });
 

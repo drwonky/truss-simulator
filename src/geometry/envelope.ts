@@ -1,15 +1,29 @@
 import type { Point } from '@/model/types';
-import { dist, distanceToPolyline, pointInPolygon } from './vec';
+import { dist, distanceToPolyline, intersectLines, offsetPolyline, pointInPolygon, sub } from './vec';
 
 /**
  * Envelope: the outline of a truss built from a few parameters (span, pitches, pitch breaks,
  * heel height, overhangs). It produces NAMED KEY POINTS and CHORD POLYLINES that the node
  * language (see ./dsl) refers to.
  *
- * Coordinates (inches): x to the right, y up. The left bearing is at x = 0, the right bearing
- * at x = span. The heel joints (where top and bottom chord working lines meet) are directly
- * above the bearings at y = heelHeight; the bottom chord starts there, and the supports sit at
- * the heel nodes. (A raised "energy" heel is simply a larger heelHeight.)
+ * Coordinates (inches): x to the right, y up. x = 0 is the OUTSIDE FACE of the left bearing wall,
+ * x = span the outside face of the right one (span is out to out of the bearings, the industry
+ * convention); y = 0 is the bearing level, the bottom edge of the bottom chord.
+ *
+ * Two conventions, chosen by whether the chord depths are given:
+ *
+ *  - Truss-industry ("edge") convention, when `topChordDepth` is given (every template does):
+ *    the top edge of the top chord and the bottom edge of the bottom chord define the outline, so
+ *    `heelHeight` is the vertical distance at the outside face from the bottom of the bottom
+ *    chord to the top of the top chord. The member centre lines (working lines) are the edges
+ *    offset by half the member depth (perpendicular). Everything named below is a working point on
+ *    those centre lines: the heel (heelL/heelR) is where the top and bottom centre lines meet, the
+ *    peak where the two top centre lines meet. It is usually a little OUTSIDE the wall face (a
+ *    raised heel puts it further out), so the reaction does not act there but at the centre of the
+ *    bearing (bearingL/bearingR: on the bottom chord centre line, bearingWidth / 2 inside the
+ *    outside face). The bottom chord stub between the heel and the bearing carries the shear.
+ *  - Legacy centre-line convention (no depths): the envelope IS the working-line outline, the heel
+ *    joints sit at x = 0 and x = span at y = heelHeight, and the bearings are at the heels.
  *
  * Pitches are radians (rise = tan(pitch) per unit of run). Overhangs are horizontal and extend the
  * top chord beyond the heel along the pitch of the first segment.
@@ -43,8 +57,22 @@ export interface EnvelopeParams {
   peak?: { x: number } | { fraction: number };
   /** Bottom chord pitch for scissor/vaulted trusses (radians, 0 = flat). Default 0. */
   bottomPitch?: number;
-  /** Vertical distance from the bearing level to the heel joint, inches. Default 3.5. */
+  /**
+   * Edge convention: vertical distance at the outside face of the wall from the bottom of the
+   * bottom chord to the top of the top chord (the industry "heel height"). Legacy convention: from
+   * the bearing level to the heel working point. Inches. Default 3.5.
+   */
   heelHeight?: number;
+  /**
+   * Depth (in the plane of the truss) of the top chord, inches. Giving it selects the edge
+   * convention (see above). The depth is that of the section next to the heel; a different
+   * section elsewhere does not move the working lines.
+   */
+  topChordDepth?: number;
+  /** Depth of the bottom chord, inches (edge convention). 0 = no bottom chord (A-frame): the heel sits on the top chord at the bearing centre. Default 0. */
+  bottomChordDepth?: number;
+  /** Width of the wall plate under the truss, inches; the reaction acts at its centre (edge convention). Default 0. */
+  bearingWidth?: number;
   /** Horizontal overhang beyond each bearing, inches. Default 0. */
   leftOverhang?: number;
   rightOverhang?: number;
@@ -60,6 +88,11 @@ export interface Envelope {
   params: EnvelopeParams;
   span: number;
   heelHeight: number;
+  /** True for the edge (truss-industry) convention, see the file header. */
+  edge: boolean;
+  topChordDepth: number;
+  bottomChordDepth: number;
+  bearingWidth: number;
   /** Peak (apex) position. */
   peakX: number;
   peakY: number;
@@ -67,7 +100,9 @@ export interface Envelope {
   leftPitch: number;
   rightPitch: number;
   /**
-   * Named key points: heelL, heelR, peak; tailL / tailR (overhang tips, only when overhang > 0);
+   * Named key points: heelL, heelR (working points), bearingL, bearingR (reaction points: the
+   * bearing centre on the bottom chord; the same point as the heel in the legacy convention and
+   * where no bottom chord stub exists), peak; tailL / tailR (overhang tips, only when overhang > 0);
    * bottomApex (scissor only); breakL1, breakL2, ... and breakR1, ... (pitch breaks, numbered from
    * the bearing toward the peak).
    */
@@ -212,7 +247,7 @@ function swapSide(name: string): string {
   if (name === 'topRight') return 'topLeft';
   if (name === 'tailLeft') return 'tailRight';
   if (name === 'tailRight') return 'tailLeft';
-  return name.replace(/^(heel|tail|break)(L|R)/, (_m, a: string, s: string) => `${a}${s === 'L' ? 'R' : 'L'}`);
+  return name.replace(/^(heel|tail|break|bearing)(L|R)/, (_m, a: string, s: string) => `${a}${s === 'L' ? 'R' : 'L'}`);
 }
 
 /** Build an envelope. Throws GeometryError with a readable message for invalid parameters. */
@@ -230,9 +265,87 @@ export function buildEnvelope(params: EnvelopeParams): Envelope {
     throw new GeometryError('overhangs cannot be negative');
   }
 
-  const env = params.mono ? buildMono(params, span, h, bottomPitch, oLeft, oRight) : buildGable(params, span, h, bottomPitch, oLeft, oRight);
+  const edge = resolveEdge(params);
+  const env = params.mono
+    ? buildMono(params, span, h, bottomPitch, oLeft, oRight, edge)
+    : buildGable(params, span, h, bottomPitch, oLeft, oRight, edge);
   checkClearance(env);
   return env;
+}
+
+interface Edge {
+  /** Top and bottom chord depth, inches; half of each is the offset of the working line from the edge. */
+  dt: number;
+  db: number;
+  /** Bearing (wall plate) width, inches. */
+  bw: number;
+}
+
+/** The chord depths of the edge convention, or null for the legacy centre-line convention. */
+function resolveEdge(params: EnvelopeParams): Edge | null {
+  if (params.topChordDepth === undefined) return null;
+  const dt = params.topChordDepth;
+  const db = params.bottomChordDepth ?? 0;
+  const bw = params.bearingWidth ?? 0;
+  if (!Number.isFinite(dt) || dt <= 0) throw new GeometryError('topChordDepth must be a positive number of inches');
+  if (!Number.isFinite(db) || db < 0) throw new GeometryError('bottomChordDepth cannot be negative');
+  if (!Number.isFinite(bw) || bw < 0) throw new GeometryError('bearingWidth cannot be negative');
+  return { dt, db, bw };
+}
+
+/** An overhang must leave at least this much tail (inches) beyond the heel working point. */
+const MIN_TAIL = 1;
+
+/** Bearings closer than this (inches) to the heel working point are merged into it. */
+const MERGE_TOL = 0.05;
+
+interface HeelResult {
+  heel: Point;
+  bearing: Point;
+  /**
+   * When the heel would fall beyond the bearing centre (the heel height is too small for the chord
+   * depths), how far (inches) the top chord must be raised for it to land on the bearing centre.
+   */
+  raise?: number;
+}
+
+/**
+ * The heel working point and the bearing point at one end, from the offset top and bottom
+ * centre lines (each given by two points on it, the first near the end) and the distance `in` of
+ * the bearing centre from the outside face (measured along x, positive inward; `dir` = +1 at the
+ * left end, -1 at the right end, so x = face + dir * in).
+ */
+function heelAt(
+  topA: Point,
+  topB: Point,
+  botA: Point | null,
+  botB: Point | null,
+  face: number,
+  bw: number,
+  dir: 1 | -1,
+  side: string,
+): HeelResult {
+  const xb = face + (dir * bw) / 2;
+  const onLine = (a: Point, b: Point, x: number): Point =>
+    ({ x, y: a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x) });
+  if (!botA || !botB) {
+    // No bottom chord (A-frame): the heel is on the top chord at the bearing centre.
+    const p = onLine(topA, topB, xb);
+    return { heel: p, bearing: { ...p } };
+  }
+  const hit = intersectLines(topA, sub(topB, topA), botA, sub(botB, botA));
+  if (!hit) throw new GeometryError(`The ${side} top and bottom chords are parallel; they never meet at a heel`);
+  const heel = hit.point;
+  // How far the heel working point lies inside the bearing centre (positive: wrong, the bearing would be beyond the heel).
+  const beyond = dir * (heel.x - xb);
+  if (beyond > MERGE_TOL) {
+    // Raising the top chord by d moves the meeting point outward by d / (difference of the inward slopes).
+    const slopeTop = (topB.y - topA.y) / Math.abs(topB.x - topA.x);
+    const slopeBot = (botB.y - botA.y) / Math.abs(botB.x - botA.x);
+    return { heel, bearing: { ...heel }, raise: beyond * (slopeTop - slopeBot) };
+  }
+  if (beyond > -MERGE_TOL) return { heel, bearing: { ...heel } };
+  return { heel, bearing: onLine(botA, botB, xb) };
 }
 
 function finish(
@@ -240,6 +353,7 @@ function finish(
   span: number,
   h: number,
   extra: Pick<Envelope, 'peakX' | 'peakY' | 'leftPitch' | 'rightPitch' | 'points' | 'chords' | 'warnings'>,
+  edge: Edge | null,
 ): Envelope {
   const { chords, points } = extra;
   const bottom = chords.bottom as Point[];
@@ -250,7 +364,17 @@ function finish(
   else if (left) top = [...left, points.heelR as Point];
   else top = [points.heelL as Point, ...[...(right as Point[])].reverse()];
   const outline = [...top, ...[...bottom].reverse().slice(1, -1)];
-  return { params, span, heelHeight: h, outline, ...extra };
+  return {
+    params,
+    span,
+    heelHeight: h,
+    edge: edge !== null,
+    topChordDepth: edge?.dt ?? 0,
+    bottomChordDepth: edge?.db ?? 0,
+    bearingWidth: edge?.bw ?? 0,
+    outline,
+    ...extra,
+  };
 }
 
 function buildGable(
@@ -260,6 +384,7 @@ function buildGable(
   bottomPitch: number,
   oLeft: number,
   oRight: number,
+  edge: Edge | null,
 ): Envelope {
   const rightPitch = params.rightPitch ?? params.leftPitch;
   checkPitch('rightPitch', rightPitch, false);
@@ -307,10 +432,13 @@ function buildGable(
   const rightSegs = profile(rightRun, sR, rightBreaks);
 
   const warnings: string[] = [];
+  if (edge) {
+    return buildGableEdge(params, span, h, bottomPitch, oLeft, oRight, edge, { peakX, leftSegs, rightSegs, rise, sR });
+  }
   const heelL: Point = { x: 0, y: h };
   const heelR: Point = { x: span, y: h };
   const peak: Point = { x: peakX, y: h + rise };
-  const points: Record<string, Point> = { heelL, heelR, peak };
+  const points: Record<string, Point> = { heelL, heelR, bearingL: { ...heelL }, bearingR: { ...heelR }, peak };
   const topLeft: Point[] = [heelL];
   const topRight: Point[] = [heelR];
   profilePoints(leftSegs).slice(1, -1).forEach((p, i) => {
@@ -354,7 +482,136 @@ function buildGable(
     points,
     chords,
     warnings,
-  });
+  }, null);
+}
+
+interface SolvedGable {
+  peakX: number;
+  leftSegs: Seg[];
+  rightSegs: Seg[];
+  rise: number;
+  sR: number;
+}
+
+/**
+ * Gable in the edge convention: offset the top and bottom edge polylines to their centre lines,
+ * then find the heels. The heel height is raised, if need be, until the heel working points are
+ * no further in than the bearing centres (a shallower heel does not fit the chord depths).
+ */
+function buildGableEdge(
+  params: EnvelopeParams,
+  span: number,
+  h: number,
+  bottomPitch: number,
+  oLeft: number,
+  oRight: number,
+  edge: Edge,
+  g: SolvedGable,
+): Envelope {
+  let height = Math.max(h, edge.db);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = gableEdgeAt(params, span, height, bottomPitch, oLeft, oRight, edge, g);
+    if (!('raise' in r)) return r;
+    height += r.raise + 1e-9;
+  }
+  throw new GeometryError('The heel cannot be fitted to these chord depths and this bearing width');
+}
+
+function gableEdgeAt(
+  params: EnvelopeParams,
+  span: number,
+  h: number,
+  bottomPitch: number,
+  oLeft: number,
+  oRight: number,
+  edge: Edge,
+  g: SolvedGable,
+): Envelope | { raise: number } {
+  const { dt, db, bw } = edge;
+  // Top edge, left to right: the heel corner at the outside face, the pitch breaks, the peak.
+  const leftEdge = profilePoints(g.leftSegs).map((p) => ({ x: p.x, y: h + p.y }));
+  const rightEdge = profilePoints(g.rightSegs).map((p) => ({ x: span - p.x, y: h + p.y })); // heel -> peak
+  const topEdge: Point[] = [...leftEdge, ...[...rightEdge].reverse().slice(1)];
+  const topC = offsetPolyline(topEdge, dt / 2, 'right');
+  const nL = leftEdge.length; // topC[nL - 1] is the peak
+  const apexEdge: Point = { x: span / 2, y: (span / 2) * Math.tan(bottomPitch) };
+  const botEdge: Point[] = bottomPitch > 0 ? [{ x: 0, y: 0 }, apexEdge, { x: span, y: 0 }] : [{ x: 0, y: 0 }, { x: span, y: 0 }];
+  const hasBottom = db > 0;
+  const botC = hasBottom ? offsetPolyline(botEdge, db / 2, 'left') : botEdge;
+
+  const last = topC.length - 1;
+  const left = heelAt(topC[0]!, topC[1]!, hasBottom ? botC[0]! : null, hasBottom ? botC[1]! : null, 0, bw, 1, 'left');
+  const right = heelAt(
+    topC[last]!,
+    topC[last - 1]!,
+    hasBottom ? botC[botC.length - 1]! : null,
+    hasBottom ? botC[botC.length - 2]! : null,
+    span,
+    bw,
+    -1,
+    'right',
+  );
+  const raise = Math.max(left.raise ?? 0, right.raise ?? 0);
+  if (raise > 0) return { raise };
+  const heelL = left.heel;
+  const heelR = right.heel;
+  const peak = topC[nL - 1] as Point;
+  const points: Record<string, Point> = { heelL, heelR, bearingL: left.bearing, bearingR: right.bearing, peak };
+  const topLeft: Point[] = [heelL];
+  const topRight: Point[] = [heelR];
+  for (let i = 1; i < nL - 1; i++) {
+    points[`breakL${i}`] = topC[i] as Point;
+    topLeft.push(topC[i] as Point);
+  }
+  for (let j = 1; j < rightEdge.length - 1; j++) {
+    const pt = topC[last - j] as Point;
+    points[`breakR${j}`] = pt;
+    topRight.push(pt);
+  }
+  topLeft.push(peak);
+  topRight.push(peak);
+
+  const bottom: Point[] = [heelL];
+  if (bottomPitch > 0) {
+    const apex = botC[1] as Point;
+    points.bottomApex = apex;
+    bottom.push(apex);
+  }
+  bottom.push(heelR);
+
+  const chords: Record<string, Point[]> = { bottom, topLeft, topRight };
+  const slopeL = Math.tan(params.leftPitch);
+  const slopeR = g.sR;
+  if (oLeft > 0) {
+    if (oLeft <= -heelL.x + MIN_TAIL) {
+      throw new GeometryError(
+        `The left overhang (${oLeft.toFixed(2)}") must be longer than ${Math.max(0, -heelL.x + MIN_TAIL).toFixed(2)}", the distance the heel working point lies outside the wall face (plus a tail of at least ${MIN_TAIL}"); lengthen the overhang or lower the heel`,
+      );
+    }
+    const tail = { x: -oLeft, y: heelL.y - (heelL.x + oLeft) * slopeL };
+    points.tailL = tail;
+    chords.tailLeft = [heelL, tail];
+  }
+  if (oRight > 0) {
+    if (oRight <= heelR.x - span + MIN_TAIL) {
+      throw new GeometryError(
+        `The right overhang (${oRight.toFixed(2)}") must be longer than ${Math.max(0, heelR.x - span + MIN_TAIL).toFixed(2)}", the distance the heel working point lies outside the wall face (plus a tail of at least ${MIN_TAIL}"); lengthen the overhang or lower the heel`,
+      );
+    }
+    const tail = { x: span + oRight, y: heelR.y - (span + oRight - heelR.x) * slopeR };
+    points.tailR = tail;
+    chords.tailRight = [heelR, tail];
+  }
+
+  return finish(params, span, h, {
+    peakX: peak.x,
+    peakY: peak.y,
+    leftPitch: params.leftPitch,
+    rightPitch: Math.atan(g.sR),
+    points,
+    chords,
+    warnings: [],
+  }, edge);
 }
 
 function buildMono(
@@ -364,6 +621,7 @@ function buildMono(
   bottomPitch: number,
   oLeft: number,
   oRight: number,
+  edge: Edge | null,
 ): Envelope {
   const highLeft = params.mono === 'highLeft';
   // Build as "high end on the right", then mirror for highLeft.
@@ -380,31 +638,92 @@ function buildMono(
   const segs = profile(span, s1, breaks);
   const rise = totalRise(segs);
 
-  const heelL: Point = { x: 0, y: h };
-  const heelR: Point = { x: span, y: h + span * Math.tan(bottomPitch) };
-  const peak: Point = { x: span, y: h + rise };
-  if (peak.y - heelR.y < MIN_DEPTH) {
-    throw new GeometryError('The top chord is not above the bottom chord at the high end; steepen the pitch or lower the bottom pitch');
-  }
-  const points: Record<string, Point> = { heelL, heelR, peak };
-  const topLeft: Point[] = [heelL];
-  profilePoints(segs).slice(1, -1).forEach((p, i) => {
-    const pt = { x: p.x, y: h + p.y };
-    points[`breakL${i + 1}`] = pt;
-    topLeft.push(pt);
-  });
-  topLeft.push(peak);
-  const chords: Record<string, Point[]> = { bottom: [heelL, heelR], topLeft, post: [heelR, peak] };
-  if (lowOverhang > 0) {
-    const tail = { x: -lowOverhang, y: h - lowOverhang * s1 };
-    points.tailL = tail;
-    chords.tailLeft = [heelL, tail];
+  let points: Record<string, Point>;
+  let chords: Record<string, Point[]>;
+  let peak: Point;
+  if (edge) {
+    // Edge convention. The vertical end post is centred over the bearing at the high end, so its
+    // outer face is at the wall face for a post as wide as the plate; its working line is at
+    // x = span - bearingWidth / 2, where the bottom and top centre lines end.
+    const { dt, db, bw } = edge;
+    const xp = span - bw / 2;
+    const hasBottom = db > 0;
+    const botEdge: Point[] = [{ x: 0, y: 0 }, { x: span, y: span * Math.tan(bottomPitch) }];
+    const botC = hasBottom ? offsetPolyline(botEdge, db / 2, 'left') : botEdge;
+    const yBot = (x: number): number => botC[0]!.y + ((botC[1]!.y - botC[0]!.y) * (x - botC[0]!.x)) / (botC[1]!.x - botC[0]!.x);
+    // Raise the heel height, if need be, until the heel is no further in than the bearing centre.
+    h = Math.max(h, db);
+    let topFull: Point[] = [];
+    let left!: HeelResult;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const topEdge = profilePoints(segs).map((p) => ({ x: p.x, y: h + p.y }));
+      topFull = offsetPolyline(topEdge, dt / 2, 'right');
+      left = heelAt(topFull[0]!, topFull[1]!, hasBottom ? botC[0]! : null, hasBottom ? botC[1]! : null, 0, bw, 1, 'low');
+      if (left.raise === undefined) break;
+      h += left.raise + 1e-9;
+    }
+    // The top centre line from the heel, cut off at the post.
+    const topC: Point[] = [left.heel];
+    for (let i = 1; i < topFull.length; i++) {
+      const a = topFull[i - 1] as Point;
+      const b = topFull[i] as Point;
+      if (b.x >= xp - 1e-9) {
+        topC.push({ x: xp, y: a.y + ((b.y - a.y) * (xp - a.x)) / (b.x - a.x) });
+        break;
+      }
+      topC.push(b);
+    }
+    peak = topC[topC.length - 1] as Point;
+    const heelR: Point = { x: xp, y: yBot(xp) };
+    const heelL = left.heel;
+    points = { heelL, heelR, bearingL: left.bearing, bearingR: { ...heelR }, peak };
+    const topLeft: Point[] = [heelL];
+    for (let i = 1; i < topC.length - 1; i++) {
+      points[`breakL${i}`] = topC[i] as Point;
+      topLeft.push(topC[i] as Point);
+    }
+    topLeft.push(peak);
+    chords = { bottom: [heelL, heelR], topLeft, post: [heelR, peak] };
+    if (lowOverhang > 0) {
+      if (lowOverhang <= -heelL.x + MIN_TAIL) {
+        throw new GeometryError(
+          `The overhang (${lowOverhang.toFixed(2)}") must be longer than ${Math.max(0, -heelL.x + MIN_TAIL).toFixed(2)}", the distance the heel working point lies outside the wall face (plus a tail of at least ${MIN_TAIL}"); lengthen the overhang or lower the heel`,
+        );
+      }
+      const tail = { x: -lowOverhang, y: heelL.y - (heelL.x + lowOverhang) * s1 };
+      points.tailL = tail;
+      chords.tailLeft = [heelL, tail];
+    }
+    if (peak.y - heelR.y < MIN_DEPTH) {
+      throw new GeometryError('The top chord is not above the bottom chord at the high end; steepen the pitch or lower the bottom pitch');
+    }
+  } else {
+    const heelL: Point = { x: 0, y: h };
+    const heelR: Point = { x: span, y: h + span * Math.tan(bottomPitch) };
+    peak = { x: span, y: h + rise };
+    if (peak.y - heelR.y < MIN_DEPTH) {
+      throw new GeometryError('The top chord is not above the bottom chord at the high end; steepen the pitch or lower the bottom pitch');
+    }
+    points = { heelL, heelR, bearingL: { ...heelL }, bearingR: { ...heelR }, peak };
+    const topLeft: Point[] = [heelL];
+    profilePoints(segs).slice(1, -1).forEach((p, i) => {
+      const pt = { x: p.x, y: h + p.y };
+      points[`breakL${i + 1}`] = pt;
+      topLeft.push(pt);
+    });
+    topLeft.push(peak);
+    chords = { bottom: [heelL, heelR], topLeft, post: [heelR, peak] };
+    if (lowOverhang > 0) {
+      const tail = { x: -lowOverhang, y: h - lowOverhang * s1 };
+      points.tailL = tail;
+      chords.tailLeft = [heelL, tail];
+    }
   }
 
   let leftPitch = params.leftPitch;
   let rightPitch = params.leftPitch;
   let out = { points, chords };
-  let peakX = span;
+  let peakX = peak.x;
   if (highLeft) {
     const mp: Record<string, Point> = {};
     for (const [k, p] of Object.entries(points)) mp[swapSide(k)] = mirrorPoint(p, span);
@@ -415,7 +734,7 @@ function buildMono(
       mc[swapSide(k)] = k === 'bottom' ? mirrored.reverse() : mirrored;
     }
     out = { points: mp, chords: mc };
-    peakX = 0;
+    peakX = span - peak.x;
     leftPitch = params.leftPitch;
   } else {
     rightPitch = params.leftPitch;
@@ -428,7 +747,7 @@ function buildMono(
     points: out.points,
     chords: out.chords,
     warnings,
-  });
+  }, edge);
 }
 
 function checkClearance(env: Envelope): void {
@@ -440,8 +759,11 @@ function checkClearance(env: Envelope): void {
   else top = [...(chords.topRight as Point[])].reverse();
   const xs = new Set<number>();
   for (const p of [...bottom, ...top]) xs.add(p.x);
+  // The heel vertices are where the two chords meet (depth 0): not a clearance problem.
+  const heels = [env.points.heelL, env.points.heelR].filter((p): p is Point => p !== undefined).map((p) => p.x);
   for (const x of xs) {
     if (x <= 1e-9 || x >= span - 1e-9) continue;
+    if (heels.some((hx) => Math.abs(hx - x) < 1e-9)) continue;
     const depth = yAt(top, x) - yAt(bottom, x);
     if (depth < MIN_DEPTH) {
       throw new GeometryError(

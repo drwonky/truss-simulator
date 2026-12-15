@@ -1,0 +1,300 @@
+{
+  "$id": "truss-wall-design.schema.json",
+  "title": "Wall and beam design inputs",
+  "type": "object",
+  "required": [
+    "provenance",
+    "studWall",
+    "postBeam"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "provenance": {
+      "type": "object",
+      "required": [
+        "source",
+        "checked",
+        "illustrative"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checked": {
+          "type": "string",
+          "minLength": 1
+        },
+        "illustrative": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "studWall": {
+      "type": "object",
+      "required": [
+        "studs",
+        "flatUseSource",
+        "spacingsIn",
+        "defaultHeightIn",
+        "heightNote",
+        "plateCount",
+        "plateThicknessIn",
+        "defaultWallWeightPsf",
+        "wallWeightNote",
+        "irc"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "studs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "wallDepthIn",
+              "flatUseFactor"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "wallDepthIn": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "flatUseFactor": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        },
+        "flatUseSource": {
+          "type": "string"
+        },
+        "spacingsIn": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "defaultHeightIn": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightNote": {
+          "type": "string"
+        },
+        "plateCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "plateThicknessIn": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "defaultWallWeightPsf": {
+          "type": "number",
+          "minimum": 0
+        },
+        "wallWeightNote": {
+          "type": "string"
+        },
+        "irc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "table",
+            "tableNote",
+            "bearingRule"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tableNote": {
+              "type": "string"
+            },
+            "table": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "maxHeightFt",
+                  "maxSpacingRoofOnlyIn",
+                  "maxSpacingRoofAndOneFloorIn"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "maxHeightFt": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxSpacingRoofOnlyIn": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxSpacingRoofAndOneFloorIn": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
+              }
+            },
+            "bearingRule": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "section",
+                "text",
+                "trussSpacingOverIn",
+                "studSpacingIn",
+                "withinIn",
+                "exemptWallDepthIn",
+                "reading"
+              ],
+              "properties": {
+                "section": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "trussSpacingOverIn": {
+                  "type": "number"
+                },
+                "studSpacingIn": {
+                  "type": "number"
+                },
+                "withinIn": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "exemptWallDepthIn": {
+                  "type": "number"
+                },
+                "reading": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "postBeam": {
+      "type": "object",
+      "required": [
+        "defaultPostHeightIn",
+        "defaultNotchDepthIn",
+        "defaultLateralPercent",
+        "lateralNote",
+        "boltDiametersIn",
+        "steelCapThicknessIn",
+        "dimensionBeam",
+        "maxBoltsPerRow",
+        "maxBoltColumns",
+        "maxCapBolts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "defaultPostHeightIn": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "defaultNotchDepthIn": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "defaultLateralPercent": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lateralNote": {
+          "type": "string"
+        },
+        "boltDiametersIn": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "steelCapThicknessIn": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "dimensionBeam": {
+          "type": "object",
+          "required": [
+            "nominalSizes",
+            "pliesPerSide",
+            "pliesTop",
+            "unitWeightPcf",
+            "unitWeightSource"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "nominalSizes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "pliesPerSide": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "pliesTop": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "unitWeightPcf": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "unitWeightSource": {
+              "type": "string"
+            }
+          }
+        },
+        "maxBoltsPerRow": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxBoltColumns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxCapBolts": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

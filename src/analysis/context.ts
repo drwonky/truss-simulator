@@ -18,7 +18,10 @@ import type {
   TrussMember,
   TrussModel,
 } from '@/model/types';
-import type { AnalysisContext, ElementInfo, MemberInfo } from './types';
+import { getSteelGrade, STEEL_E, type SteelGrade } from '@/steel/grades';
+import { isSteelSection, steelProperties } from '@/steel/catalog';
+import type { HssSection } from '@/steel/section';
+import type { AnalysisContext, ElementInfo, MemberInfo, SteelMemberInfo } from './types';
 
 export interface BuildContextOptions {
   /** Elements per chord member (user-level chord segment between nodes). Default 4, minimum 1. */
@@ -32,7 +35,18 @@ export const elementId = (member: MemberId, k: number): ElementId => `${member}:
 /** Id of the k-th (1-based) interior subdivision node of a member. */
 export const subdivisionNodeId = (member: MemberId, k: number): string => `${member}#${k}`;
 
-function memberProperties(m: TrussMember): { b: number; d: number; A: number; I: number; S: number; E: number } {
+function memberProperties(m: TrussMember): { b: number; d: number; A: number; I: number; S: number; E: number; steel?: SteelMemberInfo } {
+  if (isSteelSection(m.section)) {
+    let grade: SteelGrade;
+    let sec: HssSection;
+    try {
+      grade = getSteelGrade(m.lumber);
+      sec = steelProperties(m.section, m.lumber);
+    } catch (e) {
+      throw new Error(`Member "${m.id}": steel section "${m.section}" grade "${m.lumber}" is not usable (${(e as Error).message})`, { cause: e });
+    }
+    return { b: sec.B, d: sec.H, A: sec.A, I: sec.Ix, S: sec.Sx, E: STEEL_E * 1000, steel: { grade, sec } };
+  }
   let sec;
   try {
     sec = getSection(m.section);

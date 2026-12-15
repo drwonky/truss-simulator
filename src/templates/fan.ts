@@ -1,4 +1,4 @@
-import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines } from './common';
+import { baseEnvelope, baseNodes, commonParams, defineTemplate, num, pct, topChordLines, overhangs } from './common';
 
 /** Fan truss: webs radiate ("fan") from one bottom chord node on each side to the top chord. */
 export const fan = defineTemplate({
@@ -29,7 +29,7 @@ export const fan = defineTemplate({
     },
   },
   define: (p) => {
-    const o = { overhang: num(p, 'overhang') };
+    const o = overhangs(p);
     const m = num(p, 'fanWebs') - 1; // top chord panel points per side (the last web goes to the peak)
     const fp = num(p, 'fanPoint');
     const nodes: string[] = [`bcL = onChord(bottom, ${pct(fp)})`, `bcR = onChord(bottom, ${pct(100 - fp)})`];
@@ -50,6 +50,7 @@ export const fan = defineTemplate({
         span: num(p, 'span'),
         pitch: num(p, 'pitch'),
         overhang: o.overhang,
+        overhangRight: o.overhangRight,
         heelHeight: num(p, 'heelHeight'),
       }),
       dsl: [

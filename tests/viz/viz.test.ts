@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runPipeline } from '@/app';
+import { runPipelineCentreLine as runPipeline } from '../centreLine';
 import type { AnalysisRun, LoadInput } from '@/analysis/types';
 import { vizModeRegistry } from '@/core/registries';
 import type { TrussModel } from '@/model/types';
@@ -461,12 +461,11 @@ describe('overlays', () => {
     expect(tallest).toBeCloseTo(0.1 * 336, 6);
   });
 
-  it('bands on the top chord combine dead (per length along) and roof live (projected) per horizontal foot', () => {
+  it('bands on the top chord combine dead (TCDL, projected) and roof live (projected) per horizontal foot', () => {
     const f = buildVizFrame(fink.run, fink.truss, settings({ view: 'D+Lr', showReactions: false }));
-    // tcdl 10 psf @ 24" = 20 plf along a 2:1... slope 6/12 -> 20/cos + live 20 psf*2 ft = 40 plf
-    const cos = Math.cos(Math.atan(6 / 12));
+    // TCDL 10 psf @ 24" = 20 plf on the horizontal projection (MiTek convention, like snow and live) + roof live 20 psf x 2 ft = 40 plf: 60 plf
     // Labels are rounded to whole plf.
-    const expected = Math.round(20 / cos + 40);
+    const expected = 60;
     const labels = f.loadBands.map((b) => Number(b.label!.replace(/[^\d.]/g, '')));
     expect(labels).toContain(expected);
     // Bands carry the loaded member's role and depth, so the renderer can keep arrows off the lumber.

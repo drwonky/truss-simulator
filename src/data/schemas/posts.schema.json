@@ -1,0 +1,172 @@
+{
+  "$id": "truss-posts.schema.json",
+  "title": "Post lumber",
+  "type": "object",
+  "required": [
+    "provenance",
+    "species",
+    "sizes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "provenance": {
+      "type": "object",
+      "required": [
+        "source",
+        "checked",
+        "illustrative"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checked": {
+          "type": "string",
+          "minLength": 1
+        },
+        "illustrative": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "species": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "dimensionLumber",
+          "timbers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dimensionLumber": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timbers": {
+            "type": "object",
+            "required": [
+              "grade",
+              "G",
+              "values",
+              "sizeFactorFc",
+              "tables"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "grade": {
+                "type": "string"
+              },
+              "G": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "values": {
+                "type": "object",
+                "required": [
+                  "Fb",
+                  "Ft",
+                  "Fv",
+                  "FcPerp",
+                  "Fc",
+                  "E",
+                  "Emin"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "Fb": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "Ft": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "Fv": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "FcPerp": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "Fc": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "E": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "Emin": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
+              },
+              "sizeFactorFc": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "tables": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "sizes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "nominal",
+          "thicknessIn",
+          "widthIn",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nominal": {
+            "type": "string"
+          },
+          "thicknessIn": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "widthIn": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "kind": {
+            "enum": [
+              "dimension",
+              "timber"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
