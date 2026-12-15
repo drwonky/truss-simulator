@@ -25,6 +25,7 @@ import { DEFAULT_FOUNDATION_INPUT, type FoundationInput } from '@/building/found
 import { normalizeFoundationInput } from '@/building/foundation/design';
 import { getTemplate, migrateParams, resolveParams, type TemplateParams } from '@/templates';
 import { formatLength } from '@/units';
+import { normalizeSolar, type SolarInput } from '@/solar';
 
 import { normalizeRoofCovering, type RoofCoveringInput } from '@/render3d/roofCovering';
 
@@ -64,6 +65,8 @@ export interface DesignInput {
   lateral?: LateralInput;
   /** Foundation tab inputs (concrete, soil, frost depth, type). Absent in older designs: the defaults. */
   foundation?: FoundationInput;
+  /** Solar tab: the array (panel, count, layout, plane, setbacks). Absent in older designs: solar off with the defaults. */
+  solar?: SolarInput;
   /** The roof covering drawn in the 3D view (rendering only). Absent in older designs: ribbed steel panels, galvalume. */
   roofCovering?: RoofCoveringInput;
 }
@@ -237,10 +240,13 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
   // Foundation: absent means the defaults (older designs); present values are merged over the defaults and clamped.
   const foundation = isObj(raw.foundation) ? normalizeFoundationInput(mergeKnown({ ...DEFAULT_FOUNDATION_INPUT }, raw.foundation, 'foundation.', notices)) : undefined;
 
+  // Solar: absent means off with the defaults (older designs); present values are checked one by one.
+  const solar = isObj(raw.solar) ? normalizeSolar(raw.solar, notices) : undefined;
+
   // Roof covering (3D view): absent means the default; an unknown type or colour falls back to it.
   const roofCovering = raw.roofCovering !== undefined ? normalizeRoofCovering(raw.roofCovering, notices) : undefined;
 
-  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}), ...(roofCovering ? { roofCovering } : {}) }, notices };
+  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}), ...(solar ? { solar } : {}), ...(roofCovering ? { roofCovering } : {}) }, notices };
 }
 
 /** The `lateral` input of a saved design: defaults for what is missing, a notice for what is dropped, sane ranges. */

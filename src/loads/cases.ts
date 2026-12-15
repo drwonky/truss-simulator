@@ -275,6 +275,11 @@ function loadsFromInput(g: Geometry, input: LoadInput, variant: Variant): Contri
         type: 'D',
         loads: lineLoads(g.top, 'projected', psfToLbPerIn(input.psf, spacing), input.range.x0, input.range.x1),
       };
+    case 'solar':
+      // The array's weight per unit of roof surface, along the slope (a panel weighs the same on a steep plane as on a flat one), over the part of the top chord it covers.
+      checkFinite(input, input.psf);
+      checkRange(input, input.range);
+      return { type: 'D', loads: lineLoads(g.top, 'global', psfToLbPerIn(input.psf, spacing), input.range.x0, input.range.x1) };
     case 'solarPoints':
       checkFinite(input, input.lbEach, ...input.xs);
       return { type: 'D', loads: input.xs.flatMap((x) => pointLoad(g.top, x, 0, -input.lbEach)) };

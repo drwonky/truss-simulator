@@ -25,7 +25,6 @@ import {
   MeshStandardMaterial,
   PMREMGenerator,
   RepeatWrapping,
-  SRGBColorSpace,
   Texture,
   Material,
   MathUtils,
@@ -35,6 +34,7 @@ import {
   Quaternion,
   Scene,
   Shape,
+  SRGBColorSpace,
   TOUCH,
   MOUSE,
   Vector2,
@@ -78,6 +78,8 @@ const COLORS: Record<ColorKey, number> = {
   brace: 0xa86a3a,
   plate: 0x2f4256,
   ground: 0x86a06a,
+  solarGlass: 0x16213a,
+  solarFrame: 0xb9bec6,
 };
 const OPACITY: Partial<Record<ColorKey, number>> = { sheathing: 0.32, roof: 0.5, ground: 0.22 };
 const PAPER = 0xf6f1e4;
@@ -90,6 +92,7 @@ const LAYER_LABELS: [LayerKey, string, boolean][] = [
   ['foundation', 'Foundation', true],
   ['bracing', 'Bracing', true],
   ['connectors', 'Connectors', true],
+  ['solar', 'Solar panels', true],
   ['ground', 'Grade', true],
 ];
 
@@ -429,7 +432,10 @@ export class View3D {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.clearScene();
-    for (const m of this.materials.values()) m.dispose();
+    for (const m of this.materials.values()) {
+      (m as MeshLambertMaterial).map?.dispose();
+      m.dispose();
+    }
     for (const t of this.textures.values()) t.dispose();
     this.envMap?.dispose();
     this.edgeMaterial.dispose();
@@ -552,6 +558,45 @@ export class View3D {
     return m;
   }
 
+  /** Solar glass: dark blue-black with a grid of cells (a canvas texture, one per cell count). */
+  private glassMaterial(cells: { x: number; y: number }): Material {
+    const key = `glass:${cells.x}x${cells.y}`;
+    let m = this.materials.get(key);
+    if (!m) {
+      const cw = 24;
+      const w = cells.x * cw;
+      const h = cells.y * cw;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const g = canvas.getContext('2d');
+      if (g) {
+        g.fillStyle = '#101a30';
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = '#4a5f86';
+        g.lineWidth = 1.5;
+        for (let i = 0; i <= cells.x; i++) {
+          g.beginPath();
+          g.moveTo(i * cw, 0);
+          g.lineTo(i * cw, h);
+          g.stroke();
+        }
+        for (let j = 0; j <= cells.y; j++) {
+          g.beginPath();
+          g.moveTo(0, j * cw);
+          g.lineTo(w, j * cw);
+          g.stroke();
+        }
+      }
+      const tex = new CanvasTexture(canvas);
+      tex.colorSpace = SRGBColorSpace;
+      m = new MeshLambertMaterial({ color: 0xffffff, map: tex, emissive: 0x05080f });
+      patchSway(m, this.sway);
+      this.materials.set(key, m);
+    }
+    return m;
+  }
+
   private populate(model: SceneModel): void {
     const m4 = new Matrix4();
     const q = new Quaternion();
@@ -567,7 +612,8 @@ export class View3D {
       }
       const geo = geometryOf(item);
       this.disposables.push(geo);
-      const mesh = new InstancedMesh(geo, item.material ? this.roofMaterial(item.material.key, item.material.color) : this.material(item.color, item.translucent === true), item.instances.length);
+      const mat = item.cells ? this.glassMaterial(item.cells) : item.material ? this.roofMaterial(item.material.key, item.material.color) : this.material(item.color, item.translucent === true);
+      const mesh = new InstancedMesh(geo, mat, item.instances.length);
       mesh.frustumCulled = false;
       this.disposables.push(mesh); // frees the instance matrix buffer
       mesh.userData.color = item.color;

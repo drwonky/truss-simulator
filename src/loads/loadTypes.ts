@@ -158,6 +158,20 @@ function entries(): LoadTypeEntry[] {
         i.type === 'solarArea' ? `Solar ${fmt(i.psf)} psf, ${rangeText(i.range)}` : wrongType(i, 'solarArea'),
     },
     {
+      id: 'solar',
+      label: 'Solar array (Solar tab)',
+      caseType: 'D',
+      paramSchema: {
+        type: 'object',
+        properties: {
+          psf: psfProp('Array weight on the roof surface (panels and racking)', 3),
+          range: { type: 'range', title: 'Top chord range', unit: 'in' },
+        },
+      },
+      describe: (i) =>
+        i.type === 'solar' ? `Solar array ${fmt(i.psf)} psf along the slope, ${rangeText(i.range)}` : wrongType(i, 'solar'),
+    },
+    {
       id: 'solarPoints',
       label: 'Solar panels (attachment points)',
       caseType: 'D',

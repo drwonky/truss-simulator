@@ -45,6 +45,8 @@ export interface LoadsPanel {
   setLateral(lateral: LateralInput | undefined): void;
   /** Show the computed wind and seismic outputs. */
   setLateralDemand(d: LateralDemandDetail | null): void;
+  /** Show the solar array's dead load (lines of text) below the load list; null or empty hides it. */
+  setSolar(lines: string[] | null): void;
   destroy(): void;
 }
 
@@ -55,6 +57,7 @@ export const LOAD_TYPE_LABELS: Record<LoadInputType, string> = {
   roofLive: 'Roof live',
   person: 'Person',
   atticLive: 'Attic live',
+  solar: 'Solar array (Solar tab)',
   solarArea: 'Solar (area)',
   solarPoints: 'Solar (points)',
   custom: 'Custom',
@@ -78,6 +81,7 @@ function defaultFor(type: LoadInputType, id: string, regions: SnowRegionOption[]
     case 'roofLive': return { id, type, psf: 20 };
     case 'person': return { id, type, lb: 250, x: 120, chord: 'top', caseType: 'Lr' };
     case 'atticLive': return { id, type, psf: 20, range };
+    case 'solar': return { id, type, psf: 3, range };
     case 'solarArea': return { id, type, psf: 3, range };
     case 'solarPoints': return { id, type, lbEach: 25, xs: [48, 96, 144, 192] };
     case 'custom': return { id, type, caseType: 'D', point: { x: 120, chord: 'top', fx: 0, fy: -100 } };
@@ -111,6 +115,7 @@ function summary(l: LoadInput, roof?: { slopes: number[]; widthFt: number }): st
     case 'person':
       return `${formatForce(l.lb)} at ${formatLength(l.x)}`;
     case 'atticLive':
+    case 'solar':
     case 'solarArea':
       return `${formatPressure(l.psf)}, ${formatLength(l.range.x0)} to ${formatLength(l.range.x1)}`;
     case 'solarPoints':
@@ -449,11 +454,15 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
 
   render();
 
+  // The solar array of the Solar tab is a dead load the Loads tab only shows (it is entered in the Solar tab).
+  const solarBox = el('div', { class: 'ui-solar-load', 'data-testid': 'solar-load', hidden: '' });
+  root.after(solarBox);
+
   // Wind and seismic sections below the load list.
   let lateral: LateralSections | null = null;
   if (opts.lateral) {
     const host = el('div', { class: 'ui-lateral-host' });
-    root.after(host);
+    solarBox.after(host);
     lateral = createLateralSections(host, opts.lateral, (l) => opts.onLateralChange?.(l));
   }
 
@@ -465,6 +474,10 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
     },
     setLateralDemand(d) {
       lateral?.setDemand(d);
+    },
+    setSolar(lines) {
+      solarBox.hidden = !lines || lines.length === 0;
+      solarBox.replaceChildren(...(lines && lines.length > 0 ? [el('div', { class: 'ui-section-title' }, 'Solar array (entered in the Solar tab)'), ...lines.map((t) => el('p', { class: 'ui-hint' }, t))] : []));
     },
     setRoof(slopes, widthFt, sides) {
       roof.slopes = slopes;
@@ -478,6 +491,7 @@ export function createLoadsPanel(container: HTMLElement, opts: LoadsPanelOptions
     },
     destroy() {
       lateral?.destroy();
+      solarBox.remove();
       root.remove();
     },
   };

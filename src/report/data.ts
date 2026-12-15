@@ -30,6 +30,8 @@ import { assemblyFactLines, beamName, bearingSupportOf, defaultWallInput, design
 import type { ProgressiveEvent } from '@/design/progressive';
 import type { LateralInput } from '@/loads';
 import { lateralBlocks } from './lateral';
+import { solarBlocks } from './solar';
+import type { SolarInput } from '@/solar';
 import { lateralReportBlocks } from './lateralDesign';
 import { foundationDrawing } from './foundationDrawing';
 import { computeSnowForSlopes, getLoadType, planUnbalanced, registerLoadTypes, roofWidthFt, topChordSlopesDeg, type UnbalancedPlan } from '@/loads';
@@ -76,6 +78,8 @@ export interface ReportInput {
   lateral?: LateralInput;
   /** Foundation tab inputs. Absent: the defaults (gravel, 3000 psi, strip and spread footings). */
   foundation?: Partial<FoundationInput>;
+  /** Solar tab: the array. Absent: solar off. */
+  solar?: SolarInput;
   generatedAt?: Date;
   appVersion?: string;
   appCommit?: string;
@@ -275,7 +279,8 @@ function inputsSection(input: ReportInput, params: TemplateParams, run: Analysis
     if (!l.rafterRule) blocks.push(para('The W ≤ 20 ft rule applies to simply supported prismatic rafters spanning ridge to eave. A truss is not a prismatic member, so the general case is used. For an A-frame rafter pair, tick the rafter rule on the snow load.', 'note'));
     blocks.push(para('Windward and leeward sides are separate load cases (heavy left, heavy right). Hip and gable roofs only; roofs with a single slope have no unbalanced case.', 'note'));
   }
-  blocks.push(...lateralBlocks({ templateId: input.templateId, params: input.params, loads: input.loads, ...(input.walls ? { walls: input.walls } : {}), ...(input.lateral ? { lateral: input.lateral } : {}) }, truss));
+  blocks.push(...lateralBlocks({ templateId: input.templateId, params: input.params, loads: input.loads, ...(input.walls ? { walls: input.walls } : {}), ...(input.lateral ? { lateral: input.lateral } : {}), ...(input.solar ? { solar: input.solar } : {}) }, truss));
+  blocks.push(...solarBlocks(input.solar, truss, input.walls));
   const caseRows = run.cases.map((c, i) => [c.id, c.label, c.type, nd(caseTotal(run, i), 0)]);
   blocks.push(table('cases', 'Load cases applied to one truss', [L('Case'), L('Label'), L('Type'), R('Total downward load (lb)')], caseRows, undefined, `Area loads (psf) are converted to line loads with the truss spacing of ${ftIn(truss.spacing)}. Snow, roof live and top chord dead loads act on the horizontal projection (MiTek convention); bottom chord dead load acts along the member.`));
   const comboRows = run.combos.map((c) => [c.combo.label, termsText(c.combo), nd(c.combo.CD, 2), c.outcome.ok ? 'solved' : `not solved: ${c.outcome.message}`]);
@@ -1576,7 +1581,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}),
   });
   // The wall design carries the wind bending of the studs and posts; the building design (lateral system, connectors, foundation) follows from it.
-  const buildingInput: BuildingDesignInput = { templateId: input.templateId, params, loads: input.loads, ...(input.walls ? { walls: input.walls } : {}), ...(input.lateral ? { lateral: input.lateral } : {}), ...(input.foundation ? { foundation: input.foundation } : {}) };
+  const buildingInput: BuildingDesignInput = { templateId: input.templateId, params, loads: input.loads, ...(input.walls ? { walls: input.walls } : {}), ...(input.lateral ? { lateral: input.lateral } : {}), ...(input.foundation ? { foundation: input.foundation } : {}), ...(input.solar ? { solar: input.solar } : {}) };
   const windPsf = windPressureOf(truss, buildingInput);
   const walls = designWall(run, truss, input.walls ?? defaultWallInput(), windPsf ? { windPressurePsf: windPsf } : {});
   let building: BuildingDesign | null;

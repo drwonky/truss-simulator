@@ -20,6 +20,7 @@ import { defaultWallInput, wallLoads, type BuiltSpec, type WallDesign, type Wall
 import { defaultLateralInput, type LateralInput } from '@/loads';
 import type { TrussModel } from '@/model/types';
 import { postBeamDims } from '@/building/wallPlane';
+import type { SolarInput } from '@/solar';
 import { resolveLateral, type LateralDesignInput, type LateralResolved } from './lateralDesign';
 
 export interface BuildingDesignInput {
@@ -31,6 +32,8 @@ export interface BuildingDesignInput {
   lateral?: LateralInput;
   /** Foundation tab; absent: the defaults (gravel, 3000 psi, strip and spread footings). */
   foundation?: Partial<FoundationInput>;
+  /** The solar array (Solar tab); its weight goes into the seismic weight. */
+  solar?: SolarInput;
 }
 
 export interface BuildingDesign {

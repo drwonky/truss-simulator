@@ -24,6 +24,7 @@ export default defineConfig({
             { text: 'Connections', link: '/guide/connections' },
             { text: 'Steel trusses', link: '/guide/steel' },
             { text: 'Loads and presets', link: '/guide/loads' },
+            { text: 'Solar panels', link: '/guide/solar' },
             { text: 'Reading results', link: '/guide/results' },
             { text: 'Checks: does it hold?', link: '/guide/checks' },
             { text: 'Walls & Beams', link: '/guide/walls' },

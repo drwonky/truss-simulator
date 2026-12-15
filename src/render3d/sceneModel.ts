@@ -13,6 +13,7 @@
  *    placed the same way. A truss member is one profile, repeated along y by its instances.
  */
 import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, wallThickness } from '@/building/wallPlane';
+import { solarItems, type SolarScene } from './solar';
 import { DEFAULT_ROOF_COVERING, RIBBED, CORRUGATED, roofColorHex, type RoofCoveringInput } from './roofCovering';
 import type { BracingElement, BuildingGeometry, FoundationConnector, FootingShape, BaseReactions } from '@/building/contract';
 
@@ -24,9 +25,9 @@ export interface Vec2 {
 }
 
 /** Toggle groups of the view. */
-export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'roofCovering' | 'foundation' | 'bracing' | 'connectors' | 'ground';
+export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'roofCovering' | 'foundation' | 'bracing' | 'connectors' | 'ground' | 'solar';
 /** Colour families: warm wood tones for lumber, grey-blue for steel, grey for concrete. */
-export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'plate' | 'ground';
+export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'plate' | 'ground' | 'solarGlass' | 'solarFrame';
 
 export interface SceneInstance {
   position: Vec3;
@@ -54,6 +55,8 @@ export interface SceneItem {
   translucent?: boolean;
   /** Draw outline edges (default true). */
   edges?: boolean;
+  /** Solar glass: the cell grid drawn on the top face, cells along local x and local y. */
+  cells?: { x: number; y: number };
   /** Panel (a roof covering sheet laid over a whole roof plane): local x runs up the slope, y along the building, z is the outward normal; the sheet starts at the instance position. */
   panel?: { shape: 'flat' | 'corrugated' | 'ribbed'; length: number; width: number };
   /** What the roof covering looks like (it overrides `color`): a material key and an sRGB hex. */
@@ -72,6 +75,8 @@ export interface SceneCounts {
   connectors: number;
   /** Connectors that could not be placed (no matching base reaction). */
   connectorsSkipped: number;
+  /** Solar panels drawn (only with a solar array). */
+  panels?: number;
 }
 
 export interface SceneModel {
@@ -162,6 +167,8 @@ export interface SceneInput {
   postBeam?: PostBeamSpec;
   /** Foundation, bracing and connectors; the footings default to placeholders under the walls and posts. */
   extras?: BuildingExtras;
+  /** The solar array on the roof (Solar tab); absent: none. */
+  solar?: SolarScene;
   /** The roof covering to draw over the top chords (default: ribbed steel panels, galvalume). */
   roofCovering?: RoofCoveringInput;
 }
@@ -395,6 +402,13 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   });
 
   items.push(...roofCoveringItems(input.roofCovering ?? DEFAULT_ROOF_COVERING, roofStrips.map((s) => ({ a: toLocal(s.a), b: toLocal(s.b), depth: s.depth })), b.length));
+
+  // Solar panels on the chosen roof plane (render3d/solar.ts).
+  if (input.solar) {
+    const sol = solarItems(input.solar, toLocal, quatFromBasis, (depth) => roofCoveringTop(input.roofCovering ?? DEFAULT_ROOF_COVERING, depth));
+    items.push(...sol.items);
+    counts.panels = sol.count;
+  }
 
   /* Walls. */
   const ex = input.extras ?? {};
@@ -648,6 +662,16 @@ function mitredEnds(segs: RoofSeg[], off: (s: RoofSeg) => number): { p0: Vec2; p
     const at = (t: number): Vec2 => ({ x: li.p.x + li.d.x * t, y: li.p.y + li.d.y * t });
     return { p0: at(ends[0]!), p1: at(ends[1]!) };
   });
+}
+
+/**
+ * How far the top of the roof covering stands above the centre line of a top chord of `chordDepth` (in): the deck and shingles, or the tops of the ribs
+ * and corrugations of a steel panel. Things that sit on the roof (the solar panels) are placed from this surface.
+ */
+export function roofCoveringTop(cov: RoofCoveringInput, chordDepth: number): number {
+  const shingles = cov.type === 'shingles';
+  const height = shingles ? SHINGLE_THICKNESS : cov.type === 'corrugated' ? CORRUGATED.depth : RIBBED.ribHeight;
+  return chordDepth / 2 + (shingles ? SHEATHING_THICKNESS + 0.08 : STEEL_CLEARANCE) + height;
 }
 
 /** The covering over every top chord of the truss profile (whatever the template: gable, dual pitch, gambrel, mono ...). */

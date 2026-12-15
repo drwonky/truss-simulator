@@ -17,9 +17,10 @@ import type { AnalysisRun } from '@/analysis/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
 import { runChecks, walls as wallsDesign, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
 import { PLATE_GRADES } from '@/steel';
-import { renderAutoLumber, renderLateralDesign, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
+import { renderAutoLumber, renderLateralDesign, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createSolarPanel, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import { DEFAULT_ROOF_COVERING, normalizeRoofCovering, type RoofCoveringInput } from '@/render3d/roofCovering';
 import { createView3D, type View3DHandle } from '@/render3d';
+import { DEFAULT_SOLAR_INPUT, normalizeSolar, resolveSolar, solarIsDefault, type SolarInput } from '@/solar';
 import '@/ui/ui.css';
 
 const TABS = [
@@ -32,6 +33,7 @@ const TABS = [
   'Foundation',
   'Material & Connections',
   'Loads',
+  'Solar',
   'Results',
   'Checks',
   'Designs',
@@ -101,6 +103,8 @@ interface AppState {
   lateral: LateralInput;
   /** Foundation tab inputs (concrete, soil, frost depth, type). */
   foundation: FoundationInput;
+  /** Solar tab: the array (off by default). */
+  solar: SolarInput;
   /** Roof covering of the 3D view (rendering only). */
   roofCovering: RoofCoveringInput;
 }
@@ -126,6 +130,17 @@ const DEFAULT_VIZ_SETTINGS: VizSettings = {
 
 declare const __APP_VERSION__: string;
 
+/** The lines the Loads tab shows for the solar array: the dead load it adds to the top chord. */
+function solarLoadLines(r: NonNullable<ReturnType<typeof resolveSolar>>): string[] {
+  const l = r.layout;
+  const f = (v: number): string => String(Math.round(v * 100) / 100);
+  return [
+    `Dead load: ${f(l.psfArray)} psf of roof surface over the array (${l.count} panels and racking, ${Math.round(l.totalLb)} lb), ${f(l.psfRoofPlan)} psf averaged over the plan area of the whole roof.`,
+    `On the truss: ${f(l.psfLoad)} psf along the slope over ${f((l.loaded.s1 - l.loaded.s0) / 12)} ft of the top chord of the ${l.plane.label} plane, ${Math.round(l.lbPerTruss)} lb per truss; the ${l.trussesLoaded} trusses under the array carry it, the others none. It is part of the dead load (D) in every combination.`,
+    ...l.warnings,
+  ];
+}
+
 function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch) => void, view3d: View3DHandle): void {
   let scheduleAutosave: () => void = () => undefined;
   const state: AppState = {
@@ -139,6 +154,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     steelJoint: structuredClone(DEFAULT_STEEL_JOINT_SPEC),
     lateral: defaultLateralInput(),
     foundation: { ...DEFAULT_FOUNDATION_INPUT },
+    solar: { ...DEFAULT_SOLAR_INPUT },
     roofCovering: { ...DEFAULT_ROOF_COVERING },
   };
   view3d.onRoofCoveringChange((c) => {
@@ -161,7 +177,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     onSettings: () => recompute(),
   });
   // The wall height and length set the building for wind and seismic: recompute when they are on.
-  const wallsPanel = createWallsPanel(panels['Walls & Beams'], { onChange: () => { if (lateralActive(state.lateral)) recompute(); else scheduleBuilding(); } });
+  const wallsPanel = createWallsPanel(panels['Walls & Beams'], { onChange: () => { if (lateralActive(state.lateral) || state.solar.enabled) recompute(); else scheduleBuilding(); } });
   /** Every input of the working design (what a saved design holds). */
   const currentInput = (): DesignInput => ({
     templateId: state.templateId,
@@ -178,6 +194,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     ...(JSON.stringify(state.lateral) !== JSON.stringify(defaultLateralInput()) ? { lateral: state.lateral } : {}),
     // Absent in a design that never touched the foundation (older designs open with the defaults).
     ...(JSON.stringify(normalizeFoundationInput(state.foundation)) !== JSON.stringify(normalizeFoundationInput(DEFAULT_FOUNDATION_INPUT)) ? { foundation: state.foundation } : {}),
+    // Absent in a design that never touched the Solar tab.
+    ...(!solarIsDefault(state.solar) ? { solar: state.solar } : {}),
   // Absent in a design that never changed the roof covering (older designs open with the default).
   ...(JSON.stringify(state.roofCovering) !== JSON.stringify(DEFAULT_ROOF_COVERING) ? { roofCovering: state.roofCovering } : {}),
   });
@@ -254,7 +272,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     buildingError = null;
     if (lastOut) {
       try {
-        building = designBuilding(lastOut.truss, lastOut.run, wallsPanel.getDesign(), { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, foundation: state.foundation });
+        building = designBuilding(lastOut.truss, lastOut.run, wallsPanel.getDesign(), { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, foundation: state.foundation, solar: state.solar });
       } catch (e) {
         buildingError = (e as Error).message;
       }
@@ -271,7 +289,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
 
   const recompute = (): void => {
     const lateralOn = lateralActive(state.lateral);
-    const out = runPipeline({ ...state, checks: checksPanel.getSettings(), ...(lateralOn ? { walls: wallsPanel.getInput() } : {}), lateral: state.lateral });
+    const out = runPipeline({ ...state, checks: checksPanel.getSettings(), ...(lateralOn || state.solar.enabled ? { walls: wallsPanel.getInput() } : {}), lateral: state.lateral });
     show({ truss: out.truss ?? null, run: out.ok ? out.run : null, joints: out.ok ? (out.joints ?? null) : null, steelJoints: out.ok ? (out.steelJoints ?? null) : null, progressive: out.ok ? out.progressive : null });
     jointTable.update(out.ok ? (out.joints ?? null) : null, out.truss ?? null);
     steelJointTable.update(out.ok ? (out.steelJoints ?? null) : null);
@@ -284,14 +302,18 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     );
     showAuto(out.auto);
     // The wind pressure on the walls bends the studs and posts: set before the walls panel redraws, so it redraws once.
-    const buildingInput = (): BuildingInputOf => ({ templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, foundation: state.foundation });
+    const buildingInput = (): BuildingInputOf => ({ templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, foundation: state.foundation, solar: state.solar });
     wallsPanel.setWindPressure(out.ok && lateralOn ? windPressureOf(out.truss, buildingInput()) : null, false);
     wallsPanel.update(out.ok ? out.run : null, out.ok ? out.truss : null);
     lastOut = out.ok ? { truss: out.truss, run: out.run } : null;
     scheduleBuilding();
-    if (out.truss) view3d.update({ truss: out.truss, params: state.params, walls: wallsPanel.getInput(), wallDesign: wallsPanel.getDesign() });
+    // Solar tab: the roof planes of the truss, the array and the dead load it adds (shown in the Loads tab), and the panels in 3D.
+    solarPanel.setRoof(out.truss ?? null, wallsPanel.getInput());
+    const solarResult = out.truss ? resolveSolar(out.truss, state.solar, wallsPanel.getInput()) : null;
+    loadsPanel.setSolar(solarResult ? solarLoadLines(solarResult) : null);
+    if (out.truss) view3d.update({ truss: out.truss, params: state.params, walls: wallsPanel.getInput(), wallDesign: wallsPanel.getDesign(), solar: solarResult?.layout ?? null });
     if (out.ok) loadsPanel.setRoof(topChordSlopesDeg(out.run.ctx), roofWidthFt(out.run.ctx), roofSides(out.run.ctx));
-    loadsPanel.setLateralDemand(out.ok && lateralOn ? (resolveLateral(out.truss, { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral })?.demand ?? null) : null);
+    loadsPanel.setLateralDemand(out.ok && lateralOn ? (resolveLateral(out.truss, { templateId: state.templateId, params: state.params, loads: state.loads, walls: wallsPanel.getInput(), lateral: state.lateral, solar: state.solar })?.demand ?? null) : null);
     status.textContent = out.ok ? '' : `Cannot analyse: ${out.error}`;
     designsPanel?.notifyChanged();
     scheduleAutosave();
@@ -349,6 +371,9 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
   picker.addEventListener('change', () => {
     state.templateId = picker.value;
     state.params = {};
+    // The planes of another truss are not the planes of this one: back to the larger plane.
+    state.solar = { ...state.solar, segment: null };
+    solarPanel.setInput(state.solar);
     showTemplate();
     recompute();
   });
@@ -368,6 +393,15 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     lateral: state.lateral,
     onLateralChange: (lateral) => {
       state.lateral = lateral;
+      recompute();
+    },
+  });
+
+  // Solar tab.
+  const solarPanel = createSolarPanel(panels.Solar, {
+    input: state.solar,
+    onChange: (solar) => {
+      state.solar = solar;
       recompute();
     },
   });
@@ -528,6 +562,8 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     state.lateral = structuredClone(input.lateral ?? defaultLateralInput());
     loadsPanel.setLateral(state.lateral);
     state.foundation = normalizeFoundationInput(input.foundation);
+    state.solar = normalizeSolar(input.solar);
+    solarPanel.setInput(state.solar);
     state.roofCovering = normalizeRoofCovering(input.roofCovering);
     view3d.setRoofCovering(state.roofCovering);
     state.heelFixity = input.heelFixity;
