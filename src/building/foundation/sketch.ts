@@ -3,6 +3,8 @@
  * pad and grade beam with the bars and the anchor. Plain lines on paper colours, like the walls sketch.
  */
 import { trimNumber } from '@/units';
+import { layoutRebar, type RebarFooting } from './rebarLayout';
+import { sideView, type SideStyle } from './rebarSide';
 import { pilasterText, type FootingDesign, type FoundationInput, type FoundationResult } from './types';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -127,34 +129,47 @@ export function sectionSketch(f: FootingDesign, input: FoundationInput): SVGSVGE
     svg.append(rect(cx - slabW / 2, slabTop, slabW, d.thickness * scale, CONCRETE));
     svg.append(rect(cx - stemW / 2, topY, stemW, slabTop - topY, CONCRETE2));
   }
-  // Bars.
-  const cover = 3 * scale;
-  if (f.kind === 'strip') {
-    const n = f.bars[0]?.count ?? 2;
-    const y = botY - cover - 3;
-    for (let i = 0; i < n; i++) {
-      const top = d.thickness > 8 && i % 2 === 1;
-      const x = cx - slabW / 2 + cover + 3 + ((slabW - 2 * cover - 6) * (n === 1 ? 0.5 : Math.floor(i / 2) / Math.max(1, Math.ceil(n / 2) - 1)));
-      svg.append(node('circle', { cx: x, cy: top ? botY - d.thickness * scale + cover + 3 : y - 5, r: 3.2, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
+  // Bars, from the rebar layout (the same bars the 3D view draws), cut across the footing: bars running along the footing as dots, bars across as lines, one stirrup as a loop.
+  {
+    const rf = layoutRebar([f]).footings[0];
+    const hI = f.kind === 'spread' ? 0 : 1; // the local coordinate across the page
+    const dI = 1 - hI; // the coordinate along the view direction
+    const px = (h: number): number => cx + h * scale;
+    // z = 0 is the top of the concrete of a continuous footing; the top of the slab for a strip or a pad (their stem or pedestal is above).
+    const zero = f.kind === 'grade-beam' ? topY : botY - d.thickness * scale;
+    const py = (z: number): number => zero - z * scale;
+    const stirrups = rf?.bars.filter((b) => b.role === 'stirrup') ?? [];
+    const mid = rf ? rf.frame.length / 2 : 0;
+    const oneStirrup = stirrups.reduce<(typeof stirrups)[number] | undefined>((a, b) => (!a || Math.abs(b.local[0]![0] - mid) < Math.abs(a.local[0]![0] - mid) ? b : a), undefined);
+    const seen = new Set<string>();
+    for (const b of rf?.bars ?? []) {
+      if (b.role === 'anchor') continue;
+      if (b.role === 'stirrup') {
+        if (b !== oneStirrup) continue;
+        svg.append(node('polygon', { points: b.local.map((p) => `${px(p[hI]!)},${py(p[2])}`).join(' '), fill: 'none', stroke: STEEL, 'stroke-width': 1.2 }));
+        continue;
+      }
+      if (b.role === 'dowel') {
+        const p = b.local[1]!;
+        svg.append(node('circle', { cx: px(p[hI]!), cy: py(p[2] + 2), r: Math.max(2, (b.diameter / 2) * scale), fill: STEEL, stroke: INK, 'stroke-width': 0.6, 'stroke-dasharray': '1.5 1' }));
+        continue;
+      }
+      const hs = b.local.map((p) => p[hI]!);
+      const ds = b.local.map((p) => p[dI]!);
+      const spanH = Math.max(...hs) - Math.min(...hs);
+      const spanD = Math.max(...ds) - Math.min(...ds);
+      if (spanD > 2 * spanH && spanD > 6) {
+        const k = `${b.mark}:${px(hs[0]!).toFixed(1)}:${py(b.local[0]![2]).toFixed(1)}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        svg.append(node('circle', { cx: px(hs[0]!), cy: py(b.local[0]![2]), r: Math.max(2.2, (b.diameter / 2) * scale), fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
+      } else {
+        const k = `${b.mark}:${b.local.map((p) => `${px(p[hI]!).toFixed(1)},${py(p[2]).toFixed(1)}`).join(' ')}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        svg.append(node('polyline', { points: b.local.map((p) => `${px(p[hI]!)},${py(p[2])}`).join(' '), fill: 'none', stroke: STEEL, 'stroke-width': Math.max(1.6, b.diameter * scale) }));
+      }
     }
-    if (!f.plain) svg.append(line(cx - slabW / 2 + cover, y + 2, cx + slabW / 2 - cover, y + 2, { stroke: STEEL, 'stroke-width': 2.4 }));
-  } else if (f.kind === 'spread') {
-    const y = botY - cover - 2;
-    svg.append(line(cx - slabW / 2 + cover, y, cx + slabW / 2 - cover, y, { stroke: STEEL, 'stroke-width': 2.6 }));
-    const n = Math.min(8, f.bars[0] ? Math.round(f.bars[0].count / 2) : 4);
-    for (let i = 0; i < n; i++) {
-      const x = cx - slabW / 2 + cover + 3 + ((slabW - 2 * cover - 6) * i) / Math.max(1, n - 1);
-      svg.append(node('circle', { cx: x, cy: y - 5, r: 2.6, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
-    }
-  } else {
-    // Continuous footing: bottom bars in the slab, top bars in the stem; a closed stirrup round the stem only where the schedule has stirrups (dashed: only over part of the length).
-    const nb = f.bars.find((g) => g.mark === 'B1')?.count ?? 0;
-    const nt = f.bars.find((g) => g.mark === 'B2')?.count ?? 0;
-    const spread = (i: number, n: number, x0: number, w: number): number => x0 + (n === 1 ? w / 2 : (w * i) / (n - 1));
-    for (let i = 0; i < nb; i++) svg.append(node('circle', { cx: spread(i, nb, cx - slabW / 2 + cover + 6, slabW - 2 * cover - 12), cy: botY - cover - 3, r: 3.2, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
-    for (let i = 0; i < nt; i++) svg.append(node('circle', { cx: spread(i, nt, cx - stemW / 2 + 5, stemW - 10), cy: topY + 1.5 * scale + 4, r: 3.2, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
-    if (f.bars.some((g) => g.mark === 'S1')) svg.append(node('rect', { x: cx - stemW / 2 + 1.5 * scale, y: topY + 1.5 * scale, width: Math.max(2, stemW - 3 * scale), height: Math.max(2, botY - topY - cover - 1.5 * scale), fill: 'none', stroke: STEEL, 'stroke-width': 1.2, 'stroke-dasharray': '4 2' }));
-    if (!f.plain) svg.append(line(cx - slabW / 2 + cover, botY - cover + 1, cx + slabW / 2 - cover, botY - cover + 1, { stroke: STEEL, 'stroke-width': 2.4 }));
   }
   // Anchor: bolt from the top down by the embedment, with a hook.
   const embed = Math.min(f.embedment, totalDepth - 3);
@@ -174,6 +189,48 @@ export function sectionSketch(f: FootingDesign, input: FoundationInput): SVGSVGE
   svg.append(text(14, 34, f.reinforcement, { 'font-size': 10 }));
   svg.append(text(14, 48, `bottom ${inch(d.bottomBelowGrade)} below grade (frost ${inch(input.frostDepth)})`, { 'font-size': 10 }));
   if (f.pilasters?.length) svg.append(text(14, 62, `stem ${inch(d.stemWidth)}; ${pilasterText(f)}`, { 'font-size': 10 }));
+  return svg;
+}
+
+const SIDE_STROKE: Record<SideStyle, { color: string; width: number; dash?: string }> = {
+  concrete: { color: INK, width: 1.2 },
+  break: { color: INK, width: 1 },
+  bar: { color: STEEL, width: 2.4 },
+  lap: { color: '#3d5266', width: 2.4 },
+  stirrup: { color: '#8a5a2b', width: 1 },
+  dowel: { color: '#2f6f4f', width: 1.8 },
+  anchor: { color: ACCENT, width: 2.6 },
+  post: { color: INK, width: 1.4, dash: '3 2' },
+  dim: { color: INK, width: 0.7 },
+  pilaster: { color: INK, width: 0.9, dash: '4 3' },
+};
+
+/**
+ * Side view along a continuous footing or strip (the stem, the slab, the bars as lines with their laps, every stirrup at its place, the dowels, posts
+ * and anchor rods, dimensioned), drawn from the rebar layout, the same bars the 3D view draws.
+ */
+export function sideSketch(rf: RebarFooting): SVGSVGElement {
+  const W = 640;
+  const view = sideView(rf);
+  const svg = svgRoot(W, 200, `Side view of ${rf.label}`);
+  if (!view) return svg;
+  const b = view.bounds;
+  const scale = (W - 24) / Math.max(1, b.x1 - b.x0);
+  const H = Math.min(520, Math.max(140, (b.z1 - b.z0) * scale + 56));
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const X = (x: number): number => 12 + (x - b.x0) * scale;
+  const Y = (z: number): number => 34 + (b.z1 - z) * scale;
+  for (const l of view.lines) {
+    const s = SIDE_STROKE[l.style];
+    svg.append(line(X(l.x0), Y(l.z0), X(l.x1), Y(l.z1), { stroke: s.color, 'stroke-width': s.width, ...(s.dash ? { 'stroke-dasharray': s.dash } : {}) }));
+  }
+  for (const d of view.dots) svg.append(node('circle', { cx: X(d.x), cy: Y(d.z), r: Math.max(1.6, d.r * scale), fill: STEEL, stroke: INK, 'stroke-width': 0.4 }));
+  for (const t of view.texts) {
+    const anchor = t.align === 'center' ? 'middle' : t.align === 'right' ? 'end' : 'start';
+    svg.append(text(X(t.x), Y(t.z), t.text, { 'font-size': t.style === 'label' ? 10 : 9, 'text-anchor': anchor, ...(t.style === 'dim' ? { fill: '#5a544a' } : {}) }));
+  }
+  svg.append(text(14, 16, `Side view: ${rf.label}`, { 'font-weight': 'bold' }));
+  svg.append(text(14, 28, `${trimNumber(rf.frame.length / 12, 1)} ft long; stirrups, dowels and laps as the schedule places them`, { 'font-size': 10 }));
   return svg;
 }
 

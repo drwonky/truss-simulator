@@ -133,6 +133,25 @@ for (const [name, url] of Object.entries(targets)) {
       await roof.check();
       await expect.poll(async () => Buffer.compare(noRoof, await shot())).not.toBe(0);
 
+      // Rebar: off by default (the footings are solid), on draws the bars through translucent concrete, a few merged meshes.
+      type Stats = { layers: Record<string, boolean>; calls: number; triangles: number };
+      const api = (): Promise<{ items: { layer: string; kind: string }[]; counts: { rebar?: { bars: number } } } | null> =>
+        page.evaluate(() => (window as unknown as { __view3d: { sceneModel(): Promise<never> } }).__view3d.sceneModel());
+      const stats = (): Promise<Stats> => page.evaluate(() => (window as unknown as { __view3d: { renderStats(): Stats } }).__view3d.renderStats());
+      const rebar = page.getByLabel('Rebar');
+      await expect(rebar).not.toBeChecked();
+      const m = await api();
+      expect(m!.items.filter((i) => i.layer === 'rebar').length).toBeGreaterThan(0);
+      expect(m!.counts.rebar!.bars).toBeGreaterThan(0);
+      const off = await stats();
+      expect(off.layers.rebar).toBe(false);
+      await rebar.check();
+      const on = await stats();
+      expect(on.layers.rebar).toBe(true);
+      expect(on.triangles).toBeGreaterThan(off.triangles);
+      expect(on.calls - off.calls).toBeLessThan(40);
+      await rebar.uncheck();
+
       // Back to 2D: the Phaser canvas is back, showing the truss, in the same camera state.
       await two.click();
       await expect(page.locator('#game canvas')).toBeVisible();

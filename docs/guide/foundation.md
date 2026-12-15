@@ -69,6 +69,15 @@ The section sketch shows the form, the bars, the ties and the anchor, with the c
 
 Every footing is deeper than the frost depth and than the anchor embedment plus 3 in of cover.
 
+## Where the bars go (3D view, side view, PDF)
+
+Every bar group of the schedule is placed in the footing by one layout (`rebarLayout`), and the 3D Rebar layer, the side view in this tab and the PDF drawing are all drawn from it, so they show what the schedule counts: the default 20 x 32 ft building shows 1 #4 at the top, 1 #4 at the bottom, no stirrups and a plain slab in all three.
+
+- **Side view** (under the plan and sections, and in the PDF as "Continuous footing: side view of the reinforcement"): along the longest continuous footing, the stem and footing outline, the longitudinal bars with their lap splices and lengths, every stirrup as a vertical line at its actual spacing and only over the zones the schedule gives (each zone dimensioned, for example "#3 at 8 in, 4 ft-0 each side of post"), dowels with their hooks, the posts, pilasters and anchor rods. A long footing is drawn as its two ends and the first lap with break lines between, and one full post bay.
+- **Stirrups** are placed in the zones listed in the S1 line of the schedule (where Vu exceeds phi Vc). **Dowels** (#4 at 48 in, hooked) appear when the stem is poured on the footing (the "stem joint" input) under the IRC set in SDC D or higher. A **pilaster** is plain up to 3 times its least dimension and has 4 #4 bars with #3 ties above that.
+- **Cover** is 3 in where the concrete is cast against the earth and 1.5 in against a form; the layout is checked against it.
+- **Unplaced groups**: a bar group whose role the layout does not know, or does not fit the kind of footing, is not drawn. It is listed under the sketches in this tab and still counted in the schedule and the takeoff.
+
 ## Why this footing size? (Size set by)
 
 Every footing carries a line "Size set by: ..." in the table, in the footing's detail and in the report: width or diameter, thickness and depth, each with the check that decided it (soil bearing, uplift, sliding, punching, flexure, shear, the minimum plan size, the minimum thickness of the setting, the frost depth, the anchor edge distance, and so on). It is found by trying the next smaller size and naming the check that fails.

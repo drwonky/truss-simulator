@@ -4,6 +4,8 @@
  * (y = 0) at the bottom of the page. Pure; no DOM. The same layout as the plan sketch of the Foundation tab (building/foundation/sketch.ts).
  */
 import type { FootingShape } from '@/building/contract';
+import { layoutRebar, type RebarOptions } from '@/building/foundation/rebarLayout';
+import { sideView, type SideStyle } from '@/building/foundation/rebarSide';
 import type { FoundationResult } from '@/building/foundation';
 import type { DrawCommand, Pt } from '@/viz/types';
 import { boundsOf } from './drawing';
@@ -65,5 +67,45 @@ export function foundationDrawing(result: FoundationResult, span: number, length
     out.push({ kind: 'text', at, text: label, size, color: INK, align: isPt ? 'center' : f.x0 === f.x1 ? 'left' : 'center', rotation: 0, layer: 4 });
   }
   out.push({ kind: 'text', at: { x: span / 2, y: Y(0) + size * 3 }, text: 'Front gable end (y = 0)', size, color: OUTLINE, align: 'center', rotation: 0, layer: 4 });
+  return { commands: out, bounds: boundsOf(out) };
+}
+
+const SIDE_COLOR: Record<SideStyle, { color: string; width: number }> = {
+  concrete: { color: INK, width: 1.1 },
+  break: { color: INK, width: 0.9 },
+  bar: { color: '#6d7480', width: 2.4 },
+  lap: { color: '#3d5266', width: 2.4 },
+  stirrup: { color: '#8a5a2b', width: 0.9 },
+  dowel: { color: '#2f6f4f', width: 1.8 },
+  anchor: { color: CENTRE, width: 2.6 },
+  post: { color: INK, width: 1.2 },
+  dim: { color: INK, width: 0.6 },
+  pilaster: { color: INK, width: 0.8 },
+};
+
+/**
+ * Side view along the longest continuous footing (or strip) as DrawCommands (x along the footing with the breaks closed up, y DOWN, inches), from the
+ * same rebar layout as the 3D view and the Foundation tab: the concrete, the longitudinal bars with their laps, every stirrup over its zone, the
+ * dowels with their hooks, the posts and anchor rods, dimensioned. Undefined when the foundation has no continuous footing or strip.
+ */
+export function foundationSideDrawing(result: FoundationResult, rebar: RebarOptions = {}): ReportDrawing | undefined {
+  const layout = layoutRebar(result.footings, rebar);
+  const rf = layout.footings.filter((f) => f.kind === 'grade-beam' || f.kind === 'strip').sort((a, b) => b.frame.length - a.frame.length)[0];
+  const view = rf ? sideView(rf) : null;
+  if (!rf || !view) return undefined;
+  const out: DrawCommand[] = [];
+  const unit = Math.max(0.3, (view.bounds.x1 - view.bounds.x0) / 700);
+  const P = (x: number, z: number): Pt => ({ x, y: -z });
+  for (const f of view.fills) out.push({ kind: 'fill', polygon: [P(f.x0, f.z0), P(f.x1, f.z0), P(f.x1, f.z1), P(f.x0, f.z1)], color: f.stem ? '#c4bfae' : CONCRETE, alpha: 1, layer: 1 });
+  for (const l of view.lines) {
+    const s = SIDE_COLOR[l.style];
+    out.push({ kind: 'stroke', points: [P(l.x0, l.z0), P(l.x1, l.z1)], width: s.width * unit * 0.6, color: s.color, alpha: 1, layer: l.style === 'concrete' || l.style === 'break' ? 2 : l.style === 'stirrup' ? 3 : 4 });
+  }
+  for (const d of view.dots) {
+    const r = Math.max(d.r, unit * 0.9);
+    out.push({ kind: 'fill', polygon: Array.from({ length: 8 }, (_, i) => P(d.x + r * Math.cos((Math.PI * i) / 4), d.z + r * Math.sin((Math.PI * i) / 4))), color: '#6d7480', alpha: 1, layer: 4 });
+  }
+  for (const t of view.texts) out.push({ kind: 'text', at: P(t.x, t.z), text: t.text, size: (t.style === 'label' ? 7.5 : 6.5) * unit, color: t.style === 'dim' ? '#5a544a' : INK, align: t.align, rotation: 0, layer: 5 });
+  out.push({ kind: 'text', at: P(view.bounds.x0, view.bounds.z1), text: `${rf.label}: ${(rf.frame.length / 12).toFixed(1)} ft long, side view`, size: 8 * unit, color: INK, align: 'left', rotation: 0, layer: 5 });
   return { commands: out, bounds: boundsOf(out) };
 }

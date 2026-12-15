@@ -13,6 +13,9 @@
  *    placed the same way. A truss member is one profile, repeated along y by its instances.
  */
 import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, wallThickness } from '@/building/wallPlane';
+import { layoutRebar } from '@/building/foundation/rebarLayout';
+import type { FootingDesign } from '@/building/foundation/types';
+import { rebarItems } from './rebar';
 import { solarItems, type SolarScene } from './solar';
 import { DEFAULT_ROOF_COVERING, RIBBED, CORRUGATED, roofColorHex, type RoofCoveringInput } from './roofCovering';
 import type { BracingElement, BuildingGeometry, FoundationConnector, FootingShape, BaseReactions } from '@/building/contract';
@@ -25,9 +28,9 @@ export interface Vec2 {
 }
 
 /** Toggle groups of the view. */
-export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'roofCovering' | 'foundation' | 'bracing' | 'connectors' | 'ground' | 'solar';
+export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'roofCovering' | 'foundation' | 'rebar' | 'bracing' | 'connectors' | 'ground' | 'solar';
 /** Colour families: warm wood tones for lumber, grey-blue for steel, grey for concrete. */
-export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'galvanized' | 'brace' | 'plate' | 'ground' | 'solarGlass' | 'solarFrame';
+export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'galvanized' | 'brace' | 'plate' | 'ground' | 'solarGlass' | 'solarFrame' | 'rebar';
 
 export interface SceneInstance {
   position: Vec3;
@@ -36,7 +39,7 @@ export interface SceneInstance {
 
 export interface SceneItem {
   id: string;
-  kind: 'box' | 'extrude' | 'cylinder' | 'panel';
+  kind: 'box' | 'extrude' | 'cylinder' | 'panel' | 'rebar';
   layer: LayerKey;
   color: ColorKey;
   /** Box: local size (x, y, z). */
@@ -57,6 +60,8 @@ export interface SceneItem {
   edges?: boolean;
   /** Solar glass: the cell grid drawn on the top face, cells along local x and local y. */
   cells?: { x: number; y: number };
+  /** Rebar (kind 'rebar'): tubes of `radius` along polylines in building coordinates (the instance is the identity); mark and footing id for a label. */
+  rebar?: { paths: { points: Vec3[]; closed: boolean; mark: string; footing: string }[] };
   /** Panel (a roof covering sheet laid over a whole roof plane): local x runs up the slope, y along the building, z is the outward normal; the sheet starts at the instance position. */
   panel?: { shape: 'flat' | 'corrugated' | 'ribbed'; length: number; width: number };
   /** What the roof covering looks like (it overrides `color`): a material key and an sRGB hex. */
@@ -77,6 +82,8 @@ export interface SceneCounts {
   connectorsSkipped: number;
   /** Solar panels drawn (only with a solar array). */
   panels?: number;
+  /** Reinforcing bars drawn (a lapped bar counts once), anchor rods drawn, and bar groups of the schedule that could not be placed (only with the footing designs). */
+  rebar?: { bars: number; anchors: number; unplaced: number };
 }
 
 export interface SceneModel {
@@ -150,6 +157,8 @@ export interface BuildingExtras {
   /** The long wall beam the design ends up with when it is not the beam of the wall design (the knee-braced frames upsized it): width across the wall and depth, in. Absent: the beam of the wall design. */
   frameBeam?: { b: number; d: number };
   footings?: FootingShape[];
+  /** The designed footings (bar groups, pilasters, pier): the rebar layer is drawn from them. Absent: no rebar. */
+  footingDesigns?: FootingDesign[];
   /** Top of the concrete above the finished grade, in (the foundation setting): the grade plane is drawn this far below z = 0. */
   reveal?: number;
   bracing?: BracingElement[];
@@ -558,6 +567,15 @@ export function buildSceneModel(input: SceneInput): SceneModel {
         items.push(box(id, 'foundation', 'concrete', [l, f.width, f.depth], [at(mx, my, -f.depth / 2, q)]));
       }
     }
+  }
+
+  /* Rebar: the bars of the footing designs (the same layout the Foundation tab and the report draw), anchor rods included. */
+  if (ex.footingDesigns?.length) {
+    const rebar = layoutRebar(ex.footingDesigns, { snapX, snapY, ...(ex.connectors ? { connectors: ex.connectors } : {}), ...(ex.reactions ? { reactions: ex.reactions } : {}) });
+    items.push(...rebarItems(rebar));
+    const anchors = new Set(rebar.bars.filter((b) => b.role === 'anchor').map((b) => `${b.footingId}:${b.mark}:${b.index}`)).size;
+    const bars = new Set(rebar.bars.filter((b) => b.role !== 'anchor').map((b) => `${b.footingId}:${b.mark}:${b.index}`)).size;
+    counts.rebar = { bars, anchors, unplaced: rebar.unplaced.length };
   }
 
   /* Bracing. */

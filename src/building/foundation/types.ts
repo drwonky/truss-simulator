@@ -163,6 +163,8 @@ export interface BarGroup {
   spacing: number;
   /** One line: why this many bars of this size (strength, or which minimum governs), for the schedule. */
   why?: string;
+  /** Stirrup groups: the stretches of the line that carry them, in inches from the start of the footing along its centre line, with the spacing in each. The drawings use this, not the text of `why`. */
+  zones?: { from: number; to: number; spacing: number }[];
 }
 
 /** What sets the size of a footing, in words: 'soil bearing', 'minimum (IRC R403.1.1, 6 in)', ... */

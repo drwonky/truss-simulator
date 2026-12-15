@@ -130,7 +130,7 @@ export type ReportBlock =
       note?: string;
     }
   | { kind: 'calcs'; title?: string; cards: { title: string; lines: string[]; ok: boolean }[] }
-  | { kind: 'drawing'; id: 'sketch' | 'engineering' | 'foundation'; title: string; caption?: string };
+  | { kind: 'drawing'; id: 'sketch' | 'engineering' | 'foundation' | 'foundationSide'; title: string; caption?: string };
 
 export interface ReportSection {
   id: string;
@@ -188,6 +188,6 @@ export interface Report {
   params: TemplateParams;
   summary: { ok: boolean; headline: string };
   sections: ReportSection[];
-  drawings: { sketch: ReportDrawing; engineering: ReportDrawing; /** Plan of the footings (only when the foundation was designed). */ foundation?: ReportDrawing };
+  drawings: { sketch: ReportDrawing; engineering: ReportDrawing; /** Plan of the footings (only when the foundation was designed). */ foundation?: ReportDrawing; /** Side view along the longest continuous footing: bar runs, laps, stirrup zones, dowels (only with a continuous footing or strip). */ foundationSide?: ReportDrawing };
   data: ReportData;
 }

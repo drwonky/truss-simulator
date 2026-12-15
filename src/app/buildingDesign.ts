@@ -294,6 +294,7 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
     ...(walls.option === 'postBeam' && built?.beam.upsized ? { frameBeam: { b: built.beam.b, d: built.beam.d } } : {}),
     ...(eb ? { endBeam: { width: eb.b, depth: eb.d, steel: eb.kind === 'steel' } } : {}),
     footings: foundation.shapes,
+    footingDesigns: foundation.footings,
     reveal: foundation.input.reveal,
     bracing: lateral.bracing,
     connectors: connectors.connectors,

@@ -19,6 +19,7 @@ import {
   Float32BufferAttribute,
   Group,
   HemisphereLight,
+  BufferAttribute,
   InstancedMesh,
   LineBasicMaterial,
   LineSegments,
@@ -43,6 +44,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { buildTubes } from './tubes';
 import { buildSceneModel, type RoofMaterialKey, type BuildingExtras, type ColorKey, type LayerKey, type SceneInput, type SceneItem, type SceneModel } from './sceneModel';
 import { DEFAULT_ROOF_COVERING, ROOF_COVERING_TYPES, ROOF_DEAD_LOAD_HINT, SHINGLE, defaultColorOf, isBareMetal, panelPeriod, roofColors, type RoofCoveringInput, type RoofCoveringType } from './roofCovering';
 import { DEFAULT_EXAGGERATION, MAX_EXAGGERATION, MIN_EXAGGERATION, shakeAmplitude, shakeOffset, type SeismicResponse, type ShakeDirection } from './shake';
@@ -81,8 +83,10 @@ const COLORS: Record<ColorKey, number> = {
   ground: 0x86a06a,
   solarGlass: 0x16213a,
   solarFrame: 0xb9bec6,
+  rebar: 0x6a4b3c,
 };
-const OPACITY: Partial<Record<ColorKey, number>> = { sheathing: 0.32, roof: 0.5, ground: 0.22 };
+/** Opacity of the translucent materials; the concrete only turns translucent while the Rebar layer is on, so the bars show. */
+const OPACITY: Partial<Record<ColorKey, number>> = { sheathing: 0.32, roof: 0.5, ground: 0.22, concrete: 0.26 };
 const PAPER = 0xf6f1e4;
 const HIGHLIGHT = 0xff7a1a;
 
@@ -91,6 +95,7 @@ const LAYER_LABELS: [LayerKey, string, boolean][] = [
   ['roofCovering', 'Roof covering', true],
   ['roofSheathing', 'Roof sheathing', false],
   ['foundation', 'Foundation', true],
+  ['rebar', 'Rebar', false],
   ['bracing', 'Bracing', true],
   ['connectors', 'Connectors', true],
   ['solar', 'Solar panels', true],
@@ -228,6 +233,15 @@ function shingleTexture(hex: number, anisotropy: number): Texture {
 
 function geometryOf(item: SceneItem): BufferGeometry {
   if (item.kind === 'panel') return panelGeometry(item.panel!);
+  if (item.kind === 'rebar') {
+    // All the bars of one diameter as one merged mesh (a few draw calls however many bars and ties).
+    const t = buildTubes(item.rebar!.paths, item.radius!);
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(t.positions, 3));
+    g.setAttribute('normal', new Float32BufferAttribute(t.normals, 3));
+    g.setIndex(new BufferAttribute(t.indices, 1));
+    return g;
+  }
   if (item.kind === 'box') {
     const [sx, sy, sz] = item.size!;
     return new BoxGeometry(sx, sy, sz);
@@ -656,7 +670,23 @@ export class View3D {
 
   private applyLayers(): void {
     for (const [k, g] of this.layers) g.visible = this.layerOn.get(k) ?? true;
+    // With the Rebar layer on the concrete turns see-through so the bars inside show.
+    const see = this.layerOn.get('rebar') === true && this.layers.has('rebar');
+    for (const ch of this.layers.get('foundation')?.children ?? []) {
+      if (ch instanceof InstancedMesh && ch.userData.color === 'concrete') {
+        ch.material = this.material('concrete', see);
+        ch.userData.translucent = see;
+        ch.renderOrder = see ? 2 : 0;
+      }
+    }
     this.dirty = true;
+  }
+
+  /** What the last frame drew and which layers are on (a test and tuning hook): draw calls and triangles with the layers as they are now. */
+  renderStats(): { layers: Record<string, boolean>; calls: number; triangles: number } {
+    this.renderer.render(this.scene, this.camera);
+    const { calls, triangles } = this.renderer.info.render;
+    return { layers: Object.fromEntries([...this.layerOn.entries()]), calls, triangles };
   }
 
   private paintMembers(id: string, on: boolean): void {

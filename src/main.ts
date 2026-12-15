@@ -262,7 +262,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
         designNow();
         designsPanel?.notifyChanged();
         scheduleAutosave();
-      });
+      }, building ? { connectors: building.extras.connectors ?? [], reactions: building.extras.reactions ?? { points: [], lines: [] } } : undefined);
       if (building) renderConnectors(connectorsView, building.connectors);
       else connectorsView.replaceChildren();
       if (buildingError) foundationView.append(Object.assign(document.createElement('p'), { className: 'ui-empty', textContent: `Cannot design the foundation: ${buildingError}` }));

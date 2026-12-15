@@ -8,7 +8,8 @@ import { el, nextId } from '@/ui/dom';
 import { SOIL_CLASSES } from './codes';
 import { TUBE_DIAMETERS, TUBE_STOCK_LENGTH } from './codes2';
 import { withSoilClass } from './design';
-import { planSketch, sectionSketch } from './sketch';
+import { layoutRebar, type RebarOptions } from './rebarLayout';
+import { planSketch, sectionSketch, sideSketch } from './sketch';
 import { CONCRETE_STRENGTHS, pilasterText, type FootingDesign, type FoundationInput, type FoundationResult, type SoilClassId } from './types';
 
 type OnChange = (next: FoundationInput) => void;
@@ -100,7 +101,7 @@ function checksTable(f: FootingDesign): HTMLElement {
   return wrap;
 }
 
-export function renderFoundation(container: HTMLElement, result: FoundationResult | null, input: FoundationInput, onChange: OnChange): void {
+export function renderFoundation(container: HTMLElement, result: FoundationResult | null, input: FoundationInput, onChange: OnChange, rebar?: RebarOptions): void {
   container.replaceChildren();
   const root = el('div', { class: 'ui-results ui-foundation' });
   container.append(root);
@@ -198,6 +199,13 @@ export function renderFoundation(container: HTMLElement, result: FoundationResul
     const f = result.footings.find((x) => x.kind === kind);
     if (f) sketches.append(sectionSketch(f, input));
   }
+  // Side view along the longest continuous footing (and strip): every stirrup where the layout puts it, laps, dowels, posts and anchor rods.
+  const layout = layoutRebar(result.footings, rebar);
+  for (const kind of ['grade-beam', 'strip'] as const) {
+    const rf = layout.footings.filter((x) => x.kind === kind).sort((a, b) => b.frame.length - a.frame.length)[0];
+    if (rf) sketches.append(sideSketch(rf));
+  }
+  if (layout.unplaced.length) sketches.append(el('p', { class: 'ui-hint' }, `Bars not drawn (the layout does not know their role): ${layout.unplaced.map((u) => `${u.mark} ${u.role}`).join('; ')}.`));
   root.append(sketches);
 
   for (const f of result.footings) {

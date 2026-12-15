@@ -47,6 +47,8 @@ export interface View3DHandle {
   setSeismicResponse(resp: SeismicResponse | null): void;
   /** The scene model of the current design and building extras as plain data (works without WebGL; a test hook). Null before the first design. */
   sceneModel(): Promise<import('./sceneModel').SceneModel | null>;
+  /** Draw calls and triangles of a frame with the layers as they are now, and which layers are on (a test and tuning hook); null while 3D is not shown. */
+  renderStats(): { layers: Record<string, boolean>; calls: number; triangles: number } | null;
   destroy(): void;
 }
 
@@ -219,6 +221,9 @@ export function createView3D(area: HTMLElement, hooks: ViewModeHooks): View3DHan
     setSeismicResponse(r) {
       response = r;
       view?.setSeismicResponse(r);
+    },
+    renderStats() {
+      return mode === '3d' && view ? view.renderStats() : null;
     },
     async sceneModel() {
       if (!feed) return null;

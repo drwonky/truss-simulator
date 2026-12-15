@@ -29,6 +29,8 @@ The camera glides to a stop (damping). **Iso**, **Front** (the gable end), **Sid
 
 The **Layers** button shows toggles for wall sheathing (semi-transparent, on; a stud wall is always sheathed, a post-and-beam wall only when you choose sheathing between the posts), roof covering (on), roof sheathing (the translucent boards, off by default), the foundation, bracing, connectors and the grade (the ground plane at the top of the foundation, z = 0).
 
+The **Rebar** layer is off by default. Turn it on to see the reinforcing steel of every footing placed as built: the continuous bars at the top and the bottom with their lap splices (20 ft stock lengths), each stirrup at its real spacing and only over the zones where the schedule puts them, dowels and pilaster bars with their hooks, the pad mats, the vertical bars and ties of a tube pier, and the anchor rods with their heads and nuts. The bars are drawn at their real diameter in a rusty colour (anchor rods galvanized), with 3 in of concrete cover against the earth and 1.5 in against a form. While the layer is on the concrete of the footings turns translucent so the steel shows through; turn it off and the concrete is solid again. The bars come from the same layout as the Foundation tab side view and the report drawing, so the three always agree with the bar schedule. A bar group the layout cannot place is listed in the Foundation tab, not drawn.
+
 
 ### Roof covering
 

@@ -33,7 +33,7 @@ import { lateralBlocks } from './lateral';
 import { solarBlocks } from './solar';
 import type { SolarInput } from '@/solar';
 import { lateralReportBlocks } from './lateralDesign';
-import { foundationDrawing } from './foundationDrawing';
+import { foundationDrawing, foundationSideDrawing } from './foundationDrawing';
 import { computeSnowForSlopes, getLoadType, planUnbalanced, registerLoadTypes, roofWidthFt, topChordSlopesDeg, type UnbalancedPlan } from '@/loads';
 import { memberName } from '@/model/numbering';
 import type { HeelFixity, TrussMember, TrussModel, TrussNode } from '@/model/types';
@@ -1702,12 +1702,13 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
   sections.push(failureSection({ run, truss, progressive }));
   sections.push(referencesSection(steel !== null, shownWalls.steelPostBeam !== null));
 
+  const sideDrawing = building ? foundationSideDrawing(building.foundation, { connectors: building.connectors.connectors, reactions: building.lateral.baseReactions }) : undefined;
   const report: Report = {
     meta,
     params,
     summary: { ok: checks.summary.ok, headline: checks.summary.headline },
     sections,
-    drawings: { ...drawings, ...(building ? { foundation: foundationDrawing(building.foundation, building.resolved.geometry.span, building.resolved.geometry.length) } : {}) },
+    drawings: { ...drawings, ...(building ? { foundation: foundationDrawing(building.foundation, building.resolved.geometry.span, building.resolved.geometry.length), ...(sideDrawing ? { foundationSide: sideDrawing } : {}) } : {}) },
     data: { truss, run, checks, joints, steelJoints: out.steelJoints ?? null, steel, woodSplices, progressive, walls: shownWalls, cutList, autoLumber: out.auto ?? null, building },
   };
   return { ok: true, report };
@@ -1726,6 +1727,7 @@ function buildingSections(b: BuildingDesign | null): ReportSection[] {
     blocks: [
       ...foundationReportBlocks(b.foundation).slice(1),
       { kind: 'drawing', id: 'foundation', title: 'Foundation plan', caption: 'Footings to scale (concrete grey, a failing footing red); strip and grade beam centre lines dashed; sizes in inches. The front gable end (y = 0) is at the bottom.' },
+      ...(b.foundation.footings.some((f) => f.kind === 'grade-beam' || f.kind === 'strip') ? [{ kind: 'drawing' as const, id: 'foundationSide' as const, title: 'Continuous footing: side view of the reinforcement', caption: 'Along the longest continuous footing, from the same bar layout as the 3D view: longitudinal bars (steel grey) with lap splices and their lengths, every stirrup (brown) at its place over the zones the schedule gives, dowels (green) with their hooks, posts and anchor rods (orange); a long footing is shown as its two ends with the first full post bay, break lines between. Concrete cover 3 in against the earth, 1.5 in formed.' }] : []),
     ],
   });
   return out;
