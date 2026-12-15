@@ -60,6 +60,8 @@ export interface FoundationInput {
   passivePsfPerFt: number;
   /** Count the weight of the soil over the footing, in a 30 degree frustum, in the uplift check (off by default). */
   soilWedge: boolean;
+  /** Continuous footing: the stem wall is poured on the hardened footing (a construction joint) instead of in one continuous pour. IRC R403.1.3.1 then asks for #4 vertical dowels at 4 ft in SDC D0 to D2 (off by default: one pour). */
+  stemJoint: boolean;
   /** Foundation type. */
   type: FoundationType;
   /** Footing minimums (thickness, stem wall): 'auto' = IRC for wood-framed buildings, ACI 318 for steel-framed ones. */
@@ -88,6 +90,7 @@ export const DEFAULT_FOUNDATION_INPUT: FoundationInput = {
   cohesion: 0,
   passivePsfPerFt: 200,
   soilWedge: false,
+  stemJoint: false,
   type: 'continuous',
   minimums: 'auto',
   subgradeModulus: 0,
@@ -158,6 +161,8 @@ export interface BarGroup {
   weightLb: number;
   /** Spacing, in, when the bars are spread at a spacing (0 otherwise). */
   spacing: number;
+  /** One line: why this many bars of this size (strength, or which minimum governs), for the schedule. */
+  why?: string;
 }
 
 /** What sets the size of a footing, in words: 'soil bearing', 'minimum (IRC R403.1.1, 6 in)', ... */

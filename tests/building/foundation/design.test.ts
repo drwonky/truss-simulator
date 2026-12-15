@@ -239,7 +239,7 @@ describe('spread footing: uplift, sliding, moment', () => {
 describe('continuous footing (the former grade beam)', () => {
   const pr = postReactions();
 
-  it('continuous type: one footing under each post line, with flexure, shear, stirrups and the seismic ties in SDC D', () => {
+  it('continuous type: one footing under each post line, with flexure, shear, the continuous bars and the footing tie force in SDC D', () => {
     const r = designFoundation(input({ type: 'continuous' }), pr, postConnectors(pr.points), geometry, { sdc: 'D', SDS: 0.8 });
     expect(r.footings).toHaveLength(2);
     expect(r.totals.beams).toBe(2);
@@ -249,10 +249,12 @@ describe('continuous footing (the former grade beam)', () => {
     expect(b.shape.length).toBeCloseTo(480 + 24, 6);
     expect(b.carries).toHaveLength(6);
     const ids = b.checks.map((c) => c.id);
-    for (const id of ['bearing', 'beam-flexure', 'beam-flexure-top', 'min-steel', 'beam-shear', 'min-stirrups', 'seismic-ties', 'seismic-dimension', 'frost', 'embed', 'long-steel']) expect(ids).toContain(id);
+    for (const id of ['bearing', 'beam-flexure', 'beam-flexure-top', 'beam-shear', 'footing-tie', 'frost', 'embed', 'long-steel']) expect(ids).toContain(id);
     expect(b.checks.every((c) => c.ok)).toBe(true);
     expect(b.dims.bottomBelowGrade).toBeGreaterThanOrEqual(12);
-    expect(b.bars.some((g) => g.role.includes('stirrups'))).toBe(true);
+    // light loads: shear is within phi Vc everywhere, so a footing has no stirrups (ACI 318-19 9.6.3.1)
+    expect(b.bars.some((g) => g.role.includes('stirrups'))).toBe(false);
+    expect(b.bars.every((g) => (g.why ?? '').length > 0)).toBe(true);
     expect(r.equilibrium.maxError).toBeLessThan(1e-6);
     // the footing is the footing tie of ASCE 7-22 12.13: no warning to tie the footings, a note instead
     expect(r.warnings.some((w) => w.includes('12.13'))).toBe(false);

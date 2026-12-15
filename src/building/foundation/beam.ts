@@ -11,7 +11,7 @@
  */
 import type { BaseReactionPoint, FoundationConnector, FootingShape, LoadsByType } from '../contract';
 import { asdCombos, comboName, lrfdCombos, evaluate, sumLoads, type ComboLoad } from './combos';
-import { COVER, PHI, bar, devLength, flexureAs, flexureCapacity, minSteelBeam, oneWayVc, oneWayVcWithStirrups, plainFlexureCapacity, plainShearCapacity } from './codes';
+import { COVER, PHI, bar, devLength, flexureAs, flexureCapacity, minSteelFooting, oneWayVc, oneWayVcWithStirrups, plainFlexureCapacity, plainShearCapacity } from './codes';
 import { plainEffectiveThickness } from './codes2';
 import { barGroup, barLabel, check, connectorNeeds, cuYd, highSeismic, maxRatio, minimum, slidingResistance, spliceAllowance, type Ctx } from './common';
 import { meshNodes, solveWinkler, type WinklerResult } from './winkler';
@@ -23,6 +23,8 @@ export const BEAM_OVERHANG = 12;
 /** Cover to the stem's side bars and the top: formed concrete, #5 and smaller (ACI 318-19 20.5.1.3.1), in. */
 const COVER_STEM = 1.5;
 const BAR_COST = 150;
+/** Vertical dowels between the footing and a stem poured on it, in: IRC 2024 R403.1.3.1 (#4 at not more than 4 ft). */
+const DOWEL_SPACING = 48;
 /** Modulus of subgrade reaction, pci, per psf of allowable bearing: k = 40 x 3 x qa (Bowles) in these units. */
 export const SUBGRADE_PER_PSF = 0.0212;
 
@@ -89,6 +91,17 @@ interface Flange {
   d: number;
 }
 
+/** A length of the footing that needs stirrups (Vu above phi Vc), from x0 to x1 along the line, in. */
+interface StirrupZone {
+  x0: number;
+  x1: number;
+  spacing: number;
+  vu: number;
+  name: string;
+  sMax: number;
+  count: number;
+}
+
 interface Cand {
   b: number;
   bw: number;
@@ -100,7 +113,11 @@ interface Cand {
   nBot: number;
   nTop: number;
   size: number;
-  sTie: number;
+  zones: StirrupZone[];
+  whyBot: string;
+  whyTop: string;
+  stirrupLen: number;
+  phiVc: number;
   weightLb: number;
   volIn3: number;
   cost: number;
@@ -119,7 +136,6 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   const L = s[s.length - 1]! - s[0]! + 2 * BEAM_OVERHANG;
   const xp = s.map((v) => v - s[0]! + BEAM_OVERHANG);
   const spans = s.slice(1).map((v, i) => v - s[i]!);
-  const lSpan = Math.max(...spans);
   const need = connectorNeeds(inp.connectors, pts.map((p) => p.id));
   const postW = Math.max(6, need.footprint.width, need.footprint.length);
   // Steel post bases: the concrete under the plate must be at least 2 x the edge distance the base plate was designed for (the plate and the
@@ -130,7 +146,6 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     return worst ? { id: p.id, width: Math.ceil(2 * worst.edge! - 1e-9), why: worst.edgeSetBy ?? '', label: worst.label } : null;
   });
   const wBase = Math.max(0, ...baseNeeds.map((n) => n?.width ?? 0));
-  const ln = Math.max(12, lSpan - postW);
   const mesh = meshNodes([0, ...xp, L], 8);
   const postNode = xp.map((x) => mesh.index.get(x)!);
   const ks = input.subgradeModulus > 0 ? input.subgradeModulus : SUBGRADE_PER_PSF * ctx.qa;
@@ -220,8 +235,14 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     return undefined;
   };
 
+  // Footing tie (ASCE 7-22 12.13 in SDC D to F): tension of SDS/10 times the larger factored gravity post load, in the continuous bars.
+  const pGrav = Math.max(0, ...lrfdSets.filter((c) => !c.hasLateral).flatMap((c) => c.fz.map((f) => -f)));
+  const tieT = highSeismic(ctx) && ctx.sds > 0 ? (ctx.sds / 10) * pGrav : 0;
+  // Dowels at a construction joint between the footing and the stem: IRC prescriptive layout in SDC D to F (a stem poured with the footing needs none).
+  const dowelsOn = input.stemJoint && min.id === 'irc' && highSeismic(ctx);
+
   const evalCand = (b: number, bw: number, H: number): Cand => {
-    const base = { b, bw, H, t: min.thickness, checks: [] as FoundationCheck[], pass: false, nBot: 2, nTop: 2, size: 4, sTie: 12, weightLb: 0, volIn3: 0, cost: Infinity, qMax: 0, tilt: 0 };
+    const base = { b, bw, H, t: min.thickness, checks: [] as FoundationCheck[], pass: false, nBot: 2, nTop: 2, size: 4, zones: [] as StirrupZone[], whyBot: '', whyTop: '', stirrupLen: 0, phiVc: 0, weightLb: 0, volIn3: 0, cost: Infinity, qMax: 0, tilt: 0 };
     let t = min.thickness;
     let flange: Flange | undefined;
     let strengthSolutions: { set: ComboSet; r: WinklerResult }[] = [];
@@ -333,64 +354,141 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
         }
       }
     }
-    const shearAt = (d: number): { v: number; name: string } => {
+    // Shear along the line: the largest |Vu| in every element of the mesh over the strength cases.
+    const nEl = mesh.xs.length - 1;
+    const vEl: { v: number; name: string }[] = [];
+    for (let e = 0; e < nEl; e++) {
       let best = { v: 0, name: '' };
-      for (const { set, r } of strengthSolutions) {
-        r.xmid.forEach((xm, e) => {
-          const nearest = Math.min(...xp.map((x) => Math.abs(xm - x)));
-          if (nearest >= postW / 2 + d && r.v[e]! > best.v) best = { v: r.v[e]!, name: comboName0(set) };
-        });
-      }
-      return best;
-    };
+      for (const { set, r } of strengthSolutions) if (Math.abs(r.v[e]!) > best.v) best = { v: Math.abs(r.v[e]!), name: comboName0(set) };
+      vEl.push(best);
+    }
+    const xMidEl = strengthSolutions[0]?.r.xmid ?? [];
 
-    // Longitudinal bars (the same size top and bottom), stirrups.
+    // Longitudinal bars (the same size top and bottom): the strength need, then the larger of that and the minimum that applies; stirrups only where Vu > phi Vc.
     let choice: Cand | undefined;
     const topRoom = bw - 2 * (COVER_STEM + STIRRUP.db);
+    const irc = min.id === 'irc';
+    const asFootMin = irc ? 0 : minSteelFooting(sec.area);
+    const asTie = tieT > 0 ? tieT / (PHI.flexure * ctx.fy) : 0;
     for (const size of [4, 5, 6, 7]) {
       const dbar = bar(size).db;
+      const ab = bar(size).area;
       const dBot = H - COVER - STIRRUP.db - dbar / 2;
       const dTop = H - COVER_STEM - STIRRUP.db - dbar / 2;
       const d = Math.min(dBot, dTop);
       if (d < 6) continue;
-      const asBot = Math.max(flexureAs(mPos, bw, dBot, ctx.fc), minSteelBeam(ctx.fc, bw, dBot));
-      const asTop = Math.max(flexureAs(mNeg, b, dTop, ctx.fc), minSteelBeam(ctx.fc, bw, dTop));
-      if (!Number.isFinite(asBot) || !Number.isFinite(asTop)) continue;
-      const nBot = Math.max(2, Math.ceil(asBot / bar(size).area));
-      const nTop = Math.max(2, Math.ceil(asTop / bar(size).area));
+      const asReqBot = flexureAs(mPos, bw, dBot, ctx.fc);
+      const asReqTop = flexureAs(mNeg, b, dTop, ctx.fc);
+      if (!Number.isFinite(asReqBot) || !Number.isFinite(asReqTop)) continue;
+      const nStrBot = Math.ceil(asReqBot / ab - 1e-9);
+      const nStrTop = Math.ceil(asReqTop / ab - 1e-9);
+      // IRC: one bar at the top (in the stem) and one at the bottom (R403.1.3). ACI: bars only where the moment needs them, then the total to reach 0.0018 Ag and the tie force.
+      const floorBar = irc ? 1 : 0;
+      let nBot = Math.max(nStrBot, floorBar);
+      let nTop = Math.max(nStrTop, floorBar);
+      const nTotMin = Math.ceil(Math.max(asFootMin, asTie) / ab - 1e-9);
+      const tieGoverns = asTie > asFootMin;
+      let addedBot = 0;
+      let addedTop = 0;
+      while (nBot + nTop < nTotMin) {
+        if (nBot <= nTop) {
+          nBot++;
+          addedBot++;
+        } else {
+          nTop++;
+          addedTop++;
+        }
+      }
       const gap = Math.max(1, dbar);
       const nTopMax = Math.floor((topRoom - dbar) / (dbar + gap)) + 1;
       const nBotMax = Math.floor((b - 2 * (COVER + STIRRUP.db) - dbar) / (dbar + gap)) + 1;
       if (nTop > nTopMax || nBot > nBotMax) continue;
-      const asB = nBot * bar(size).area;
-      const asT = nTop * bar(size).area;
-      const vs0 = shearAt(d);
-      const vuD = vs0.v;
-      const rho = asB / (bw * dBot);
-      const vc = oneWayVcWithStirrups(ctx.fc, rho, bw, d);
-      const vsReq = Math.max(0, vuD / PHI.shear - vc);
+      const asB = nBot * ab;
+      const asT = nTop * ab;
+      // Why this many bars on a face: the strength need if it asks for more than the minimum would give, else the minimum that applies.
+      const nMinFace = irc ? 1 : Math.ceil(nTotMin / 2);
+      const reasonOf = (n: number, nStr: number, asReq: number, added: number): string => {
+        const need = `strength needs ${asReq.toFixed(2)} in2`;
+        if (n === 0) return 'none: no tension on this face under any combination';
+        const minText = irc
+          ? `IRC 2024 R403.1.3 minimum, one bar top and one bottom (${need})`
+          : tieGoverns
+            ? `footing tie force ${tieT.toFixed(0)} lb needs ${asTie.toFixed(2)} in2 in all the bars (ASCE 7-22 12.13; ${need} on this face)`
+            : `ACI 318-19 7.6.1.1 / 24.4.3.2 minimum 0.0018 Ag = ${asFootMin.toFixed(2)} in2 in all the bars (${need} on this face)`;
+        if (added > 0 && tieGoverns) return `${n} ${barLabel(size)} continuous: footing tie force ${tieT.toFixed(0)} lb needs ${asTie.toFixed(2)} in2 in all the bars (ASCE 7-22 12.13; ${need} on this face)`;
+        if (added > 0 || nStr <= nMinFace) return `${n} ${barLabel(size)} continuous: ${minText}`;
+        return `${n} ${barLabel(size)}: flexure, ${need} (ACI 318-19 22.3)`;
+      };
+      const whyBot = reasonOf(nBot, nStrBot, asReqBot, addedBot);
+      const whyTop = reasonOf(nTop, nStrTop, asReqTop, addedTop);
+
+      // Shear: no stirrups where Vu <= phi Vc; stirrups, with the minimum area, only over the length where it is exceeded.
+      const rho = Math.max(asB, ab) / (bw * dBot);
+      const vcPlain = oneWayVc(ctx.fc, rho, bw, d);
+      const phiVc = PHI.shear * vcPlain;
+      const flagged: number[] = [];
+      let vUn = { v: 0, name: '' };
+      for (let e = 0; e < nEl; e++) {
+        const nearest = Math.min(...xp.map((x) => Math.abs(xMidEl[e]! - x)));
+        if (nearest < postW / 2 + d) continue;
+        if (vEl[e]!.v > phiVc) flagged.push(e);
+        else if (vEl[e]!.v > vUn.v) vUn = vEl[e]!;
+      }
+      const vcS = oneWayVcWithStirrups(ctx.fc, rho, bw, d);
       const avFyt = STIRRUP.area * ctx.fy;
       const avMinPerS = Math.max((0.75 * Math.sqrt(ctx.fc) * bw) / ctx.fy, (50 * bw) / ctx.fy);
       const sMinSteel = STIRRUP.area / avMinPerS;
-      const sShear = vsReq > 0 ? (avFyt * d) / vsReq : Infinity;
-      const sMaxCode = vsReq > 4 * Math.sqrt(ctx.fc) * bw * d ? Math.min(d / 4, 12) : Math.min(d / 2, 24);
-      let sTie = Math.min(sMinSteel, sShear, sMaxCode);
-      if (highSeismic(ctx)) sTie = Math.min(sTie, 12, Math.min(b, H) / 2);
-      const sProv = Math.max(3, Math.floor(sTie));
-      const vs = (avFyt * d) / sProv;
-      const vn = PHI.shear * (vc + vs);
+      const zones: StirrupZone[] = [];
+      let run: number[] = [];
+      const flush = (): void => {
+        if (!run.length) return;
+        const top = run.map((e) => vEl[e]!).sort((x, y) => y.v - x.v)[0]!;
+        const vu = top.v;
+        const vsReq = Math.max(0, vu / PHI.shear - vcS);
+        const sShear = vsReq > 0 ? (avFyt * d) / vsReq : Infinity;
+        const sMax = vsReq > 4 * Math.sqrt(ctx.fc) * bw * d ? Math.min(d / 4, 12) : Math.min(d / 2, 24);
+        const sZone = Math.max(3, Math.floor(Math.min(sMinSteel, sShear, sMax)));
+        const x0 = Math.max(0, mesh.xs[run[0]!]! - d);
+        const x1 = Math.min(L, mesh.xs[run[run.length - 1]! + 1]! + d);
+        zones.push({ x0, x1, spacing: sZone, vu, name: top.name, sMax, count: Math.floor((x1 - x0) / sZone) + 1 });
+        run = [];
+      };
+      for (const e of flagged) {
+        if (run.length && e !== run[run.length - 1]! + 1) flush();
+        run.push(e);
+      }
+      flush();
+      // Zones a foot apart or less (across a post, where the critical section is not at the post) are one run of stirrups at the closer spacing.
+      for (let i = 1; i < zones.length; ) {
+        const prev = zones[i - 1]!;
+        const next = zones[i]!;
+        if (next.x0 - prev.x1 > 12) {
+          i++;
+          continue;
+        }
+        const spacing = Math.min(prev.spacing, next.spacing);
+        const x1 = next.x1;
+        zones.splice(i - 1, 2, { x0: prev.x0, x1, spacing, vu: Math.max(prev.vu, next.vu), name: prev.vu >= next.vu ? prev.name : next.name, sMax: Math.min(prev.sMax, next.sMax), count: Math.floor((x1 - prev.x0) / spacing) + 1 });
+      }
+      const zoneCap = (z: StirrupZone): number => PHI.shear * (vcS + (avFyt * d) / z.spacing);
+      const shearItems = [{ v: vUn.v, cap: phiVc, name: vUn.name }, ...zones.map((z) => ({ v: z.vu, cap: zoneCap(z), name: z.name }))].sort((x, y) => y.v / y.cap - x.v / x.cap);
+      const shearDemand = shearItems[0]!.v;
+      const shearCap = shearItems[0]!.cap;
+      const shearName = shearItems[0]!.name;
+      const stirrupLen = zones.reduce((a, z) => a + (z.x1 - z.x0), 0);
+
       const ch: FoundationCheck[] = [];
       ch.push(check('beam-flexure', 'Flexure along the footing, bottom bars (sagging, compression in the stem)', 'ACI 318-19 22.3; Winkler moments', mPos, flexureCapacity(asB, bw, dBot, ctx.fc), 'in-lb', mPosName, `${nBot} ${barLabel(size)} bottom`));
       ch.push(check('beam-flexure-top', 'Flexure along the footing, top bars (hogging at the posts and over uplift)', 'ACI 318-19 22.3; Winkler moments', mNeg, flexureCapacity(asT, b, dTop, ctx.fc), 'in-lb', mNegName, `${nTop} ${barLabel(size)} top`));
-      ch.push(minimum('min-steel', 'Minimum flexural steel, top and bottom', 'ACI 318-19 9.6.1.2', minSteelBeam(ctx.fc, bw, Math.min(dBot, dTop)), Math.min(asB, asT), 'in2'));
-      ch.push(check('beam-shear', `Shear at d from the post face with #3 stirrups`, 'ACI 318-19 9.5.1, 22.5.1, 22.5.10', vuD, vn, 'lb', vs0.name, `#3 closed stirrups at ${sProv} in`));
-      ch.push(check('shear-limit', 'Vs not more than 8 sqrt(fc\') bw d', 'ACI 318-19 22.5.1.2', vs, 8 * Math.sqrt(ctx.fc) * bw * d, 'lb'));
-      ch.push(minimum('min-stirrups', 'Minimum shear reinforcement Av/s', 'ACI 318-19 9.6.3.4', avMinPerS, STIRRUP.area / sProv, 'in2/in'));
-      ch.push(check('stirrup-spacing', 'Maximum stirrup spacing', 'ACI 318-19 9.7.6.2.2', sProv, sMaxCode, 'in'));
-      ch.push(minimum('long-steel', 'Continuous longitudinal bars: at least 2 #4 (IRC R403.1.3 seismic footing reinforcement; IBC 1905.6.2 item 3)', 'IRC 2024 R403.1.3; IBC 2024 1905.6.2', 2 * bar(4).area, Math.min(asB, asT), 'in2', `${nBot} ${barLabel(size)} bottom, ${nTop} ${barLabel(size)} top`));
-      if (highSeismic(ctx)) {
-        ch.push(minimum('seismic-dimension', 'Footing tie: smallest dimension at least ln / 20 (not more than 18 in)', 'ACI 318-19 18.13.3 (as recalled, see docs)', Math.min(ln / 20, 18), Math.min(b, H), 'in'));
-        ch.push(check('seismic-ties', 'Closed ties at most the smaller of half the smallest dimension and 12 in', 'ACI 318-19 18.13.3 (as recalled, see docs)', sProv, Math.min(12, Math.min(b, H) / 2), 'in'));
+      if (irc) ch.push(minimum('long-steel', 'Continuous bars: one #4 or larger at the top (in the stem) and one at the bottom of the footing', 'IRC 2024 R403.1.3 (required in SDC D0 to D2; kept in every category)', 0.2, Math.min(asB, asT), 'in2', `${nBot} ${barLabel(size)} bottom, ${nTop} ${barLabel(size)} top`));
+      else ch.push(minimum('long-steel', 'Minimum flexural steel of a footing, 0.0018 Ag in the span direction, in the continuous bars', 'ACI 318-19 7.6.1.1, 24.4.3.2 (one-way footing, 13.3)', Math.max(asFootMin, asTie), asB + asT, 'in2', `${nBot} ${barLabel(size)} bottom, ${nTop} ${barLabel(size)} top`));
+      if (tieT > 0) ch.push(check('footing-tie', 'Footing tie: tension SDS/10 x the larger factored post load carried by the continuous bars (phi 0.9 fy As)', 'ASCE 7-22 12.13 (12.13.9.2 as cited); IBC 2024 1809.13', tieT, PHI.flexure * ctx.fy * (asB + asT), 'lb', '', `SDS ${ctx.sds}, larger factored post load ${pGrav.toFixed(0)} lb`));
+      ch.push(check('beam-shear', zones.length ? `Shear at d from the post face: #3 closed stirrups where Vu exceeds phi Vc` : 'Shear at d from the post face: no stirrups, Vu within phi Vc (a footing)', 'ACI 318-19 22.5.1, 22.5.5.1, 13.2.6; 9.6.3.1 as read', shearDemand, shearCap, 'lb', shearName, zones.length ? zones.map((z) => `#3 at ${z.spacing} in over ${(z.x1 - z.x0).toFixed(0)} in`).join('; ') : `phi Vc ${phiVc.toFixed(0)} lb`));
+      if (zones.length) {
+        ch.push(check('shear-limit', "Vs not more than 8 sqrt(fc') bw d", 'ACI 318-19 22.5.1.2', Math.max(...zones.map((z) => (avFyt * d) / z.spacing)), 8 * Math.sqrt(ctx.fc) * bw * d, 'lb'));
+        ch.push(minimum('min-stirrups', 'Stirrups provided where needed carry at least the minimum Av/s', 'ACI 318-19 9.6.3.4', avMinPerS, Math.min(...zones.map((z) => STIRRUP.area / z.spacing)), 'in2/in'));
+        const widest = zones.slice().sort((x, y) => y.spacing / y.sMax - x.spacing / x.sMax)[0]!;
+        ch.push(check('stirrup-spacing', 'Maximum stirrup spacing', 'ACI 318-19 9.7.6.2.2', widest.spacing, widest.sMax, 'in'));
       }
       const pass = ch.every((x) => x.ok);
       const lenBar = L - 2 * COVER;
@@ -398,11 +496,12 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
       const perBar = lenBar + spliceAllowance(lenBar, ld);
       const tieLen = 2 * (bw - 2 * COVER_STEM) + 2 * (H - COVER - COVER_STEM) + 6;
       const wLong = ((nBot + nTop) * perBar * bar(size).lbPerFt) / 12;
-      const wTie = ((Math.floor(L / sProv) + 1) * tieLen * bar(STIRRUP.size).lbPerFt) / 12;
+      const wTie = (zones.reduce((a, z) => a + z.count, 0) * tieLen * bar(STIRRUP.size).lbPerFt) / 12;
       const wFl = flange.plain ? 0 : (Math.floor(L / flange.spacing) + 1) * (b - 2 * COVER) * bar(flange.size).lbPerFt / 12;
-      const weightLb = wLong + wTie + wFl;
+      const wDowel = dowelsOn ? (Math.floor(L / DOWEL_SPACING) + 1) * (H - COVER - COVER_STEM + 12 * bar(4).db) * bar(4).lbPerFt / 12 : 0;
+      const weightLb = wLong + wTie + wFl + wDowel;
       const volIn3 = sec.area * L;
-      const cand: Cand = { b, bw, H, t, flange, checks: [], pass, nBot, nTop, size, sTie: sProv, weightLb, volIn3, cost: volIn3 + BAR_COST * weightLb, qMax: qLast, tilt: tiltLast };
+      const cand: Cand = { b, bw, H, t, flange, checks: [], pass, nBot, nTop, size, zones, whyBot, whyTop, stirrupLen, phiVc, weightLb, volIn3, cost: volIn3 + BAR_COST * weightLb, qMax: qLast, tilt: tiltLast };
       cand.checks = [...asdChecks, ...ch];
       if (pass && (!choice || !choice.pass || cand.cost < choice.cost)) choice = cand;
       else choice ??= cand;
@@ -445,6 +544,22 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     const have = Math.max(bw, ...pilasters.map((q) => q.width));
     checks.push(minimum('post-stem', 'Stem or pilaster under each steel post at least the plate width plus its clearance and the rod edge distances', 'ACI 318-19 17.9.2 (ca,min), 20.5.1.3; base plate design', wBase, have, 'in', pilasters.length ? `${pilasters.length} pilaster${pilasters.length > 1 ? 's' : ''} ${Math.max(...pilasters.map((q) => q.width))} in x ${Math.max(...pilasters.map((q) => q.length))} in, ${pilasters[0]!.why}` : `the ${bw} in stem holds the base plates (${baseNeeds.find((n) => n)?.why ?? ''})`));
   }
+  // Pilasters: a plain pedestal while its height is at most 3 times its least dimension (ACI 318-19 Ch. 14, pedestals); a taller one is reinforced as a column (10.6.1.1, 10.7.3.1: at least 4 bars, 0.005 Ag, ties 25.7.2.1).
+  const slender = pilasters.filter((q) => q.height > 3 * Math.min(q.width, q.length) + 1e-9);
+  const pilBars: { size: number; count: number; tieSpacing: number; tiesEach: number; tieLen: number; n: number } | undefined = slender.length
+    ? (() => {
+        const q = slender.slice().sort((x, y) => y.height / Math.min(y.width, y.length) - x.height / Math.min(x.width, x.length))[0]!;
+        const ag = q.width * q.length;
+        const count = Math.max(4, Math.ceil((0.005 * ag) / bar(4).area - 1e-9));
+        const tieSpacing = Math.floor(Math.min(16 * bar(4).db, 48 * STIRRUP.db, Math.min(q.width, q.length)));
+        return { size: 4, count, tieSpacing, tiesEach: Math.floor(q.height / tieSpacing) + 1, tieLen: 2 * (q.width - 2 * COVER_STEM) + 2 * (q.length - 2 * COVER_STEM) + 6, n: slender.length };
+      })()
+    : undefined;
+  if (pilasters.length && !pilBars) {
+    const worst = pilasters.slice().sort((x, y) => y.height / Math.min(y.width, y.length) - x.height / Math.min(x.width, x.length))[0]!;
+    checks.push(minimum('pilaster-ratio', 'Plain pilaster: height not more than 3 times its least dimension', 'ACI 318-19 Ch. 14, pedestals (as read; numbering not confirmed)', worst.height / 3, Math.min(worst.width, worst.length), 'in', `${pilasters.length} pilaster${pilasters.length > 1 ? 's' : ''}, plain concrete`));
+  }
+  if (pilBars) checks.push(minimum('pilaster-bars', 'Pilaster taller than 3 times its least dimension: reinforced, at least 4 bars and 0.005 Ag', 'ACI 318-19 10.6.1.1, 10.7.3.1, 22.4', 0.005 * Math.max(...slender.map((q) => q.width * q.length)), pilBars.count * bar(4).area, 'in2', `${pilBars.count} #4 with #3 ties at ${pilBars.tieSpacing} in`));
   const bottom = H - input.reveal;
   checks.push(minimum('irc-width', `Footing width at least ${min.width} in`, 'IRC 2024 R403.1.1', min.width, b, 'in'));
   checks.push(minimum('irc-thickness', `Footing thickness at least ${min.thickness} in`, min.source, min.thickness, t, 'in'));
@@ -486,11 +601,18 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
   const ld = devLength(fin.size, ctx.fc, 3, COVER);
   const barLen = L - 2 * COVER;
   const perBar = barLen + spliceAllowance(barLen, ld);
-  bars.push(barGroup('B1', 'Longitudinal, bottom', fin.size, fin.nBot, perBar));
-  bars.push(barGroup('B2', 'Longitudinal, top (in the stem)', fin.size, fin.nTop, perBar));
+  if (fin.nBot > 0) bars.push({ ...barGroup('B1', 'Longitudinal, bottom (in the footing)', fin.size, fin.nBot, perBar), why: fin.whyBot });
+  if (fin.nTop > 0) bars.push({ ...barGroup('B2', 'Longitudinal, top (in the stem)', fin.size, fin.nTop, perBar), why: fin.whyTop });
   const tieLen = 2 * (bw - 2 * COVER_STEM) + 2 * (H - COVER - COVER_STEM) + 6;
-  bars.push(barGroup('S1', 'Closed stirrups', 3, Math.floor(L / fin.sTie) + 1, tieLen, fin.sTie));
+  const zoneText = fin.zones.map((z) => `${(z.x0 / 12).toFixed(1)} to ${(z.x1 / 12).toFixed(1)} ft at ${z.spacing} in`).join('; ');
+  if (fin.zones.length) bars.push({ ...barGroup('S1', 'Closed stirrups, only where Vu > phi Vc', 3, fin.zones.reduce((n, z) => n + z.count, 0), tieLen, Math.min(...fin.zones.map((z) => z.spacing))), why: `#3 stirrups over ${(fin.stirrupLen / 12).toFixed(1)} ft in ${fin.zones.length} zone${fin.zones.length > 1 ? 's' : ''}: Vu up to ${Math.max(...fin.zones.map((z) => z.vu)).toFixed(0)} lb exceeds phi Vc ${fin.phiVc.toFixed(0)} lb (ACI 318-19 22.5.5.1); elsewhere no stirrups (a footing, 9.6.3.1). Zones along the line: ${zoneText}` });
   if (flange && !flange.plain) bars.push(barGroup('T1', 'Transverse, bottom of the slab', flange.size, Math.floor(L / flange.spacing) + 1, b - 2 * COVER, flange.spacing));
+  if (dowelsOn) bars.push({ ...barGroup('V1', 'Vertical dowels, footing to stem (hooked into the footing)', 4, Math.floor(L / DOWEL_SPACING) + 1, H - COVER - COVER_STEM + 12 * bar(4).db, DOWEL_SPACING), why: '#4 at 48 in, standard hook in the footing, 14 in into the stem: IRC 2024 R403.1.3.1 (stem poured on the footing, SDC D0 to D2)' });
+  if (pilBars) {
+    const h = Math.max(...slender.map((q) => q.height));
+    bars.push({ ...barGroup('P1', 'Pilaster vertical bars (hooked into the footing)', pilBars.size, pilBars.count * pilBars.n, h - COVER_STEM + 12 * bar(pilBars.size).db), why: `${pilBars.count} #4 per pilaster: taller than 3 times its least dimension, reinforced as a column (ACI 318-19 10.7.3.1, 10.6.1.1)` });
+    bars.push({ ...barGroup('P2', 'Pilaster ties', 3, pilBars.tiesEach * pilBars.n, pilBars.tieLen, pilBars.tieSpacing), why: `#3 ties at ${pilBars.tieSpacing} in (ACI 318-19 25.7.2.1)` });
+  }
 
   const a = pts[0]!;
   const z = pts[pts.length - 1]!;
@@ -524,7 +646,7 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
     ...(pilasters.length ? { pilasters: pilasters.map(({ at, along, width, length, height }) => ({ at, along, width, length, height })) } : {}),
     bars,
     rebarLb: bars0,
-    reinforcement: `${fin.nBot} ${barLabel(fin.size)} bottom, ${fin.nTop} ${barLabel(fin.size)} top, #3 closed stirrups at ${fin.sTie} in${flange?.plain ? ', plain slab' : `, ${barLabel(flange?.size ?? 4)} at ${flange?.spacing ?? 12} in across`}`,
+    reinforcement: `${[fin.nBot ? `${fin.nBot} ${barLabel(fin.size)} bottom` : '', fin.nTop ? `${fin.nTop} ${barLabel(fin.size)} top` : ''].filter(Boolean).join(', ')} continuous, ${fin.zones.length ? `#3 stirrups over ${(fin.stirrupLen / 12).toFixed(1)} ft where Vu > phi Vc` : 'no stirrups'}${dowelsOn ? ', #4 dowels at 48 in' : ''}${flange?.plain ? ', plain slab' : `, ${barLabel(flange?.size ?? 4)} at ${flange?.spacing ?? 12} in across`}`,
     checks,
     loads,
     embedment: need.embedment,
@@ -535,7 +657,8 @@ export function designBeam(inp: BeamInput, ctx: Ctx): FootingDesign {
       `Beam on an elastic foundation (Winkler): subgrade modulus ${ks.toFixed(0)} pci${input.subgradeModulus > 0 ? '' : ' from the allowable bearing (k = 40 x 3 x qa, Bowles)'}, springs in compression only, posts as point loads, footing weight uniform, footing stiffness 0.5 Ec Ig.`,
       `Inverted T: footing ${b} x ${t} in, stem ${bw} x ${(H - t).toFixed(0)} in, top of the stem ${input.reveal} in above grade; ${pts.length} posts at ${spans.map((v) => Math.round((v / 12) * 10) / 10).join(', ')} ft.`,
       ...(pilasters.length ? [`Pilasters: under ${pilasters.map((q) => q.at).join(', ')} the ${bw} in stem widens locally to ${Math.max(...pilasters.map((q) => q.width))} in across and ${Math.max(...pilasters.map((q) => q.length))} in along the line (${pilasters[0]!.why}), so the plate sits wholly on concrete and the rods have their edge distance; the closed ties go round the thickened part. The rest of the stem stays at the minimum.`] : []),
-      'It ties the posts together along the line, so it also serves as the footing tie of ASCE 7-22 12.13 in SDC D to F.',
+      `Reinforcement is the larger of the strength need and the minimum of the setting (${min.id === 'irc' ? 'IRC R403.1.3: one #4 top, one #4 bottom' : 'ACI 318-19 footing minimum 0.0018 Ag'}), not a beam's 9.6.1.2 steel: a footing needs no minimum stirrups, so closed stirrups appear only where Vu exceeds phi Vc.${highSeismic(ctx) ? ` In SDC ${ctx.sdc} the footing is the footing tie (ASCE 7-22 12.13): the bars carry SDS/10 x the larger factored post load (${tieT.toFixed(0)} lb) in tension; the ACI 318-19 18.13 grade beam tie detailing (smallest dimension ln/20, closed ties at 12 in) is for separate ties between footings and piles, not for a continuous footing, so it is not applied.` : ''}`,
+      ...(input.stemJoint && !dowelsOn ? ['Stem poured on the footing (a construction joint): the IRC dowels apply only under the IRC minimums in SDC D to F; the joint shear transfer (ACI 318-19 22.9) is not checked.'] : []),
       'Base moments about the line are carried as a tilt of the soil pressure over each post\'s tributary length; moments in the plane of the line and the torsion of the footing are not carried.',
     ],
   };

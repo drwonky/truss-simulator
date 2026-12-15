@@ -171,6 +171,7 @@ export function renderFoundation(container: HTMLElement, result: FoundationResul
         ]
       : []),
     checkboxField('Count the soil over the footing in the uplift check (30 degree wedge)', input.soilWedge, (v) => set({ soilWedge: v })),
+    ...(input.type === 'continuous' ? [checkboxField('Stem wall poured on the hardened footing (a construction joint, not one continuous pour): IRC R403.1.3.1 dowels in SDC D', input.stemJoint, (v) => set({ stemJoint: v }))] : []),
   );
   root.append(form);
 
@@ -204,6 +205,11 @@ export function renderFoundation(container: HTMLElement, result: FoundationResul
     d.append(el('summary', {}, `${f.label}: ${sizeText(f)}, ${f.reinforcement}`));
     if (f.sizeSetBy) d.append(el('p', { class: 'ui-size-set-by' }, f.sizeSetBy.text));
     d.append(checksTable(f));
+    if (f.bars.length) {
+      const t = table(`${f.label}: bar schedule`, [{ text: 'Mark' }, { text: 'Where' }, { text: 'Bars' }, { text: 'Length each, ft', numeric: true }, { text: 'Weight, lb', numeric: true }, { text: 'Why this many' }]);
+      for (const g of f.bars) row(t.body, [g.mark, g.role, `${g.count} #${g.size}${g.spacing ? ` at ${g.spacing} in` : ''}`, nd(g.lengthIn / 12, 1), nd(g.weightLb, 1), g.why ?? ''], [3, 4]);
+      d.append(t.wrap);
+    }
     if (f.notes.length) d.append(el('p', { class: 'ui-hint' }, f.notes.join(' ')));
     root.append(d);
   }

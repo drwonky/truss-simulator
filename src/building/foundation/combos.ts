@@ -27,8 +27,12 @@ export function asdCombos(sds: number): Combo[] {
     T('D + 0.6W', { D: 1, W: 0.6 }),
     T('D + 0.75L + 0.45W + 0.75Lr', { D: 1, L: 0.75, W: 0.45, Lr: 0.75 }),
     T('D + 0.75L + 0.45W + 0.75S', { D: 1, L: 0.75, W: 0.45, S: 0.75 }),
+    // The same without L: the building has no floor live load, and a combination with a load type that is absent is skipped, so these are the roof cases.
+    T('D + 0.45W + 0.75Lr', { D: 1, W: 0.45, Lr: 0.75 }),
+    T('D + 0.45W + 0.75S', { D: 1, W: 0.45, S: 0.75 }),
     T('(1+0.14SDS)D + 0.7E', { D: 1 + 0.14 * sds, E: 0.7 }),
     T('(1+0.10SDS)D + 0.525E + 0.75L + 0.75S', { D: 1 + 0.1 * sds, E: 0.525, L: 0.75, S: 0.75 }),
+    T('(1+0.10SDS)D + 0.525E + 0.75S', { D: 1 + 0.1 * sds, E: 0.525, S: 0.75 }),
     T('0.6D + 0.6W', { D: 0.6, W: 0.6 }),
     T('(0.6-0.14SDS)D + 0.7E', { D: 0.6 - 0.14 * sds, E: 0.7 }),
   ];
@@ -42,6 +46,13 @@ export function lrfdCombos(sds: number): Combo[] {
     T('1.2D + 1.6L + 0.5S', { D: 1.2, L: 1.6, S: 0.5 }),
     T('1.2D + 1.6Lr + L', { D: 1.2, Lr: 1.6, L: 1 }),
     T('1.2D + 1.6S + L', { D: 1.2, S: 1.6, L: 1 }),
+    // The same without L: the building has no floor live load, and a combination with a load type that is absent is skipped, so without these the roof load (snow, roof live) would never be factored with the dead load.
+    T('1.2D + 1.6Lr', { D: 1.2, Lr: 1.6 }),
+    T('1.2D + 1.6S', { D: 1.2, S: 1.6 }),
+    T('1.2D + W + 0.5Lr', { D: 1.2, W: 1, Lr: 0.5 }),
+    T('1.2D + W + 0.5S', { D: 1.2, W: 1, S: 0.5 }),
+    T('(1.2+0.2SDS)D + E', { D: 1.2 + 0.2 * sds, E: 1 }),
+    T('(1.2+0.2SDS)D + E + 0.2S', { D: 1.2 + 0.2 * sds, E: 1, S: 0.2 }),
     T('1.2D + W + L + 0.5Lr', { D: 1.2, W: 1, L: 1, Lr: 0.5 }),
     T('1.2D + W + L + 0.5S', { D: 1.2, W: 1, L: 1, S: 0.5 }),
     T('(1.2+0.2SDS)D + E + L + 0.2S', { D: 1.2 + 0.2 * sds, E: 1, L: 1, S: 0.2 }),

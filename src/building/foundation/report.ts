@@ -103,12 +103,12 @@ export function foundationReportBlocks(r: FoundationResult): ReportBlock[] {
     });
   }
   const barRows: string[][] = [];
-  for (const f of r.footings) for (const b of f.bars) barRows.push([f.label, b.mark, b.role, `${b.count} #${b.size}`, nd(b.lengthIn / 12, 2), nd(b.weightLb, 1)]);
+  for (const f of r.footings) for (const b of f.bars) barRows.push([f.label, b.mark, b.role, `${b.count} #${b.size}${b.spacing ? ` at ${b.spacing} in` : ''}`, nd(b.lengthIn / 12, 2), nd(b.weightLb, 1), b.why ?? '']);
   blocks.push({
     kind: 'table',
     id: 'foundation-bars',
     title: 'Reinforcing bar takeoff',
-    columns: [{ label: 'Footing' }, { label: 'Mark' }, { label: 'Where' }, { label: 'Bars' }, { label: 'Length each, ft', align: 'right' }, { label: 'Weight, lb', align: 'right' }],
+    columns: [{ label: 'Footing' }, { label: 'Mark' }, { label: 'Where' }, { label: 'Bars' }, { label: 'Length each, ft', align: 'right' }, { label: 'Weight, lb', align: 'right' }, { label: 'Why' }],
     rows: barRows,
     note: 'Laps at 1.3 ld (Class B) where a bar is longer than a 20 ft stock length; bar length is cut length without hooks.',
   });

@@ -64,13 +64,16 @@ describe('continuous footing with stem wall along the post lines', () => {
     expect(f.sizeSetBy!.text).toMatch(/minimum/);
   });
 
-  it('flexure, shear, bearing, uplift and sliding are checked, with 2 or more #4 longitudinal bars (the footing tie)', () => {
+  it('flexure, shear, bearing, uplift and sliding are checked; the continuous bars are the IRC one #4 top and one #4 bottom, no stirrups (the footing tie force is checked)', () => {
     const f = on.footings[0]!;
     const ids = f.checks.map((c) => c.id);
-    for (const id of ['bearing', 'sliding', 'beam-flexure', 'beam-shear', 'long-steel', 'min-stirrups']) expect(ids, id).toContain(id);
+    for (const id of ['bearing', 'sliding', 'beam-flexure', 'beam-shear', 'long-steel', 'footing-tie']) expect(ids, id).toContain(id);
+    // a footing needs no minimum stirrups, and the ACI 318-19 18.13.3 grade beam ties are not applied to a continuous footing
+    for (const id of ['min-stirrups', 'seismic-ties', 'seismic-dimension', 'min-steel']) expect(ids, id).not.toContain(id);
     expect(f.checks.every((c) => c.ok)).toBe(true);
-    expect(f.bars.some((b) => b.count >= 2 && b.size >= 4)).toBe(true);
-    expect(f.reinforcement).toMatch(/#4|#5|#6/);
+    expect(f.bars.filter((b) => b.mark === 'B1' || b.mark === 'B2').map((b) => `${b.count} #${b.size}`)).toEqual(['1 #4', '1 #4']);
+    expect(f.bars.some((b) => b.mark === 'S1')).toBe(false);
+    expect(f.reinforcement).toMatch(/1 #4 bottom, 1 #4 top continuous, no stirrups/);
   });
 
   it('in SDC D the continuous footing is the footing tie of ASCE 7-22 12.13: the old warning to tie the footings is gone, a note says so', () => {

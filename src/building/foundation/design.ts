@@ -43,6 +43,7 @@ export function normalizeFoundationInput(raw: Partial<FoundationInput> | undefin
     cohesion: num(r.cohesion, d.cohesion, 0, 2000),
     passivePsfPerFt: num(r.passivePsfPerFt, d.passivePsfPerFt, 0, 2000),
     soilWedge: r.soilWedge === true,
+    stemJoint: r.stemJoint === true,
     type,
     minimums: r.minimums === 'irc' || r.minimums === 'aci' ? r.minimums : 'auto',
     subgradeModulus: num(r.subgradeModulus, d.subgradeModulus, 0, 2000),
@@ -234,7 +235,7 @@ export function designFoundation(
   ];
   const high = sdc === 'D' || sdc === 'E' || sdc === 'F';
   if (high) {
-    if (beams > 0) notes.push(`SDC ${sdc}: the continuous footings along the post lines are the footing ties of ASCE 7-22 12.13; their tie detailing follows ACI 318-19 18.13.3 as recalled (not verified against the standard).`);
+    if (beams > 0) notes.push(`SDC ${sdc}: the continuous footings along the post lines are the footing ties of ASCE 7-22 12.13; their bars carry the tie force SDS/10 x the larger factored post load in tension. The closed ties and the ln/20 size of ACI 318-19 18.13.3 are for grade beams that tie separate footings or pile caps together, so they are not applied to a continuous footing (judgment, see the foundation checks reference).`);
     if (pads + piers > 0) warnings.push(`SDC ${sdc}: isolated ${piers > 0 && pads === 0 ? 'piers' : 'footings'} must be tied together (ASCE 7-22 12.13): use the continuous footing along the walls, or add grade beams or ties designed by the engineer of record.`);
   }
 

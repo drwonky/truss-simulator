@@ -147,12 +147,13 @@ export function sectionSketch(f: FootingDesign, input: FoundationInput): SVGSVGE
       svg.append(node('circle', { cx: x, cy: y - 5, r: 2.6, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
     }
   } else {
-    // Continuous footing: bottom bars in the slab, top bars in the stem, closed stirrup round the stem.
-    const nb = f.bars[0]?.count ?? 2;
-    const nt = f.bars[1]?.count ?? 2;
-    for (let i = 0; i < nb; i++) svg.append(node('circle', { cx: cx - slabW / 2 + cover + 6 + ((slabW - 2 * cover - 12) * i) / Math.max(1, nb - 1), cy: botY - cover - 3, r: 3.2, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
-    for (let i = 0; i < nt; i++) svg.append(node('circle', { cx: cx - stemW / 2 + 5 + ((stemW - 10) * i) / Math.max(1, nt - 1), cy: topY + 1.5 * scale + 4, r: 3.2, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
-    svg.append(node('rect', { x: cx - stemW / 2 + 1.5 * scale, y: topY + 1.5 * scale, width: Math.max(2, stemW - 3 * scale), height: Math.max(2, botY - topY - cover - 1.5 * scale), fill: 'none', stroke: STEEL, 'stroke-width': 1.2 }));
+    // Continuous footing: bottom bars in the slab, top bars in the stem; a closed stirrup round the stem only where the schedule has stirrups (dashed: only over part of the length).
+    const nb = f.bars.find((g) => g.mark === 'B1')?.count ?? 0;
+    const nt = f.bars.find((g) => g.mark === 'B2')?.count ?? 0;
+    const spread = (i: number, n: number, x0: number, w: number): number => x0 + (n === 1 ? w / 2 : (w * i) / (n - 1));
+    for (let i = 0; i < nb; i++) svg.append(node('circle', { cx: spread(i, nb, cx - slabW / 2 + cover + 6, slabW - 2 * cover - 12), cy: botY - cover - 3, r: 3.2, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
+    for (let i = 0; i < nt; i++) svg.append(node('circle', { cx: spread(i, nt, cx - stemW / 2 + 5, stemW - 10), cy: topY + 1.5 * scale + 4, r: 3.2, fill: STEEL, stroke: INK, 'stroke-width': 0.6 }));
+    if (f.bars.some((g) => g.mark === 'S1')) svg.append(node('rect', { x: cx - stemW / 2 + 1.5 * scale, y: topY + 1.5 * scale, width: Math.max(2, stemW - 3 * scale), height: Math.max(2, botY - topY - cover - 1.5 * scale), fill: 'none', stroke: STEEL, 'stroke-width': 1.2, 'stroke-dasharray': '4 2' }));
     if (!f.plain) svg.append(line(cx - slabW / 2 + cover, botY - cover + 1, cx + slabW / 2 - cover, botY - cover + 1, { stroke: STEEL, 'stroke-width': 2.4 }));
   }
   // Anchor: bolt from the top down by the embedment, with a hook.

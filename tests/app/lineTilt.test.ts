@@ -8,11 +8,11 @@ describe('continuous footing under wind: the transverse tilt of the whole line (
   const c = chain({ ...big, material: 'wood', which: 'wind' });
   const f = c.b.foundation;
 
-  it('the long-wall footings are no wider than 24 in and the reason is the tilt of the whole line, named', () => {
+  it('the long-wall footings are no wider than 26 in and the reason is the tilt of the whole line, named', () => {
     const lines = f.footings.filter((x) => x.kind === 'grade-beam');
     expect(lines.length).toBeGreaterThanOrEqual(2);
     for (const x of lines.slice(0, 2)) {
-      expect(x.dims.width).toBeLessThanOrEqual(24);
+      expect(x.dims.width).toBeLessThanOrEqual(26);
       expect(x.sizeSetBy!.width).toMatch(/transverse tilt of the whole line/);
       expect(x.ok).toBe(true);
     }

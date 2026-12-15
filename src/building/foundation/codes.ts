@@ -95,6 +95,11 @@ export function minSteelSlab(b: number, h: number): number {
   return 0.0018 * b * h;
 }
 
+/** Minimum flexural steel of a footing in the span direction, 0.0018 Ag (ACI 318-19 7.6.1.1 / 24.4.3.2, Grade 60, as the one-way footing rule of 13.3), in2. */
+export function minSteelFooting(ag: number): number {
+  return 0.0018 * ag;
+}
+
 /** Minimum flexural steel for beams, in2: the larger of 3 sqrt(fc') bw d / fy and 200 bw d / fy (ACI 318-19 9.6.1.2). */
 export function minSteelBeam(fc: number, bw: number, d: number, fy = FY): number {
   return Math.max((3 * Math.sqrt(fc)) / fy, 200 / fy) * bw * d;
