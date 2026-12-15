@@ -4,17 +4,14 @@
  * which only calls `solarItems`.
  *
  * Panel axes: local x up the slope, local y along the building, local z the normal of the plane (up). The underside of a
- * panel is `STANDOFF` above the roof sheathing and the roof covering allowance, which sit above the top chord.
+ * panel is `SOLAR_STANDOFF` above the roof covering surface (the rib tops of a steel covering).
  */
 import type { SolarLayout } from '@/solar';
 import type { Quat, SceneItem, Vec2, Vec3 } from './sceneModel';
 
-/** Panel frame thickness, glass thickness and the clear height of the panels above the roof covering, in. */
+/** Panel frame thickness and the clear height of the underside of the panels above the roof covering (the rib tops of a steel panel), in. */
 export const SOLAR_FRAME_THICKNESS = 1.5;
 export const SOLAR_STANDOFF = 5;
-/** Roof sheathing (7/16 in) and an allowance for the roof covering above it, in. */
-const SHEATHING = 0.4375;
-const COVERING_ALLOWANCE = 0.5;
 const GLASS_THICKNESS = 0.2;
 const FRAME_BORDER = 0.6;
 
@@ -29,12 +26,14 @@ export interface SolarItems {
 }
 
 type QuatFromBasis = (ex: Vec3, ey: Vec3, ez: Vec3) => Quat;
+/** Height of the top of the roof covering above the centre line of a top chord of the given depth. */
+type CoveringTop = (chordDepth: number) => number;
 
 /**
- * The scene items of the array. `toLocal` turns a truss model point into (plan x, height) of the scene, `quatFromBasis` is the
- * scene's rotation builder (passed in so this file does not import the scene code it is called from).
+ * The scene items of the array. `toLocal` turns a truss model point into (plan x, height) of the scene, `quatFromBasis` and `coveringTop` are
+ * the scene's rotation builder and the height of the roof covering surface (passed in so this file does not import the scene code it is called from).
  */
-export function solarItems(scene: SolarScene, toLocal: (p: Vec2) => Vec2, quatFromBasis: QuatFromBasis): SolarItems {
+export function solarItems(scene: SolarScene, toLocal: (p: Vec2) => Vec2, quatFromBasis: QuatFromBasis, coveringTop: CoveringTop): SolarItems {
   const l = scene.layout;
   const A = toLocal(l.plane.a);
   const B = toLocal(l.plane.b);
@@ -47,7 +46,7 @@ export function solarItems(scene: SolarScene, toLocal: (p: Vec2) => Vec2, quatFr
   const ex: Vec3 = [ux, 0, uy];
   const ey: Vec3 = [n[1] * ex[2] - n[2] * ex[1], n[2] * ex[0] - n[0] * ex[2], n[0] * ex[1] - n[1] * ex[0]];
   const q = quatFromBasis(ex, ey, n);
-  const base = l.plane.chordDepth / 2 + SHEATHING + COVERING_ALLOWANCE + SOLAR_STANDOFF;
+  const base = coveringTop(l.plane.chordDepth) + SOLAR_STANDOFF;
   const at = (s: number, y: number, h: number): { position: Vec3; quaternion: Quat } => ({
     position: [A.x + ux * s + n[0] * h, y, A.y + uy * s + n[2] * h],
     quaternion: q,

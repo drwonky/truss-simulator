@@ -27,6 +27,8 @@ import { getTemplate, migrateParams, resolveParams, type TemplateParams } from '
 import { formatLength } from '@/units';
 import { normalizeSolar, type SolarInput } from '@/solar';
 
+import { normalizeRoofCovering, type RoofCoveringInput } from '@/render3d/roofCovering';
+
 export const PROFILE_SCHEMA = 'truss-simulator-profile/1';
 export const COLLECTION_SCHEMA = 'truss-simulator-profiles/1';
 export const REPORT_SCHEMA_PREFIX = 'truss-simulator-design/';
@@ -65,6 +67,8 @@ export interface DesignInput {
   foundation?: FoundationInput;
   /** Solar tab: the array (panel, count, layout, plane, setbacks). Absent in older designs: solar off with the defaults. */
   solar?: SolarInput;
+  /** The roof covering drawn in the 3D view (rendering only). Absent in older designs: ribbed steel panels, galvalume. */
+  roofCovering?: RoofCoveringInput;
 }
 
 export interface Profile {
@@ -197,6 +201,11 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
     if (gable.mode === 'spacing') notices.push('The gable end post spacing is out of range; it was limited to 3 to 30 ft.');
     gable.spacing = Math.min(GABLE_SPACING_MAX, Math.max(GABLE_SPACING_MIN, Number.isFinite(gable.spacing) ? gable.spacing : DEFAULT_GABLE_END.spacing));
   }
+  // The gable end beam rule (absent in older designs: the same section as the eave beams).
+  if (gable.beam !== undefined && gable.beam !== 'same' && gable.beam !== 'lightest') {
+    notices.push(`Ignored "walls.postBeam.gableEnd.beam": ${JSON.stringify(gable.beam)} is not a gable end beam choice; the same section as the eave beams is used.`);
+  }
+  gable.beam = gable.beam === 'lightest' ? 'lightest' : 'same';
   walls.postBeam.gableEnd = gable;
   // Post size and wall the user fixed (absent in older designs: Auto): a size or wall that does not exist falls back to Auto.
   const pbw = walls.postBeam;
@@ -234,7 +243,10 @@ export function normalizeInput(raw: unknown): { input: DesignInput; notices: str
   // Solar: absent means off with the defaults (older designs); present values are checked one by one.
   const solar = isObj(raw.solar) ? normalizeSolar(raw.solar, notices) : undefined;
 
-  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}), ...(solar ? { solar } : {}) }, notices };
+  // Roof covering (3D view): absent means the default; an unknown type or colour falls back to it.
+  const roofCovering = raw.roofCovering !== undefined ? normalizeRoofCovering(raw.roofCovering, notices) : undefined;
+
+  return { input: { templateId, params, loads, heelFixity, heelStiffness, connection, bolt, steelJoint, checks, walls, ...(lateral ? { lateral } : {}), ...(foundation ? { foundation } : {}), ...(solar ? { solar } : {}), ...(roofCovering ? { roofCovering } : {}) }, notices };
 }
 
 /** The `lateral` input of a saved design: defaults for what is missing, a notice for what is dropped, sane ranges. */

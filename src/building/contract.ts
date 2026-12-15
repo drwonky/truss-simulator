@@ -50,7 +50,7 @@ export interface BuildingGeometry {
   span: number;
   /** Building length along the ridge, in. */
   length: number;
-  /** Top of foundation to the truss bearing (wall or post height including plates / beam), in. */
+  /** Top of foundation to the truss bearing, the truss seat (wall or post height including plates / beam), in. Post and beam: the post height input plus the depth of the built eave beam; the top of every beam (the long ones and the gable end ones) is at this level, and a post ends at the underside of the beam it carries. */
   eaveHeight: number;
   /** Top of foundation to the highest point of the roof, in. */
   ridgeHeight: number;

@@ -22,6 +22,10 @@ import {
   InstancedMesh,
   LineBasicMaterial,
   LineSegments,
+  MeshStandardMaterial,
+  PMREMGenerator,
+  RepeatWrapping,
+  Texture,
   Material,
   MathUtils,
   Matrix4,
@@ -37,8 +41,10 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { buildSceneModel, type BuildingExtras, type ColorKey, type LayerKey, type SceneInput, type SceneItem, type SceneModel } from './sceneModel';
+import { buildSceneModel, type RoofMaterialKey, type BuildingExtras, type ColorKey, type LayerKey, type SceneInput, type SceneItem, type SceneModel } from './sceneModel';
+import { DEFAULT_ROOF_COVERING, ROOF_COVERING_TYPES, ROOF_DEAD_LOAD_HINT, SHINGLE, defaultColorOf, isBareMetal, panelPeriod, roofColors, type RoofCoveringInput, type RoofCoveringType } from './roofCovering';
 import { DEFAULT_EXAGGERATION, MAX_EXAGGERATION, MIN_EXAGGERATION, shakeAmplitude, shakeOffset, type SeismicResponse, type ShakeDirection } from './shake';
 
 export class WebGLUnavailableError extends Error {
@@ -81,6 +87,7 @@ const HIGHLIGHT = 0xff7a1a;
 
 const LAYER_LABELS: [LayerKey, string, boolean][] = [
   ['wallSheathing', 'Wall sheathing', true],
+  ['roofCovering', 'Roof covering', true],
   ['roofSheathing', 'Roof sheathing', false],
   ['foundation', 'Foundation', true],
   ['bracing', 'Bracing', true],
@@ -127,7 +134,99 @@ function profileShape(profile: { x: number; y: number }[]): Shape {
   return s;
 }
 
+/** A roof covering sheet: x up the slope (0 to length), y across (0 to width), z up from the sheet. Corrugated and ribbed sheets are real cross sections, one strip per roof plane. */
+function panelGeometry(panel: NonNullable<SceneItem['panel']>): BufferGeometry {
+  const { shape, length, width } = panel;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const quad = (y0: number, z0: number, y1: number, z1: number, n0: [number, number], n1: [number, number]): void => {
+    const b = pos.length / 3;
+    pos.push(0, y0, z0, length, y0, z0, 0, y1, z1, length, y1, z1);
+    nor.push(0, n0[0], n0[1], 0, n0[0], n0[1], 0, n1[0], n1[1], 0, n1[0], n1[1]);
+    uv.push(y0 / SHINGLE.strip, 0, y0 / SHINGLE.strip, length / (SHINGLE.exposure * 4), y1 / SHINGLE.strip, 0, y1 / SHINGLE.strip, length / (SHINGLE.exposure * 4));
+    idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+  };
+  if (shape === 'flat') {
+    quad(0, 0, width, 0, [0, 1], [0, 1]);
+  } else {
+    const { pitch, points } = panelPeriod(shape);
+    const smooth = shape === 'corrugated';
+    const row: [number, number][] = [];
+    for (let k = 0; k * pitch < width; k++) for (let i = k === 0 ? 0 : 1; i < points.length; i++) row.push([k * pitch + points[i]![0], points[i]![1]]);
+    const clip = row.map(([y, z]) => [Math.min(y, width), z] as [number, number]);
+    const slope = (i: number): [number, number] => {
+      const a = clip[Math.max(0, i - 1)]!;
+      const b = clip[Math.min(clip.length - 1, i + 1)]!;
+      const dy = b[0] - a[0] || 1;
+      const dz = b[1] - a[1];
+      const l = Math.hypot(dy, dz);
+      return [-dz / l, dy / l];
+    };
+    for (let i = 0; i + 1 < clip.length; i++) {
+      const a = clip[i]!;
+      const b = clip[i + 1]!;
+      if (b[0] - a[0] < 1e-6 && Math.abs(b[1] - a[1]) < 1e-6) continue;
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const flat: [number, number] = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+      quad(a[0], a[1], b[0], b[1], smooth ? slope(i) : flat, smooth ? slope(i + 1) : flat);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+/** Asphalt shingle courses on a 36 x 20 in tile (three 12 in tabs, four courses at 5 in exposure) with tab slots, shadow lines and granules. */
+function shingleTexture(hex: number, anisotropy: number): Texture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const base = new Color(hex);
+  const shade = (f: number): string => `#${base.clone().multiplyScalar(f).getHexString()}`;
+  const ppiX = c.width / SHINGLE.strip;
+  const band = c.height / 4;
+  let seed = 7;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ctx.fillStyle = shade(1);
+  ctx.fillRect(0, 0, c.width, c.height);
+  for (let course = 0; course < 4; course++) {
+    const top = c.height - (course + 1) * band;
+    const off = (course % 2) * (SHINGLE.tabWidth / 2);
+    for (let tab = -1; tab < 4; tab++) {
+      const x0 = (tab * SHINGLE.tabWidth + off) * ppiX;
+      ctx.fillStyle = shade(0.9 + rnd() * 0.2);
+      ctx.fillRect(x0, top, SHINGLE.tabWidth * ppiX, band);
+      ctx.fillStyle = shade(0.35);
+      ctx.fillRect(x0 - 1.5, top + band * 0.2, 3, band * 0.8); // the slot between tabs
+    }
+    const g = ctx.createLinearGradient(0, top, 0, top + band);
+    g.addColorStop(0, 'rgba(0,0,0,0.0)');
+    g.addColorStop(0.75, 'rgba(0,0,0,0.0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.45)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, top, c.width, band); // shadow line under each course
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(0, top, c.width, 1.5);
+  }
+  for (let i = 0; i < 4000; i++) {
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.10)';
+    ctx.fillRect(rnd() * c.width, rnd() * c.height, 1.5, 1.5);
+  }
+  const t = new CanvasTexture(c);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = anisotropy;
+  return t;
+}
+
 function geometryOf(item: SceneItem): BufferGeometry {
+  if (item.kind === 'panel') return panelGeometry(item.panel!);
   if (item.kind === 'box') {
     const [sx, sy, sz] = item.size!;
     return new BoxGeometry(sx, sy, sz);
@@ -153,6 +252,12 @@ export class View3D {
   private readonly layers = new Map<LayerKey, Group>();
   private readonly layerOn = new Map<LayerKey, boolean>(LAYER_LABELS.map(([k, , on]) => [k, on]));
   private readonly materials = new Map<string, Material>();
+  private readonly textures = new Map<number, Texture>();
+  private envMap: Texture | null = null;
+  private envTimer: ReturnType<typeof setTimeout> | undefined;
+  private disposed = false;
+  private roof: RoofCoveringInput = { ...DEFAULT_ROOF_COVERING };
+  private readonly onRoofCovering: (c: RoofCoveringInput) => void;
   private readonly edgeMaterial: LineBasicMaterial;
   private readonly highlightMat: MeshLambertMaterial;
   private readonly sway: ShakeUniforms = { uShake: { value: new Vector2() }, uEave: { value: 1 } };
@@ -177,8 +282,9 @@ export class View3D {
   private readonly ui: ToolbarElements;
   private readonly canvas: HTMLCanvasElement;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, onRoofCovering: (c: RoofCoveringInput) => void = () => undefined) {
     this.host = host;
+    this.onRoofCovering = onRoofCovering;
     const canvas = document.createElement('canvas');
     canvas.className = 'v3-canvas';
     canvas.setAttribute('aria-label', '3D view of the building. Drag to orbit, scroll to zoom, right-drag or shift-drag to pan.');
@@ -232,6 +338,11 @@ export class View3D {
         this.layerOn.set(k, on);
         this.applyLayers();
       },
+      roof: (c) => {
+        this.roof = c;
+        this.onRoofCovering(c);
+        if (this.input) this.rebuild();
+      },
       shake: (on) => this.setShaking(on),
       direction: (d) => {
         this.shakeDir = d;
@@ -257,6 +368,13 @@ export class View3D {
     // The host throttles (a slider drag recomputes many times a second); this rebuilds at once.
     this.input = input;
     this.rebuild();
+  }
+
+  /** The roof covering from a loaded design (the toolbar shows it; the callback is not called). */
+  setRoofCovering(c: RoofCoveringInput): void {
+    this.roof = c;
+    this.ui.setRoof(c);
+    if (this.input) this.rebuild();
   }
 
   setBuildingExtras(extras: BuildingExtras | null): void {
@@ -309,6 +427,8 @@ export class View3D {
 
   dispose(): void {
     this.setActive(false);
+    this.disposed = true;
+    clearTimeout(this.envTimer);
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.clearScene();
@@ -316,6 +436,8 @@ export class View3D {
       (m as MeshLambertMaterial).map?.dispose();
       m.dispose();
     }
+    for (const t of this.textures.values()) t.dispose();
+    this.envMap?.dispose();
     this.edgeMaterial.dispose();
     this.highlightMat.dispose();
     this.renderer.dispose();
@@ -356,7 +478,7 @@ export class View3D {
 
   private rebuild(): void {
     if (!this.input) return;
-    this.model = buildSceneModel({ ...this.input, extras: this.extras });
+    this.model = buildSceneModel({ ...this.input, extras: this.extras, roofCovering: this.roof });
     this.sway.uEave.value = Math.max(1, this.model.eaveHeight);
     this.clearScene();
     this.populate(this.model);
@@ -372,6 +494,53 @@ export class View3D {
     this.byMember.clear();
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
+  }
+
+  /** Roof covering materials, cached by key and colour: a canvas texture for shingles, an environment reflection for the steel. */
+  private roofMaterial(key: RoofMaterialKey, color: number): Material {
+    const id = `roof:${key}:${color}`;
+    let m = this.materials.get(id);
+    if (m) return m;
+    if (key === 'shingles') {
+      let tex = this.textures.get(color);
+      if (!tex) {
+        tex = shingleTexture(color, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+        this.textures.set(color, tex);
+      }
+      m = new MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0, side: DoubleSide });
+    } else if (key === 'deck') {
+      m = new MeshStandardMaterial({ color, roughness: 0.9, metalness: 0 });
+    } else if (key === 'capShingles') {
+      m = new MeshStandardMaterial({ color: new Color(color).multiplyScalar(0.85), roughness: 0.95, metalness: 0, side: DoubleSide });
+    } else {
+      const bare = isBareMetal(color);
+      m = new MeshStandardMaterial({ color, metalness: bare ? 0.85 : 0.45, roughness: bare ? (key === 'corrugated' ? 0.38 : 0.32) : 0.42, ...(this.envMap ? { envMap: this.envMap } : {}), envMapIntensity: bare ? 1 : 0.8, side: DoubleSide });
+    }
+    patchSway(m, this.sway);
+    this.materials.set(id, m);
+    if (key === 'corrugated' || key === 'ribbed' || key === 'capSteel') this.scheduleEnvironment();
+    return m;
+  }
+
+  /** The reflection the steel needs to read as metal is made after the first frame is on screen (building it is a one-off cost that would delay opening the view). */
+  private scheduleEnvironment(): void {
+    if (this.envTimer !== undefined || this.envMap) return;
+    this.envTimer = setTimeout(() => {
+      this.envTimer = undefined;
+      if (this.envMap || this.disposed) return;
+      const pm = new PMREMGenerator(this.renderer);
+      const env = new RoomEnvironment();
+      this.envMap = pm.fromScene(env, 0.04).texture;
+      env.dispose();
+      pm.dispose();
+      for (const m of this.materials.values()) {
+        if (m instanceof MeshStandardMaterial && m.metalness > 0) {
+          m.envMap = this.envMap;
+          m.needsUpdate = true;
+        }
+      }
+      this.dirty = true;
+    }, 400);
   }
 
   private material(color: ColorKey, translucent: boolean): Material {
@@ -443,7 +612,8 @@ export class View3D {
       }
       const geo = geometryOf(item);
       this.disposables.push(geo);
-      const mesh = new InstancedMesh(geo, item.cells ? this.glassMaterial(item.cells) : this.material(item.color, item.translucent === true), item.instances.length);
+      const mat = item.cells ? this.glassMaterial(item.cells) : item.material ? this.roofMaterial(item.material.key, item.material.color) : this.material(item.color, item.translucent === true);
+      const mesh = new InstancedMesh(geo, mat, item.instances.length);
       mesh.frustumCulled = false;
       this.disposables.push(mesh); // frees the instance matrix buffer
       mesh.userData.color = item.color;
@@ -549,6 +719,8 @@ export class View3D {
 
 interface ToolbarElements {
   root: HTMLElement;
+  /** Show a roof covering in the selectors (without calling the handler). */
+  setRoof(c: RoofCoveringInput): void;
   shake: HTMLButtonElement;
   shakeBox: HTMLElement;
   hint: HTMLElement;
@@ -559,6 +731,7 @@ interface ToolbarElements {
 interface ToolbarHandlers {
   preset(p: ViewPreset): void;
   layer(k: LayerKey, on: boolean): void;
+  roof(c: RoofCoveringInput): void;
   shake(on: boolean): void;
   direction(d: ShakeDirection): void;
   exaggeration(v: number): void;
@@ -597,6 +770,12 @@ function buildToolbar(host: HTMLElement, h: ToolbarHandlers): ToolbarElements {
   });
   layersBtn.setAttribute('aria-expanded', 'false');
   row.append(layersBtn);
+  const roofBtn = button('Roof', () => {
+    roofPanel.hidden = !roofPanel.hidden;
+    roofBtn.setAttribute('aria-expanded', String(!roofPanel.hidden));
+  });
+  roofBtn.setAttribute('aria-expanded', 'false');
+  row.append(roofBtn);
   const shake = button('Shake', () => h.shake(shake.getAttribute('aria-pressed') !== 'true'));
   shake.setAttribute('aria-pressed', 'false');
   shake.disabled = true;
@@ -615,6 +794,39 @@ function buildToolbar(host: HTMLElement, h: ToolbarHandlers): ToolbarElements {
     l.append(cb, ` ${label}`);
     panel.append(l);
   }
+
+  const roofPanel = node('div', 'v3-panel v3-roofpanel');
+  roofPanel.hidden = true;
+  const covId = `v3-cov-${++uid}`;
+  const covLabel = node('label', 'v3-field', 'Covering ');
+  covLabel.htmlFor = covId;
+  const cov = node('select', 'v3-select');
+  cov.id = covId;
+  for (const t of ROOF_COVERING_TYPES) cov.append(new Option(t.label, t.id));
+  covLabel.append(cov);
+  const colId = `v3-col-${uid}`;
+  const colLabel = node('label', 'v3-field', 'Colour ');
+  colLabel.htmlFor = colId;
+  const col = node('select', 'v3-select');
+  col.id = colId;
+  colLabel.append(col);
+  const fillColors = (t: RoofCoveringType, selected: string): void => {
+    col.replaceChildren(...roofColors(t).map((c) => new Option(c.label, c.id)));
+    col.value = selected;
+  };
+  const choose = (): RoofCoveringInput => ({ type: cov.value as RoofCoveringType, color: col.value });
+  cov.addEventListener('change', () => {
+    fillColors(cov.value as RoofCoveringType, defaultColorOf(cov.value as RoofCoveringType));
+    h.roof(choose());
+  });
+  col.addEventListener('change', () => h.roof(choose()));
+  const roofHint = node('p', 'v3-roofhint', ROOF_DEAD_LOAD_HINT);
+  roofPanel.append(covLabel, colLabel, roofHint);
+  const setRoof = (c: RoofCoveringInput): void => {
+    cov.value = c.type;
+    fillColors(c.type, c.color);
+  };
+  setRoof(DEFAULT_ROOF_COVERING);
 
   const shakeBox = node('div', 'v3-panel v3-shake');
   shakeBox.hidden = true;
@@ -650,7 +862,7 @@ function buildToolbar(host: HTMLElement, h: ToolbarHandlers): ToolbarElements {
   const hud = node('p', 'v3-hud');
   shakeBox.append(dirLabel, exagLabel, spdLabel, hud);
 
-  root.append(row, panel, shakeBox);
+  root.append(row, panel, roofPanel, shakeBox);
   host.append(root);
-  return { root, shake, shakeBox, hint, hud, exagOut };
+  return { root, setRoof, shake, shakeBox, hint, hud, exagOut };
 }

@@ -6,7 +6,8 @@ import { defaultWallInput } from '@/design/walls';
 import { designWall, wallLoads } from '@/design/walls';
 import { defaultLateralInput } from '@/loads';
 import { buildReport } from '@/report/data';
-import { buildSceneModel } from '@/render3d/sceneModel';
+import { buildSceneModel, roofCoveringTop } from '@/render3d/sceneModel';
+import { SOLAR_STANDOFF } from '@/render3d/solar';
 import { sceneInputFromDesign } from '@/render3d/adapter';
 import { DEFAULT_SOLAR_INPUT, normalizeSolar, resolveSolar, roofPlanAreaFt2, roofPlanes, solarLayout, solarPreset, type SolarInput } from '@/solar';
 import { defaultParams, getTemplate } from '@/templates';
@@ -309,11 +310,27 @@ describe('solar panels in 3D', () => {
     // Centred along the building: the instances' y values are symmetric about the middle.
     const ys = frame.instances.map((i) => i.position[1]);
     expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(192, 6);
-    // Above the top chord: every panel is higher than the roof sheathing under it (4 to 6 in standoff above the covering).
-    const strip = scene.items.find((i) => i.id.startsWith('roof:'))!;
-    expect(strip).toBeDefined();
-    const roofZ = Math.max(...strip.profile!.map((q) => q.y));
-    expect(Math.min(...frame.instances.map((i) => i.position[2]))).toBeGreaterThan(roofZ * 0.5);
+    // Seated on the roof covering: the underside of the frame is the standoff above the covering surface (the rib tops of a steel panel, the shingles), for every covering.
+    const input = sceneInputFromDesign({ truss: model, params: p, walls, wallDesign: null, solar: r.layout });
+    const plane = r.layout.plane;
+    const A = { x: plane.a.x - input.truss.origin.x, y: scene.eaveHeight + plane.a.y - input.truss.origin.y };
+    const B = { x: plane.b.x - input.truss.origin.x, y: scene.eaveHeight + plane.b.y - input.truss.origin.y };
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    const u = { x: (B.x - A.x) / len, y: (B.y - A.y) / len };
+    const nrm = { x: -u.y, y: u.x };
+    for (const type of ['ribbed', 'corrugated', 'shingles'] as const) {
+      const cov = { type, color: type === 'shingles' ? 'charcoal' : 'galvalume' };
+      const sc = buildSceneModel({ ...input, roofCovering: cov });
+      const fr = sc.items.find((i) => i.id === 'solar:frame')!;
+      const panel = r.layout.panels[0]!;
+      const pos = fr.instances[0]!.position;
+      const rel = { x: pos[0] - A.x - u.x * panel.s, y: pos[2] - A.y - u.y * panel.s };
+      const centre = rel.x * nrm.x + rel.y * nrm.y;
+      expect(centre - 0.75).toBeCloseTo(roofCoveringTop(cov, plane.chordDepth) + SOLAR_STANDOFF, 6);
+      // The rib tops of the steel panel are 1.25 in (R-panel) above the chords: higher than the 0.5 in of shingles over sheathing.
+      expect(roofCoveringTop(cov, plane.chordDepth)).toBeGreaterThan(plane.chordDepth / 2);
+    }
+    expect(roofCoveringTop({ type: 'ribbed', color: 'galvalume' }, 3.5)).toBeCloseTo(1.75 + 0.1 + 1.25, 9);
     // No solar: no items.
     const none = buildSceneModel(sceneInputFromDesign({ truss: model, params: p, walls, wallDesign: null }));
     expect(none.counts.panels).toBeUndefined();

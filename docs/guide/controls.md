@@ -27,7 +27,20 @@ The camera glides to a stop (damping). **Iso**, **Front** (the gable end), **Sid
 
 ### Layers
 
-The **Layers** button shows toggles for wall sheathing (semi-transparent, on; a stud wall is always sheathed, a post-and-beam wall only when you choose sheathing between the posts), roof sheathing (off by default), the foundation, bracing, connectors and the grade (the ground plane at the top of the foundation, z = 0).
+The **Layers** button shows toggles for wall sheathing (semi-transparent, on; a stud wall is always sheathed, a post-and-beam wall only when you choose sheathing between the posts), roof covering (on), roof sheathing (the translucent boards, off by default), the foundation, bracing, connectors and the grade (the ground plane at the top of the foundation, z = 0).
+
+
+### Roof covering
+
+The **Roof** button opens a **Covering** selector and a **Colour** selector. The covering is drawn over the top chords of the whole building, following the truss profile (common gable, dual pitch, gambrel, mono, A-frame and the rest), including the overhang, with a ridge cap where a rising chord meets a falling one. Turn it off under **Layers > Roof covering** to see the trusses. The default is ribbed steel panels in galvalume; the choice is saved with the design and older designs open with the default.
+
+- **Asphalt shingles** (charcoal, weathered wood, brown): 7/16 in OSB deck on the top chords with a canvas-drawn shingle texture on top (12 in tabs, 5 in exposure, tab slots and shadow lines).
+- **Corrugated galvanized steel** (galvanized, galvalume, charcoal, barn red, forest green, white, brown): real sine-wave sheets, 2-2/3 in pitch and 1/2 in deep, corrugations running down the slope.
+- **Ribbed steel panels** (same colours): R-panel / PBR style, trapezoidal major ribs 12 in on centre and 1-1/4 in tall, two minor ribs in each flat, 36 in coverage.
+
+Steel sheets lie on the top chords with a 1/10 in clearance. The design does not model or check purlins, so none are drawn.
+
+This is a picture only and changes no load. The roof dead load is set on the Loads tab. Typical values: asphalt shingles about 2 psf for one layer (ASCE 7 Table C3.1-1; heavier architectural shingles run to about 3 psf) plus OSB or plywood sheathing about 1.5 to 2.5 psf for 7/16 to 5/8 in; corrugated or ribbed steel about 1 to 1.5 psf (26 gauge steel is about 1.2 psf; check the manufacturer's data). Profile sizes are typical of the MBCI and Metal Sales R-panel and PBR data sheets and of 2-2/3 x 1/2 in corrugated sheet; manufacturers differ a little.
 
 ### Shake
 

@@ -146,7 +146,7 @@ Reactions are unfactored, per ASCE 7 load type (D, Lr, S, W, E), in plan coordin
 
 Posts: n = ceil(length / spacing) bays, evenly spaced between the corner posts (n = 1 for corner posts only).
 
-Gable end beam, the lightest passing section of the long-wall beam candidates (wood `beamCandidates`, steel `steelBeamCandidates`), simple span over one bay L, ASD:
+Gable end beam, from the family of the eave beam of the frames (wood: the same material and product or lumber, the same ply count first; steel: the same kind, HSS or W, and grade) in the candidate lists (wood `beamCandidates`, steel `steelBeamCandidates`): with the walls input `gableEnd.beam = 'same'` (default) the eave beam section first, then the heavier ones in order until one passes; with `'lightest'` the lightest of the family that passes. The post height of the gable frame is the post height plus the eave beam depth less the end beam depth (one truss seat on every wall). Simple span over one bay L, ASD:
 
 - uniform load w = beam weight + wall weight (walls input psf) x gable triangle area (span x rise / 2, rise = ridge height less eave height of the building geometry) / span;
 - frame: moment M_f = (beam moment per lb) F, axial N = (beam axial per lb) F and the vertical part of the brace force / sqrt(2) added to the shear, from the frame analysis with this beam's stiffness; every case of `frameCases` (seismic and wind), both signs;

@@ -304,6 +304,8 @@ export interface GableEndBeam {
   ok: boolean;
   /** Candidates of the long-wall beam list that were checked, and how many of them were lighter than the chosen one. */
   tried: number;
+  /** The eave beam the end beam is matched to (same family, grade and shape): its label, id and depth, whether the end beam is that same section, and the rule of the walls input. */
+  eave?: { label: string; id: string; d: number; same: boolean; rule: 'same' | 'lightest' };
 }
 
 export interface GablePosts {

@@ -10,6 +10,7 @@
  *   view3d.setSeismicResponse({ periodS, driftIn: { transverse, longitudinal } } | null);
  */
 import type { DesignFeed } from './adapter';
+import { DEFAULT_ROOF_COVERING, type RoofCoveringInput } from './roofCovering';
 import type { BuildingExtras } from './sceneModel';
 import type { SeismicResponse } from './shake';
 import type { View3D } from './view3d';
@@ -17,6 +18,7 @@ import './view3d.css';
 
 export type { DesignFeed } from './adapter';
 export type { BuildingExtras, SceneInput } from './sceneModel';
+export type { RoofCoveringInput } from './roofCovering';
 export type { SeismicResponse, ShakeDirection } from './shake';
 
 export type ViewMode = '2d' | '3d';
@@ -37,6 +39,10 @@ export interface View3DHandle {
   select(id: string | null): void;
   /** Foundation, bracing and connectors from the building design (null: the placeholders). */
   setBuildingExtras(extras: BuildingExtras | null): void;
+  /** The roof covering drawn over the trusses (a loaded design); the toolbar shows it. */
+  setRoofCovering(c: RoofCoveringInput): void;
+  /** Called when the user picks another covering or colour in the 3D toolbar. */
+  onRoofCoveringChange(cb: (c: RoofCoveringInput) => void): void;
   /** Seismic response for the shake animation (null: no seismic loads, the Shake button is disabled). */
   setSeismicResponse(resp: SeismicResponse | null): void;
   /** The scene model of the current design and building extras as plain data (works without WebGL; a test hook). Null before the first design. */
@@ -78,6 +84,8 @@ export function webglAvailable(): boolean {
 }
 
 export function createView3D(area: HTMLElement, hooks: ViewModeHooks): View3DHandle {
+  let roof: RoofCoveringInput = { ...DEFAULT_ROOF_COVERING };
+  let roofListener: (c: RoofCoveringInput) => void = () => undefined;
   let mode: ViewMode = '2d';
   let view: View3D | null = null;
   let feed: DesignFeed | null = null;
@@ -139,7 +147,11 @@ export function createView3D(area: HTMLElement, hooks: ViewModeHooks): View3DHan
     try {
       [mod, adapter] = await Promise.all([import('./view3d'), import('./adapter')]);
       if (!view) {
-        view = new mod.View3D(host);
+        view = new mod.View3D(host, (c) => {
+          roof = c;
+          roofListener(c);
+        });
+        view.setRoofCovering(roof);
         view.setBuildingExtras(extras);
         view.setSeismicResponse(response);
         view.setSelected(selected);
@@ -197,6 +209,13 @@ export function createView3D(area: HTMLElement, hooks: ViewModeHooks): View3DHan
       extras = x;
       view?.setBuildingExtras(x);
     },
+    setRoofCovering(c) {
+      roof = { ...c };
+      view?.setRoofCovering(roof);
+    },
+    onRoofCoveringChange(cb) {
+      roofListener = cb;
+    },
     setSeismicResponse(r) {
       response = r;
       view?.setSeismicResponse(r);
@@ -204,7 +223,7 @@ export function createView3D(area: HTMLElement, hooks: ViewModeHooks): View3DHan
     async sceneModel() {
       if (!feed) return null;
       const [adapter, scene] = await Promise.all([import('./adapter'), import('./sceneModel')]);
-      return scene.buildSceneModel({ ...adapter.sceneInputFromDesign(feed), ...(extras ? { extras } : {}) });
+      return scene.buildSceneModel({ ...adapter.sceneInputFromDesign(feed), ...(extras ? { extras } : {}), roofCovering: roof });
     },
     destroy() {
       clearTimeout(timer);

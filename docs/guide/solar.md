@@ -45,6 +45,8 @@ The array is centred up the slope on the plane between the setbacks (the eave or
 
 **Reset to defaults** puts the whole tab back.
 
+The panels are drawn 5 in above the roof covering (measured from the rib tops of a steel covering, or from the shingles), with a silver frame and dark glass with a cell grid; they follow the roof covering you choose in the 3D view.
+
 ## Loads on the truss and the building
 
 - **Truss.** The weight of the panels and racking over the array footprint is a dead load per unit of roof surface along the slope, applied only over the part of the top chord the array covers: a partial, unbalanced dead load that combines with D in every ASCE 7 combination (it is the same mechanism as the top chord dead load; see [Loads and presets](/guide/loads)). The analysed truss is a truss under the array, the governing case. The total added to the truss is the array weight times the truss spacing divided by the length of the array along the building. Trusses beyond the ends of the array carry no solar load.

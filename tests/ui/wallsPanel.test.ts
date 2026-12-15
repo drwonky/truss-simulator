@@ -60,17 +60,29 @@ describe('walls panel: gable end wall posts', () => {
     const { run, truss } = analysis();
     p.update(run, truss);
     choose('Wall type', 'postBeam');
-    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'same', spacing: 96 });
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'same', spacing: 96, beam: 'same' });
     const spacingField = (): HTMLElement | null => Array.from(host.querySelectorAll('label')).find((x) => x.textContent === 'Gable end post spacing (largest bay)') ?? null;
     expect(spacingField()?.closest('.ui-field')?.hasAttribute('hidden') ?? true).toBe(true);
     choose('Gable end wall posts', 'spacing');
-    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 96 });
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 96, beam: 'same' });
     type('Gable end post spacing (largest bay)', '10 ft');
-    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 120 });
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'spacing', spacing: 120, beam: 'same' });
     choose('Gable end wall posts', 'none');
     expect(p.getInput().postBeam.gableEnd!.mode).toBe('none');
     p.setInput({ ...p.getInput(), postBeam: { ...p.getInput().postBeam, gableEnd: { mode: 'same', spacing: 96 } } });
     expect((field('Gable end wall posts') as HTMLSelectElement).value).toBe('same');
+    // The gable end beam: the same section as the eave beams by default (also for an older design without the field), the lightest that passes on request; it is kept when the posts change.
+    expect((field('Gable end beam') as HTMLSelectElement).value).toBe('same');
+    choose('Gable end beam', 'lightest');
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'same', spacing: 96, beam: 'lightest' });
+    choose('Gable end wall posts', 'none');
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'none', spacing: 96, beam: 'lightest' });
+    p.setInput({ ...p.getInput(), postBeam: { ...p.getInput().postBeam, gableEnd: { mode: 'same', spacing: 96, beam: 'lightest' } } });
+    expect((field('Gable end beam') as HTMLSelectElement).value).toBe('lightest');
+    // Reset to defaults puts the gable end walls back: corner posts and beam rule included.
+    (host.querySelector('button[aria-label="Reset Gable end walls to defaults"]') as HTMLButtonElement).click();
+    expect(p.getInput().postBeam.gableEnd).toEqual({ mode: 'same', spacing: 96, beam: 'same' });
+    expect((field('Gable end beam') as HTMLSelectElement).value).toBe('same');
   });
 });
 
