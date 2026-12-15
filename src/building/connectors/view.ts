@@ -58,7 +58,7 @@ export function renderConnectors(container: HTMLElement, result: ConnectorDesign
   for (const row of [...result.details.rows, ...result.details.postCaps]) {
     const lines = checkLines(row);
     const tr = el('tr', { class: row.ok ? 'ok' : 'fail' });
-    tr.appendChild(el('td', {}, `${row.location} (${row.role})`));
+    tr.appendChild(el('td', {}, `${row.location} (${row.role})${row.quantity ? `, quantity ${row.quantity}` : ''}`));
     tr.appendChild(el('td', {}, row.product));
     tr.appendChild(el('td', {}, row.fasteners));
     const dem = el('td');
@@ -97,7 +97,7 @@ export function connectorReportBlocks(result: ConnectorDesign): ReportBlock[] {
   for (const row of [...result.details.rows, ...result.details.postCaps]) {
     const lines = checkLines(row);
     rows.push([
-      `${row.location} (${row.role})`,
+      `${row.location} (${row.role})${row.quantity ? `, quantity ${row.quantity}` : ''}`,
       row.product,
       row.fasteners,
       lines.map((l) => l.demand).join('; '),

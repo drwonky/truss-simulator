@@ -27,7 +27,7 @@ export interface Vec2 {
 /** Toggle groups of the view. */
 export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'roofCovering' | 'foundation' | 'bracing' | 'connectors' | 'ground' | 'solar';
 /** Colour families: warm wood tones for lumber, grey-blue for steel, grey for concrete. */
-export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'plate' | 'ground' | 'solarGlass' | 'solarFrame';
+export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'galvanized' | 'brace' | 'plate' | 'ground' | 'solarGlass' | 'solarFrame';
 
 export interface SceneInstance {
   position: Vec3;
@@ -578,20 +578,59 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     if (it) items.push(it);
   }
 
-  /* Connectors: small dark boxes at their footprint, where the base reaction they belong to is. */
+  /* Connectors, drawn as what they are, in contact with the members they join (never inside them). The truss ties are at every truss bearing on both
+     walls (the design has one representative tie for the typical truss; its product is the one drawn everywhere); the others at their base reaction. */
   const where = new Map<string, Vec2>();
   for (const p of ex.reactions?.points ?? []) where.set(p.id, { x: p.x, y: p.y });
   for (const l of ex.reactions?.lines ?? []) where.set(l.id, { x: (l.x0 + l.x1) / 2, y: (l.y0 + l.y1) / 2 });
+  // Half the size of the wall member across the wall and along it (the post, the stud), for the faces the hardware sits on.
+  const halfAcross = lay.pb ? lay.pb.postT / 2 : (lay.stud?.depth ?? wt) / 2;
+  const halfAlong = lay.pb ? lay.pb.postW / 2 : (lay.stud?.thickness ?? PLATE) / 2;
+  let tieDone = false;
   for (const c of ex.connectors ?? []) {
+    if (c.id.startsWith('tie-') && (c.kind === 'truss-tie' || c.kind === 'strap' || c.kind === 'weld' || c.kind === 'clip-angle')) {
+      // One representative connection for the typical truss: it is drawn at every bearing, once.
+      if (!tieDone) {
+        tieDone = true;
+        counts.connectors += trussTieItems(c, items, { pieces, trussYs, toLocal, eave, span: b.span, length: b.length, lay });
+      }
+      continue;
+    }
     const at0 = where.get(c.at);
     const pos = at0 ? { x: snapX(at0.x), y: snapY(at0.y) } : undefined;
     if (!pos) {
       counts.connectorsSkipped++;
       continue;
     }
-    const h = c.kind === 'holddown' || c.kind === 'strap' ? 12 : c.kind === 'post-base' ? 4 : c.kind === 'base-plate' ? (c.plateThickness ?? 0.75) : c.kind === 'truss-tie' ? 3 : 2;
-    const z = c.kind === 'truss-tie' ? eave + h / 2 : h / 2;
-    items.push(box(`connector:${c.id}`, 'connectors', 'connector', [Math.max(c.footprint.width, 0.5), Math.max(c.footprint.length, 0.5), h], [at(pos.x, pos.y, z)]));
+    const id = `connector:${c.id}`;
+    if (c.kind === 'holddown' || c.kind === 'strap') {
+      // A plate on the inward side face of the post or stud, standing on the concrete.
+      const hd = c.kind === 'holddown';
+      const tt = hd ? 0.25 : 0.1;
+      const hh = 12;
+      const w = Math.min(Math.max(c.footprint.width, 0.5), hd ? 3 : 1.5);
+      const atGable = (pos.y < halfAlong * 2 + 1 || pos.y > b.length - halfAlong * 2 - 1) && pos.x > 2 * wt && pos.x < b.span - 2 * wt;
+      if (atGable) {
+        const s = pos.y < b.length / 2 ? 1 : -1;
+        items.push(box(id, 'connectors', 'galvanized', [w, tt, hh], [at(pos.x, pos.y + s * (halfAlong + tt / 2), hh / 2)]));
+      } else {
+        const s = pos.x < b.span / 2 ? 1 : -1;
+        items.push(box(id, 'connectors', 'galvanized', [tt, w, hh], [at(pos.x + s * (halfAcross + tt / 2), pos.y, hh / 2)]));
+      }
+    } else if (c.kind === 'post-base') {
+      // The two side plates of the stirrup, up the sides of the post from the concrete.
+      const tt = 0.1;
+      const hh = 4;
+      const l = Math.max(c.footprint.length, 0.5);
+      items.push(box(id, 'connectors', 'galvanized', [tt, Math.min(l, 2 * halfAlong), hh], [-1, 1].map((s) => at(pos.x + s * (halfAcross + tt / 2), pos.y, hh / 2))));
+    } else if (c.kind === 'base-plate') {
+      const th = c.plateThickness ?? 0.75;
+      items.push(box(id, 'connectors', 'plate', [Math.max(c.footprint.width, 0.5), Math.max(c.footprint.length, 0.5), th], [at(pos.x, pos.y, th / 2)]));
+    } else {
+      // An anchor bolt: the washer and nut on top of the bottom plate (the bolt itself is inside the plate and the concrete).
+      const wb = Math.min(Math.max(Math.min(c.footprint.width, c.footprint.length), 0.5), 2);
+      items.push(box(id, 'connectors', 'galvanized', [wb, wb, 0.6], [at(pos.x, pos.y, (lay.stud ? PLATE : 0) + 0.3)]));
+    }
     counts.connectors++;
   }
 
@@ -600,6 +639,129 @@ export function buildSceneModel(input: SceneInput): SceneModel {
   items.push(box('ground', 'ground', 'ground', [b.span + 2 * pad, b.length + 2 * pad, 0.05], [at(b.span / 2, b.length / 2, -(ex.reveal ?? 0) - 0.03)], { translucent: true, edges: false }));
 
   return { items, bounds: boundsOf(items), counts, eaveHeight: eave };
+}
+
+/* ------------------------------------------------------------------ */
+/* Truss ties                                                          */
+/* ------------------------------------------------------------------ */
+
+/** Plate thickness of a bent galvanized hurricane tie (18 gauge, about 0.05 in; drawn 0.06), in. */
+const TIE_T = 0.06;
+/** Width of the tie strap and the legs on the truss and on the wall member, in (the connector data has no drawing dimensions: nominal values of an H2.5A / H10 style tie). */
+const TIE_W = 1.25;
+const TIE_LEG_TRUSS = 3;
+const TIE_LEG_WALL = 4;
+/** Clip angle L2x2x1/4 x 2 in long. */
+const ANGLE_LEG = 2;
+const ANGLE_T = 0.25;
+const ANGLE_LEN = 2;
+/** Weld bead drawn along each side of the chord at the bearing: leg size (thickness) and length, in. */
+const WELD_LEG = 0.1875;
+
+/** The vertical extent of a polygon at x as [lowest, highest]; null when the vertical line misses it. */
+function verticalExtent(poly: Vec2[], x: number): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    if ((p.x - x) * (q.x - x) > 0 || p.x === q.x) continue;
+    const y = p.y + ((q.y - p.y) * (x - p.x)) / (q.x - p.x);
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+  }
+  return hi >= lo ? [lo, hi] : null;
+}
+
+interface TieContext {
+  pieces: TrussPiece[];
+  trussYs: number[];
+  toLocal: (p: Vec2) => Vec2;
+  eave: number;
+  span: number;
+  length: number;
+  lay: Layout;
+}
+
+/**
+ * The truss connection at every bearing (every truss on both walls), on the inward side face of the truss and of the wall top member, so nothing is inside
+ * the chord or the beam. By the connector kind of the design (and the materials when it is a plain tie):
+ *  - 'weld' (a steel truss on a steel beam): a fillet bead along each side of the bottom chord on the beam top and a bent steel tie plate on each side of the heel (steel colour);
+ *  - 'clip-angle' (a mixed pair): a galvanized clip angle L2x2x1/4 x 2 on one side of the chord;
+ *  - otherwise a bent galvanized hurricane tie: a leg up the truss face from its underside and a leg down the inner face of the top member.
+ * Returns the number of bearings connected (trusses x 2).
+ */
+function trussTieItems(c: FoundationConnector, items: SceneItem[], k: TieContext): number {
+  const { lay, eave } = k;
+  const chords = k.pieces.filter((p) => p.role === 'bottomChord');
+  if (k.trussYs.length === 0 || chords.length === 0) return 0;
+  const face = Math.max(...chords.map((p) => p.thickness)) / 2;
+  const steelTruss = k.pieces.some((p) => p.steel);
+  const steelBeam = lay.pb?.steel ?? false;
+  const wallW = lay.pb ? lay.pb.beamB : lay.stud?.depth ?? lay.wt;
+  const inner = [wallW, k.span - wallW];
+  const centre = [wallW / 2, k.span - wallW / 2];
+  const memberD = lay.pb ? lay.pb.beamD : 2 * PLATE;
+  const polys = chords.map((p) => p.outline.map(k.toLocal));
+  /** Smallest height of the bottom chord over an x range, in. */
+  const chordH = (x0: number, x1: number): number => {
+    let h = Infinity;
+    for (let i = 0; i <= 4; i++) {
+      const x = x0 + ((x1 - x0) * i) / 4;
+      const e = polys.map((pl) => verticalExtent(pl, x)).filter((v): v is [number, number] => v !== null).sort((a, b) => a[0] - b[0])[0];
+      h = Math.min(h, e ? e[1] - Math.max(e[0], eave) : 0);
+    }
+    return Number.isFinite(h) ? Math.max(0, h) : 0;
+  };
+  const sideOf = (y: number): number => (y < k.length / 2 ? 1 : -1);
+  const id = `connector:${c.id}`;
+  const bothSteel = steelTruss && steelBeam;
+  const kind = c.kind === 'weld' || c.kind === 'clip-angle' ? c.kind : bothSteel ? 'weld' : steelTruss || steelBeam ? 'clip-angle' : 'tie';
+  const n = k.trussYs.length * 2;
+
+  if (kind === 'clip-angle') {
+    // A vertical leg against the chord face and a horizontal leg on the top of the beam or plate (lagged or bolted), on the inward side of the truss.
+    const hv = Math.max(0.25, Math.min(ANGLE_LEG, chordH(centre[0]! - ANGLE_LEN / 2, centre[0]! + ANGLE_LEN / 2) || ANGLE_LEG) - ANGLE_T);
+    const hz: SceneInstance[] = [];
+    const vt: SceneInstance[] = [];
+    for (const y of k.trussYs) for (const x of centre) {
+      const s = sideOf(y);
+      hz.push(at(x, y + s * (face + ANGLE_LEG / 2), eave + ANGLE_T / 2));
+      vt.push(at(x, y + s * (face + ANGLE_T / 2), eave + ANGLE_T + hv / 2));
+    }
+    items.push(box(id, 'connectors', 'galvanized', [ANGLE_LEN, ANGLE_LEG, ANGLE_T], hz));
+    items.push(box(`${id}:leg`, 'connectors', 'galvanized', [ANGLE_LEN, ANGLE_T, hv], vt));
+    return n;
+  }
+  // The bent tie: a leg up the truss face from its underside and a leg down the inner face of the top member (a galvanized hurricane tie; welded steel plates, one on each
+  // side of the chord, with weld beads along the chord on the beam top for a welded connection).
+  const steelTie = kind === 'weld';
+  const tt = steelTie ? Math.max(c.plateThickness ?? 0.1875, 0.0625) : TIE_T;
+  const tw = steelTie ? Math.max(c.footprint.width, 1) : TIE_W;
+  const hA = Math.max(0.5, Math.min(TIE_LEG_TRUSS, chordH(inner[0]!, inner[0]! + TIE_LEG_TRUSS) || TIE_LEG_TRUSS));
+  const hB = Math.min(TIE_LEG_WALL, memberD);
+  const a: SceneInstance[] = [];
+  const b: SceneInstance[] = [];
+  for (const y of k.trussYs) {
+    for (const s of steelTie ? [1, -1] : [sideOf(y)]) {
+      for (const [i, xi] of inner.entries()) {
+        const d = i === 0 ? 1 : -1;
+        a.push(at(xi + d * (TIE_LEG_TRUSS / 2), y + s * (face + tt / 2), eave + hA / 2));
+        b.push(at(xi + d * (tt / 2), y + s * (face + tw / 2), eave - hB / 2));
+      }
+    }
+  }
+  const color: ColorKey = steelTie ? 'steel' : 'galvanized';
+  items.push(box(id, 'connectors', color, [TIE_LEG_TRUSS, tt, hA], a));
+  items.push(box(`${id}:leg`, 'connectors', color, [tt, tw, hB], b));
+  if (steelTie) {
+    // A fillet bead on each side of the chord, along the chord on the beam top, beside the tie plate (inside the beam top width).
+    const len = Math.max(Math.min(c.footprint.length, wallW - 0.5), 1);
+    const beads: SceneInstance[] = [];
+    for (const y of k.trussYs) for (const x of centre) for (const s of [1, -1]) beads.push(at(x, y + s * (face + WELD_LEG / 2), eave + WELD_LEG / 2));
+    items.push(box(`${id}:weld`, 'connectors', 'steel', [len, WELD_LEG, WELD_LEG], beads));
+  }
+  return n;
 }
 
 /* ------------------------------------------------------------------ */

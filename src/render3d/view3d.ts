@@ -75,6 +75,7 @@ const COLORS: Record<ColorKey, number> = {
   roof: 0x8b6b4f,
   concrete: 0xb2b2ab,
   connector: 0x2b2a26,
+  galvanized: 0xb9bec4,
   brace: 0xa86a3a,
   plate: 0x2f4256,
   ground: 0x86a06a,

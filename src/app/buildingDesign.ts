@@ -19,6 +19,7 @@ import { steelBaseChoice, steelPostCandidates } from '@/design/walls/steelPostBe
 import { defaultWallInput, wallLoads, type BuiltSpec, type WallDesign, type WallInput } from '@/design/walls';
 import { defaultLateralInput, type LateralInput } from '@/loads';
 import type { TrussModel } from '@/model/types';
+import { isSteelSection, parseSteelSection } from '@/steel';
 import { postBeamDims } from '@/building/wallPlane';
 import type { SolarInput } from '@/solar';
 import { resolveLateral, type LateralDesignInput, type LateralResolved } from './lateralDesign';
@@ -213,7 +214,15 @@ export function trussBearingsOf(run: AnalysisRun, truss: TrussModel, geometry: B
 }
 
 /** Connector options from the inputs and the designs. */
-function connectorOptions(walls: WallInput, resolved: LateralResolved, lateral: LateralDesign, wd: WallDesign | null, fdn: FoundationInput): ConnectorOptions {
+/** The truss bearing the connectors are designed for: steel or not, the bottom chord tube width and design wall (0.93 t), and the number of trusses along the wall. */
+export function trussBearingInfo(truss: TrussModel, geometry: BuildingGeometry): NonNullable<ConnectorOptions['truss']> {
+  const chord = truss.members.find((m) => m.role === 'bottomChord');
+  const steel = !!chord && isSteelSection(chord.section);
+  const sec = steel && chord ? parseSteelSection(chord.section) : null;
+  return { steel, chordB: sec?.B ?? 0, chordT: sec ? 0.93 * sec.t : 0, count: Math.floor(geometry.length / Math.max(geometry.trussSpacing, 1e-6) + 1e-9) + 1 };
+}
+
+function connectorOptions(walls: WallInput, resolved: LateralResolved, lateral: LateralDesign, wd: WallDesign | null, fdn: FoundationInput, truss: TrussModel): ConnectorOptions {
   const seismic = resolved.demand.seismic;
   const stud = walls.option === 'stud';
   const material = resolved.geometry.wallMaterial;
@@ -223,6 +232,7 @@ function connectorOptions(walls: WallInput, resolved: LateralResolved, lateral: 
     species: speciesOf(stud ? walls.stud.lumber : walls.postBeam.postSpecies),
     sdc: seismic?.sdc ?? 'B',
     ...(seismic ? { sds: seismic.SDS } : {}),
+    truss: trussBearingInfo(truss, resolved.geometry),
   };
   if (!stud && material === 'wood') {
     const post = postSectionsFor(walls.postBeam.postSpecies).find((p) => p.label === lateral.framePost) ?? wd?.postBeam?.recommended?.assembly.post;
@@ -260,7 +270,7 @@ export function designBuilding(truss: TrussModel, run: AnalysisRun, wd: WallDesi
   const dDepth = built?.beam.upsized ? built.beam.d - beamDepth : 0;
   const geometry: BuildingGeometry = dDepth !== 0 ? { ...geometry0, eaveHeight: geometry0.eaveHeight + dDepth, ridgeHeight: geometry0.ridgeHeight + dDepth } : geometry0;
   const bearings = trussBearingsOf(run, truss, geometry);
-  const opts = connectorOptions(walls, { ...resolved, geometry }, lateral, wd, fdnInput);
+  const opts = connectorOptions(walls, { ...resolved, geometry }, lateral, wd, fdnInput, truss);
   // Tube piers: the anchors' edge distance is half the form diameter. A fixed diameter is used as it is; otherwise the smallest edge distance
   // at which every connector passes (6, 9, then 12 in), which the foundation design turns into the form diameter.
   let connectors = designConnectors(lateral.baseReactions, bearings, opts);

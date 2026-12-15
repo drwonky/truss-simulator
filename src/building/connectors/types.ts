@@ -6,6 +6,8 @@ export type ConcreteStrength = 3000 | 4000 | 5000;
 export type WoodSpecies = 'DF-SP' | 'SPF-HF';
 
 export interface ConnectorOptions {
+  /** The truss bearing on the walls: a steel truss gets welded ties (steel beam) or a clip angle (wood wall) instead of the wood catalog ties. `count` is the number of trusses (each has a bearing on both long walls). */
+  truss?: { steel: boolean; chordB: number; chordT: number; count: number };
   /** Concrete compressive strength f'c, psi. */
   fc: ConcreteStrength;
   material: 'wood' | 'steel';
@@ -79,6 +81,8 @@ export interface ConnectorRow {
   /** Catalog source (edition, page, URL). */
   source?: string;
   notes: string[];
+  /** How many of this connector the building has (the truss bearing rows: the trusses on the wall, or on both walls for one row). */
+  quantity?: number;
 }
 
 export interface ConnectorDetails {

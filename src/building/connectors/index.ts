@@ -10,6 +10,7 @@ import type { BaseReactionPoint, BaseReactions, FoundationConnector } from '../c
 import { CATALOG_DISCLAIMER, CONNECTOR_CATALOG } from '@/data/connectors';
 import { comboDemands, strengthCombos, type ComboDemand } from './combos';
 import { designSteelBase, type BaseCase, type BasePlateDesign } from './steelBase';
+import { designClipAngleBearing, designWeldedBearing } from './trussBearing';
 import { NO_CATALOG, designWood, designTrussTie, sdcColumnIsSeismicCF, pointSets } from './wood';
 import type { ConnectorDesign, ConnectorDetails, ConnectorOptions, ConnectorRow, DirectionCheck, TrussBearing } from './types';
 
@@ -85,13 +86,26 @@ export function designConnectors(reactions: BaseReactions, trussBearings: TrussB
   const failures: string[] = [];
   let postCaps: ConnectorRow[] = [];
   const notes: string[] = [];
+  // A steel truss: its bearing connection is welded (steel beam) or a clip angle (wood wall), not a Simpson tie.
+  const steelTruss = !!opts.truss?.steel;
+  const trussRows = (): void => {
+    for (const b of trussBearings) {
+      const t = opts.truss!;
+      const d = opts.material === 'steel' ? designWeldedBearing(b, opts, t) : designClipAngleBearing(b, opts, t);
+      rows.push(d.row);
+      connectors.push(d.connector);
+      if (!d.row.ok) failures.push(`${d.row.location}: no connection covers the demand.`);
+    }
+    if (trussBearings.length > 0 && opts.material === 'steel') notes.push('Steel truss on a steel beam: bent steel tie plates (like a hurricane tie in steel) carry the uplift and fillet welds along the bottom chord carry the shear; no Simpson tie is used.');
+  };
 
   if (opts.material === 'wood') {
-    const w = designWood(reactions.points, reactions.lines, trussBearings, opts);
+    const w = designWood(reactions.points, reactions.lines, steelTruss ? [] : trussBearings, opts);
     rows.push(...w.rows);
     connectors.push(...w.connectors);
     postCaps = w.postCaps;
     failures.push(...w.failures);
+    if (steelTruss) trussRows();
   } else {
     const post = opts.steelPost ?? DEFAULT_POST;
     for (const pt of reactions.points) {
@@ -106,11 +120,12 @@ export function designConnectors(reactions: BaseReactions, trussBearings: TrussB
       if (!design.ok) failures.push(`${row.location}: ${design.rods.hef > 0 ? '' : `${NO_CATALOG} `}${design.failures[0] ?? ''}`);
     }
     // Sill anchorage of stud wall lines and the truss ties are the wood hardware even on a steel frame
-    const w = designWood([], reactions.lines, trussBearings, opts);
+    const w = designWood([], reactions.lines, steelTruss ? [] : trussBearings, opts);
     rows.push(...w.rows);
     connectors.push(...w.connectors);
     failures.push(...w.failures);
-    if (trussBearings.length > 0) notes.push('Truss ties are chosen from the wood catalog and assume a wood top plate nailed to the steel beam; the plate to steel beam connection is not designed here.');
+    if (steelTruss) trussRows();
+    else if (trussBearings.length > 0) notes.push('Truss ties are chosen from the wood catalog and assume a wood top plate nailed to the steel beam; the plate to steel beam connection is not designed here.');
   }
 
   notes.push(
@@ -121,6 +136,9 @@ export function designConnectors(reactions: BaseReactions, trussBearings: TrussB
   if (rows.some((r) => r.notes.some((n) => n.includes('0.86 used') || n.includes('x 0.86')))) notes.push('SPF/HF values not tabulated in the catalog were taken as the DF/SP value x 0.86 (flagged in the row notes).');
   if (failures.length > 0) notes.push(`${failures.length} location(s) have no catalog connector that covers the demand.`);
 
+  // Quantity of the truss connections: the trusses on a wall for each wall bearing row, both walls when one row stands for the building.
+  const nTruss = opts.truss?.count;
+  if (nTruss) for (const r of rows) if (r.role.startsWith('Truss t') && r.at.startsWith('truss')) r.quantity = nTruss * (trussBearings.length === 1 ? 2 : 1);
   const details: ConnectorDetails = { rows, basePlates, postCaps, options: opts, disclaimer: CATALOG_DISCLAIMER, failures };
   return { connectors, details, notes, ok: rows.every((r) => r.ok) };
 }

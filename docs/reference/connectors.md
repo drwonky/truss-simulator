@@ -63,10 +63,22 @@ MASA mudsill anchors (catalog allowables for uplift and F2, cracked concrete) ar
 
 The lightest tie or twist strap that carries the uplift and the lateral loads (F1, F2 by the wall direction of the bearing) with the combined-load rule is chosen. If no tie carries the lateral load alone, the lightest tie that carries the uplift is paired with the lightest clip (LTP4, A35) that carries the horizontal resultant; the label reads "tie + clip".
 
+The schedule row of a truss connection carries its quantity: the trusses on the wall for each wall bearing row (both walls when one row stands for the building), so a building with 21 trusses has 21 ties on each long wall.
+
+#### Steel truss
+
+The Simpson ties are wood hardware, so a steel truss gets its own connection (`src/building/connectors/trussBearing.ts`).
+
+- **Steel truss on a steel beam:** two bent steel tie plates per bearing, one on each side of the heel (a flat bar welded to the side face of the bottom chord, bent 90 degrees and welded to the inner face of the beam, a hurricane tie in steel), and fillet welds along both sides of the bottom chord on the beam top. The ties carry the whole uplift on their own (the chord welds are not counted on for it): per tie, plate tension yield and rupture (AISC 360-22 D2), the bend (Tu/phiTn + Tu e/phiMn with e = the plate thickness) and the fillet welds all around both legs (J2.4, 0.75 x 0.60 x 70 ksi x 0.7071 w). The chord welds carry the horizontal shear along and across the wall. The thinnest standard plate (3/16 to 3/8 in, 2 in wide, 3 in legs) that passes is chosen; weld sizes run from the J2.4 minimum to the J2.2b maximum, with a length of at least 4w. The beam wall under the weld is taken as not thicker than the chord wall. The tie plates also stiffen the chord walls at the bearing.
+- **Steel truss on a wood wall:** a clip angle L2x2x1/4 x 2 per bearing, a 1/2 in through bolt in the chord (shear and bearing, J3) and two 1/2 in lag screws into the wood (NDS 12.2 withdrawal with the load duration factor). The lateral load on the lags is not checked.
+- **Wood truss on a steel beam:** the Simpson tie, with the wood top plate nailed to the beam (the plate-to-beam connection is not designed).
+
+In the 3D view every connector is drawn where it is, in contact with the members it joins and not inside them: a hurricane tie is a thin galvanized plate on the side face of the bottom chord bent down onto the inner face of the beam or top plate, at every truss on both walls; the steel tie plates (steel colour) are on both faces with thin weld beads along the chord on the beam top; a clip angle is galvanized; a hold-down or strap is a plate on the inward side face of the post or stud; a post base is two side plates on the post; a base plate is under the post. Plate and strap sizes that the catalog data does not give (tie width 1.25 in, leg lengths, 18 gauge) are nominal drawing values.
+
 ## Assumptions and limits
 
 - The post-top connection (cap) is assumed to carry the same uplift and download as the base.
-- Truss ties on a steel frame assume a wood top plate nailed to the steel beam; the plate-to-beam connection is not designed.
+- Truss ties of a wood truss on a steel frame assume a wood top plate nailed to the steel beam; the plate-to-beam connection is not designed. A steel truss has the welded connection above.
 - Stem wall reinforcement, the footing design and the hold-down post and stud design (the post must carry the tension) are not checked here; the anchor embedment goes to the foundation design.
 - Special inspection and the installation requirements of the catalog (nail types, SDS screws, hole sizes) are in the notes of each row.
 - Simpson has no standard knee-brace or gusset hardware in the catalog sections used, so none is included.

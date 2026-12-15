@@ -103,7 +103,7 @@ export interface FoundationConnector {
   id: string;
   /** Where it is (matches a BaseReactionPoint id or a line id). */
   at: string;
-  kind: 'anchor-bolt' | 'holddown' | 'post-base' | 'base-plate' | 'strap' | 'truss-tie';
+  kind: 'anchor-bolt' | 'holddown' | 'post-base' | 'base-plate' | 'strap' | 'truss-tie' | 'weld' | 'clip-angle';
   /** e.g. 'Simpson HDU4-SDS2.5' or 'PL 3/4 x 10 x 10 A36, 4 F1554 Gr 36 3/4 in rods'. */
   label: string;
   /** Required embedment of anchors into the concrete, in (the footing must be at least this deep plus cover). */

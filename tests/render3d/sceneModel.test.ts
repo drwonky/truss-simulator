@@ -239,7 +239,10 @@ describe('scene model: extras from the building design', () => {
     expect(m.counts.connectors).toBe(1);
     expect(m.counts.connectorsSkipped).toBe(1);
     const c = byId(m.items, 'connector:c1');
-    expect(c.instances[0]!.position.slice(0, 2)).toEqual([10, 20]);
+    // A hold-down is a plate on the side face of the post at the reaction, not a box centred in it.
+    expect(c.instances[0]!.position[1]).toBe(20);
+    expect(Math.abs(c.instances[0]!.position[0] - 10)).toBeGreaterThan(1);
+    expect(c.color).toBe('galvanized');
   });
 
   it('draws knee braces as members, gussets and sheathing as plates', () => {
