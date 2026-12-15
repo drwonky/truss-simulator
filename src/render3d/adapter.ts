@@ -12,6 +12,7 @@ import { buildCutPieces, groupMembers } from '@/report/cuts';
 import { isSteelSection, parseSteelSection } from '@/steel';
 import { postBeamDims } from '@/building/wallPlane';
 import { DEFAULT_STUD } from './sceneModel';
+import type { SolarLayout } from '@/solar';
 import type { PostBeamSpec, RoofStrip, SceneInput, StudWallSpec, TrussPiece, TrussSpec } from './sceneModel';
 
 /** What the app feeds the 3D view after each recompute. */
@@ -21,6 +22,8 @@ export interface DesignFeed {
   walls: WallInput;
   /** The wall design (for the sizes of the beam and posts); null when there is none. */
   wallDesign: WallDesign | null;
+  /** The solar array layout (Solar tab) when it is on; the panels are drawn on its roof plane. */
+  solar?: SolarLayout | null;
 }
 
 /** Thickness of a member across the truss, in: the dressed lumber breadth, or the steel tube width. */
@@ -97,5 +100,6 @@ export function sceneInputFromDesign(feed: DesignFeed): SceneInput {
     building,
     truss: trussSpec(truss),
     ...(walls.option === 'stud' ? { stud: studSpec(walls) } : { postBeam: pbSpec }),
+    ...(feed.solar ? { solar: { layout: feed.solar } } : {}),
   };
 }

@@ -13,6 +13,7 @@
  *    placed the same way. A truss member is one profile, repeated along y by its instances.
  */
 import { DEFAULT_POST_BEAM_STEEL, DEFAULT_POST_BEAM_WOOD, wallThickness } from '@/building/wallPlane';
+import { solarItems, type SolarScene } from './solar';
 import type { BracingElement, BuildingGeometry, FoundationConnector, FootingShape, BaseReactions } from '@/building/contract';
 
 export type Vec3 = [number, number, number];
@@ -23,9 +24,9 @@ export interface Vec2 {
 }
 
 /** Toggle groups of the view. */
-export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'foundation' | 'bracing' | 'connectors' | 'ground';
+export type LayerKey = 'trusses' | 'walls' | 'wallSheathing' | 'roofSheathing' | 'foundation' | 'bracing' | 'connectors' | 'ground' | 'solar';
 /** Colour families: warm wood tones for lumber, grey-blue for steel, grey for concrete. */
-export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'plate' | 'ground';
+export type ColorKey = 'chord' | 'web' | 'wall' | 'post' | 'beam' | 'steel' | 'sheathing' | 'roof' | 'concrete' | 'connector' | 'brace' | 'plate' | 'ground' | 'solarGlass' | 'solarFrame';
 
 export interface SceneInstance {
   position: Vec3;
@@ -53,6 +54,8 @@ export interface SceneItem {
   translucent?: boolean;
   /** Draw outline edges (default true). */
   edges?: boolean;
+  /** Solar glass: the cell grid drawn on the top face, cells along local x and local y. */
+  cells?: { x: number; y: number };
 }
 
 export interface SceneCounts {
@@ -65,6 +68,8 @@ export interface SceneCounts {
   connectors: number;
   /** Connectors that could not be placed (no matching base reaction). */
   connectorsSkipped: number;
+  /** Solar panels drawn (only with a solar array). */
+  panels?: number;
 }
 
 export interface SceneModel {
@@ -155,6 +160,8 @@ export interface SceneInput {
   postBeam?: PostBeamSpec;
   /** Foundation, bracing and connectors; the footings default to placeholders under the walls and posts. */
   extras?: BuildingExtras;
+  /** The solar array on the roof (Solar tab); absent: none. */
+  solar?: SolarScene;
 }
 
 /* ------------------------------------------------------------------ */
@@ -384,6 +391,13 @@ export function buildSceneModel(input: SceneInput): SceneModel {
     ];
     items.push({ id: `roof:${i}`, kind: 'extrude', layer: 'roofSheathing', color: 'roof', profile, depth: b.length, instances: [at(0, b.length / 2, 0, TRUSS_FRAME)], translucent: true, edges: false });
   });
+
+  // Solar panels on the chosen roof plane (render3d/solar.ts).
+  if (input.solar) {
+    const sol = solarItems(input.solar, toLocal, quatFromBasis);
+    items.push(...sol.items);
+    counts.panels = sol.count;
+  }
 
   /* Walls. */
   const ex = input.extras ?? {};

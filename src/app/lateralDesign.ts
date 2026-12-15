@@ -18,6 +18,7 @@ import {
 } from '@/loads';
 import type { LoadCase, TrussModel } from '@/model/types';
 import { defaultParams, getTemplate, type TemplateParams } from '@/templates';
+import { SOLAR_LOAD_ID, solarWeightLb, type SolarInput } from '@/solar';
 
 export interface LateralResolved {
   geometry: BuildingGeometry;
@@ -26,7 +27,7 @@ export interface LateralResolved {
 }
 
 /** Seismic weights from the loads input (TCDL and BCDL on the plan, flat roof snow) and the walls input (wall weight; post and beam uses the stud wall weight default). */
-export function seismicWeightsOf(loads: LoadInput[], walls: WallInput): SeismicWeights {
+export function seismicWeightsOf(loads: LoadInput[], walls: WallInput, solarLb = 0): SeismicWeights {
   let roofDeadPsf = 0;
   let flatSnowPsf = 0;
   for (const l of loads) {
@@ -34,7 +35,7 @@ export function seismicWeightsOf(loads: LoadInput[], walls: WallInput): SeismicW
     else if (l.type === 'snow') flatSnowPsf = Math.max(flatSnowPsf, l.calc ? computeSnow(l.calc, 0).pf : l.psf);
   }
   const wallWeightPsf = walls.option === 'stud' ? walls.stud.wallWeightPsf : defaultWallInput().stud.wallWeightPsf;
-  return { roofDeadPsf, wallWeightPsf, flatSnowPsf };
+  return { roofDeadPsf, wallWeightPsf, flatSnowPsf, ...(solarLb > 0 ? { solarLb } : {}) };
 }
 
 /** Parameters of a template filled with the defaults (the explicit set the form shows). */
@@ -51,6 +52,8 @@ export interface LateralDesignInput {
   loads: LoadInput[];
   walls?: WallInput;
   lateral?: LateralInput;
+  /** The solar array: its weight (panels and racking) is added to the seismic weight. */
+  solar?: SolarInput;
 }
 
 /** Geometry, weights and the demand of the switched-on loads; null when `lateral` is absent. */
@@ -60,7 +63,7 @@ export function resolveLateral(truss: TrussModel, input: LateralDesignInput): La
   if (!params) return null;
   const walls = input.walls ?? defaultWallInput();
   const geometry = buildingGeometry(truss, params, walls);
-  const weights = seismicWeightsOf(input.loads, walls);
+  const weights = seismicWeightsOf(input.loads.filter((l) => l.id !== SOLAR_LOAD_ID), walls, solarWeightLb(truss, input.solar, walls));
   const wallMemberSpacingIn = walls.option === 'stud' ? walls.stud.spacing : walls.postBeam.postSpacing;
   return { geometry, weights, demand: lateralDemand(geometry, input.lateral, weights, { wallMemberSpacingIn }) };
 }

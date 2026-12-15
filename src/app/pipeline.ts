@@ -10,6 +10,7 @@ import { getTemplate } from '@/templates';
 import { checkBearing, checkDeflection, checkMembers, checkPlates } from '@/design';
 import { AUTO_ROLES, autoSettings, selectLumber, type AutoChoice, type AutoLumberResult, type AutoRole, type Evaluation } from './autoLumber';
 import type { TemplateParams } from '@/templates';
+import { withSolarLoad, type SolarInput } from '@/solar';
 
 export interface PipelineInput {
   templateId: string;
@@ -31,6 +32,8 @@ export interface PipelineInput {
   walls?: WallInput;
   /** Wind and seismic (ASCE 7-22, the Loads tab). Absent or off: no W or E cases and no wind or seismic combinations. */
   lateral?: LateralInput;
+  /** The solar array of the Solar tab; when on, its weight is a dead load on the top chord over the array (the `walls` input gives the building length). */
+  solar?: SolarInput;
 }
 
 export type PipelineOutput =
@@ -179,8 +182,17 @@ function autoSelect(input: PipelineInput): AutoLumberResult | null {
   return result;
 }
 
+/** The input with the array's dead load among the loads (the input itself when solar is off). */
+function withSolar(input: PipelineInput): PipelineInput {
+  if (!input.solar?.enabled) return input;
+  const prep = prepare(input);
+  if ('error' in prep) return input;
+  return { ...input, loads: withSolarLoad(input.loads, prep.truss, input.solar, input.walls) };
+}
+
 /** Template + parameters + load inputs -> built truss and a full analysis run. Pure. */
-export function runPipeline(input: PipelineInput): PipelineOutput {
+export function runPipeline(raw: PipelineInput): PipelineOutput {
+  const input = withSolar(raw);
   const auto = autoSelect(input);
   if (!auto) return runFull(input);
   const resolved = auto.error ? input : { ...input, params: withChoice(input.params, auto.chosen) };

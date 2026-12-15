@@ -12,3 +12,4 @@ export * from './reportButtons';
 export * from './designsPanel';
 export * from './autoLumberView';
 export * from './lateralView';
+export * from './solarPanel';

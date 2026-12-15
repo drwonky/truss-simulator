@@ -49,6 +49,8 @@ export interface SeismicWeights {
   wallWeightPsf: number;
   /** Flat roof snow load pf, psf (0 when there is no snow load). 20% of it counts when it is over 30 psf. */
   flatSnowPsf: number;
+  /** Weight of the solar array (panels and racking), lb; counts as roof dead load. */
+  solarLb?: number;
 }
 
 /** Table 1.5-2 seismic importance factor Ie. */
@@ -130,6 +132,8 @@ export interface SeismicWeightBreakdown {
   roofLb: number;
   wallsLb: number;
   snowLb: number;
+  /** Solar array weight, lb (0 without solar). */
+  solarLb: number;
   planAreaFt2: number;
 }
 
@@ -140,11 +144,12 @@ export function seismicWeight(g: BuildingGeometry, w: SeismicWeights): SeismicWe
   const eave = g.eaveHeight / 12;
   const rise = (g.ridgeHeight - g.eaveHeight) / 12;
   const plan = ((g.span + g.overhangLeft + g.overhangRight) / 12) * length;
-  const roofLb = w.roofDeadPsf * plan;
+  const solarLb = w.solarLb ?? 0;
+  const roofLb = w.roofDeadPsf * plan + solarLb;
   // All four walls to the eave, half of that goes to the roof level; the gable triangles above the eave belong wholly to it.
   const wallsLb = w.wallWeightPsf * (0.5 * 2 * (span + length) * eave + 2 * 0.5 * span * rise);
   const snowLb = w.flatSnowPsf > 30 ? 0.2 * w.flatSnowPsf * plan : 0;
-  return { roofLb, wallsLb, snowLb, planAreaFt2: plan };
+  return { roofLb, wallsLb, snowLb, solarLb, planAreaFt2: plan };
 }
 
 export interface SeismicDemandDetail extends SeismicDemand {
@@ -162,7 +167,7 @@ export function seismicDemand(g: BuildingGeometry, input: SeismicInput, weights:
   const hn = (g.eaveHeight + g.ridgeHeight) / 2 / 12;
   const notes = [
     `ASCE 7-22 equivalent lateral force procedure, two-period spectrum: SDS = ${input.SDS} g and SD1 = ${input.SD1} g are entered (ASCE 7 Hazard Tool, ${HAZARD_TOOL_URL}). Ie ${Ie} (risk category ${input.riskCategory}), seismic design category ${sdc}.`,
-    `W = roof dead load ${Math.round(breakdown.roofLb)} lb + half the wall weight ${Math.round(breakdown.wallsLb)} lb${breakdown.snowLb > 0 ? ` + 20% of the flat roof snow load ${Math.round(breakdown.snowLb)} lb` : ' (no snow: the flat roof snow load is not over 30 psf)'} = ${Math.round(weight)} lb (12.7.2).`,
+    `W = roof dead load ${Math.round(breakdown.roofLb)} lb${breakdown.solarLb > 0 ? ` (including ${Math.round(breakdown.solarLb)} lb of solar panels and racking)` : ''} + half the wall weight ${Math.round(breakdown.wallsLb)} lb${breakdown.snowLb > 0 ? ` + 20% of the flat roof snow load ${Math.round(breakdown.snowLb)} lb` : ' (no snow: the flat roof snow load is not over 30 psf)'} = ${Math.round(weight)} lb (12.7.2).`,
     `Ta = Ct hn^x uses hn = ${hn.toFixed(1)} ft, the average height of the roof (Section 11.2: for sloped roofs the structural height is measured to the average roof height).`,
     'The redundancy factor rho, the overstrength factor Omega0 and the response modification coefficient R belong to the lateral force-resisting system. Vertical seismic effect Ev = 0.2 SDS D acts on the trusses; the horizontal seismic force is in the plane of the walls, not of the truss, and is not applied to the truss analysis.',
   ];

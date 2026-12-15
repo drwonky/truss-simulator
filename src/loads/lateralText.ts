@@ -57,7 +57,7 @@ export function seismicResultRows(d: SeismicDemandDetail): TextRow[] {
   const rows: TextRow[] = [
     { label: 'Seismic design category', value: d.sdc },
     { label: 'Importance factor Ie', value: f(d.Ie, 2) },
-    { label: 'Seismic weight W', value: `${lb(d.weight)} (roof ${lb(d.breakdown.roofLb)}, walls ${lb(d.breakdown.wallsLb)}${d.breakdown.snowLb > 0 ? `, snow ${lb(d.breakdown.snowLb)}` : ''})` },
+    { label: 'Seismic weight W', value: `${lb(d.weight)} (roof ${lb(d.breakdown.roofLb)}${d.breakdown.solarLb > 0 ? `, of it solar ${lb(d.breakdown.solarLb)}` : ''}, walls ${lb(d.breakdown.wallsLb)}${d.breakdown.snowLb > 0 ? `, snow ${lb(d.breakdown.snowLb)}` : ''})` },
     { label: `Approximate period Ta (hn ${f(d.hn)} ft)`, value: `wood / other ${f(d.Ta('wood'), 3)} s; steel moment ${f(d.Ta('steel-moment'), 3)} s; steel braced ${f(d.Ta('steel-braced'), 3)} s` },
   ];
   for (const r of TYPICAL_R) {

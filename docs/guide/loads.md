@@ -70,6 +70,10 @@ On the truss only the **vertical seismic effect** Ev = 0.2 SDS D acts (the case 
 
 The equations and table values, with their sources and what is not verified, are in the [wind and seismic reference](/reference/wind-seismic). The report lists the inputs and the demand in a "Wind and seismic loads" block of the design inputs, and the design JSON carries the `lateral` input.
 
+## Solar panels
+
+Rooftop solar panels are entered in the [Solar tab](/guide/solar), not here. Their weight and the racking are a dead load on the top chord over the array only (a partial dead load that combines with D in every combination); the Loads tab shows it under the load list (psf over the array, the psf over the whole roof, and the load per truss) so you can see what was added. The older "Solar (area)" and "Solar (points)" loads of the Add load menu are still there for a hand-entered load; do not enter the same panels twice.
+
 ## Limits
 
 Drift against taller roofs, sliding snow and ponding are not modelled. Wind overhang pressures, parapets, torsional wind cases and the design of the lateral force-resisting system are not computed. See [Limitations](limitations.md).

@@ -104,6 +104,8 @@ export type LoadInput =
   | { id: string; type: 'atticLive'; psf: number; range: XRange }
   | { id: string; type: 'solarArea'; psf: number; range: XRange }
   | { id: string; type: 'solarPoints'; lbEach: number; xs: number[] }
+  /** The array of the Solar tab on one roof plane: psf of roof surface along the slope over the horizontal range (dead load). Derived by the pipeline, never entered in the Loads tab. */
+  | { id: string; type: 'solar'; psf: number; range: XRange }
   | {
       id: string;
       type: 'custom';

@@ -32,6 +32,7 @@ export function reportToObject(report: Report, input: ReportInput): Record<strin
       walls: input.walls ?? null,
       lateral: input.lateral ?? null,
       foundation: input.foundation ?? null,
+      solar: input.solar ?? null,
     },
     // Automatic lumber selection: settings (target CSI, pool, species), the choice per role and why each stopped there.
     autoLumber,
