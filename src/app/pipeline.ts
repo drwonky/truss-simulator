@@ -132,7 +132,7 @@ function evaluateChoice(input: PipelineInput, target: number, choice: AutoChoice
     const ev: Evaluation = {
       roles,
       bearing: worstB
-        ? { ratio: worstB.ratio, text: `bearing at joint ${worstB.point ?? worstB.node} is at ${Math.round(worstB.ratio * 100)}% of the allowed ${Math.round(worstB.allowable)} psi` }
+        ? { ratio: worstB.ratio, text: `bearing at joint ${worstB.point ?? worstB.node} is at ${Math.round(worstB.ratio * 100)}% of the allowed ${Math.round(worstB.limit.allowable)} ${worstB.limit.unit}` }
         : { ratio: 0, text: '' },
       deflection: worstD
         ? { ratio: worstD.utilization, text: `${worstD.kind} load deflection is L/${Math.round(worstD.ratio)} against the L/${worstD.limit} limit` }

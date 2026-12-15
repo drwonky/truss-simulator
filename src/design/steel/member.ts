@@ -17,7 +17,7 @@
  *  B4.2 design wall thickness 0.93 t (ERW), flat widths b = B - 3t, h = H - 3t (section.ts)
  *
  * Not applied: second-order analysis beyond a B1 amplifier (Cm = 1, the conservative value, alpha = 1.6),
- * out-of-plane bending, torsion, fatigue, local concentrated loads on members.
+ * out-of-plane bending, torsion, fatigue (the concentrated reaction on the chord walls at a support is in ./bearing.ts).
  */
 import { STEEL_E, type SteelGrade } from '@/steel/grades';
 import type { HssSection } from '@/steel/section';

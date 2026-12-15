@@ -50,6 +50,19 @@ describe('checks panel', () => {
     expect(host.querySelector('.ui-checks-help')!.textContent).toContain('CSI');
   });
 
+  it('steel chord on a steel beam: the bearing table lists the tube wall limit states with units and the AISC section', () => {
+    const loads = defaultLoadInputs().map((l) => (l.type === 'snow' ? { ...l, psf: 30 } : l));
+    const params = { material: 'steel', span: 252, topChordSteelSize: '2x2', topChordSteelWall: '0.12', bottomChordSteelSize: '1x2', bottomChordSteelWall: '0.065', bearingWidth: 2, heelHeight: 2 };
+    const p = createChecksPanel(host);
+    p.update(checks({ templateId: 'dual-pitch', params, loads }, { support: { kind: 'steel-beam', label: 'steel' } }));
+    const rows = [...host.querySelectorAll('table[aria-label="Bearing at supports"] tbody tr')].map((r) => r.textContent!);
+    expect(rows).toHaveLength(6); // three limit states at each of the two supports
+    expect(rows[0]).toMatch(/side wall local yielding.*AISC 360-22 J10\.2.* lb.* lb/);
+    expect(rows.some((r) => /compression buckling.*J10\.5/.test(r))).toBe(true);
+    expect(rows.join('')).not.toMatch(/crush/);
+    expect([...host.querySelectorAll('.ui-hint')].map((h) => h.textContent).join(' ')).toMatch(/steel on steel does not crush/);
+  });
+
   it('failing truss: FAILS banner in plain language, failing rows marked', () => {
     const p = createChecksPanel(host);
     p.update(checks({ params: {}, loads: defaultLoadInputs().map((l) => (l.type === 'snow' ? { ...l, psf: 45 } : l)) }));

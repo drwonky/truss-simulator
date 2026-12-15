@@ -15,7 +15,7 @@ import { DEFAULT_HEEL_ROTATIONAL_STIFFNESS } from '@/analysis';
 import type { HeelFixity, TrussModel } from '@/model/types';
 import type { AnalysisRun } from '@/analysis/types';
 import { DEFAULT_BOLT_SPEC, type BoltSpec, type ConnectionChoice } from '@/design/types';
-import { runChecks, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
+import { runChecks, walls as wallsDesign, DEFAULT_STEEL_JOINT_SPEC, type DoublerMode, type SteelJointSpec } from '@/design';
 import { PLATE_GRADES } from '@/steel';
 import { renderAutoLumber, renderLateralDesign, createChecksPanel, createDesignsPanel, createFailureSequence, createJointTable, createSteelJointTable, createLegend, createLoadsPanel, createReportButtons, createResultsTable, createSchemaForm, createVizControls, createWallsPanel, DEFAULT_CHECKS_SETTINGS } from '@/ui';
 import { DEFAULT_ROOF_COVERING, normalizeRoofCovering, type RoofCoveringInput } from '@/render3d/roofCovering';
@@ -279,7 +279,7 @@ function setupApp(panels: Record<TabName, HTMLElement>, show: (patch: ViewPatch)
     failures.update(out.ok ? out.progressive : null, out.truss ?? null);
     table.update(out.ok ? out.run : null);
     checksPanel.update(
-      out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), ...(out.joints ? { bolted: out.joints } : {}), ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}) }) : null,
+      out.ok ? runChecks(out.run, out.truss, { ...checksPanel.getSettings(), support: wallsDesign.bearingSupportOf(out.run, out.truss, wallsPanel.getInput()), ...(out.joints ? { bolted: out.joints } : {}), ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}) }) : null,
       out.auto,
     );
     showAuto(out.auto);

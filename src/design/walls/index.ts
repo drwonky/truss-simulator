@@ -4,8 +4,8 @@
  */
 import type { AnalysisRun } from '@/analysis/types';
 import type { TrussModel } from '@/model/types';
-import { getWallDesignData } from '@/data';
-import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design/service';
+import { getLumber, getLumberValues, getWallDesignData } from '@/data';
+import { ASSUMED_SUPPORT, DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT, type BearingSupport } from '@/design/service';
 import { beamName, type BeamStyle } from './beams';
 import { trimNumber, withThousands } from '@/units';
 import { mostLoadedWall, wallLoads } from './loads';
@@ -270,4 +270,26 @@ export function withBuiltAssembly(d: WallDesign, input: WallInput, built: BuiltS
 /** The post only: `withBuiltAssembly` without a beam (the older name). */
 export function withBuiltPost(d: WallDesign, input: WallInput, built: { section: string; gravityLabel: string }, windPressurePsf?: number | null): WallDesign {
   return withBuiltAssembly(d, input, built, windPressurePsf);
+}
+
+/**
+ * What the truss rests on, for the bearing check (checkBearing): the top plate of a stud wall (the wall lumber's own
+ * Fc,perp), the wood beam of a post and beam wall (the section the wall design recommends: sawn, LVL or glulam Fc,perp), or
+ * a steel beam. The wall is designed for this input (without wind: wind does not change the beam). When the wall design finds no
+ * beam, or the lumber is unknown, the assumed SPF No. 2 plate is returned.
+ */
+export function bearingSupportOf(run: AnalysisRun, truss: TrussModel, input: WallInput): BearingSupport {
+  try {
+    if (input.option === 'stud') {
+      const rec = getLumber(input.stud.lumber);
+      const width = Number(input.stud.size.split('x')[1]) || 4;
+      const FcPerp = getLumberValues(input.stud.lumber, width).Fc_perp;
+      return FcPerp ? { kind: 'plate', label: `${rec.species} ${rec.grade}`, FcPerp } : ASSUMED_SUPPORT;
+    }
+    if (input.postBeam.system === 'steel') return { kind: 'steel-beam', label: 'steel' };
+    const beam = designWall(run, truss, input).postBeam?.recommended?.beam;
+    return beam && beam.FcPerp > 0 ? { kind: 'wood-beam', label: beam.label, FcPerp: beam.FcPerp, cb: beam.Cb, width: beam.b } : ASSUMED_SUPPORT;
+  } catch {
+    return ASSUMED_SUPPORT;
+  }
 }

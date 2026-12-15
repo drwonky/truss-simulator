@@ -10,7 +10,7 @@
 import type { AutoLumberResult } from '@/app/autoLumber';
 import { renderAutoLumber } from './autoLumberView';
 import type { Checks, MemberCheck } from '@/design';
-import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT } from '@/design';
+import { DEFAULT_LIVE_LIMIT, DEFAULT_TOTAL_LIMIT, describeBearingSupport } from '@/design';
 import { trimNumber, withThousands } from '@/units';
 import { memberSizeLabel } from '@/data/lumberLabel';
 import { ROLE_LABEL } from './csv';
@@ -295,19 +295,30 @@ export function createChecksPanel(container: HTMLElement, opts: ChecksPanelOptio
     const { wrap, body } = table('Bearing at supports', [
       { text: 'Point' },
       { text: 'Reaction (lb)', numeric: true },
-      { text: 'Bearing stress (psi)', numeric: true },
-      { text: 'Allowed (psi)', numeric: true },
+      { text: 'Limit state' },
+      { text: 'Source' },
+      { text: 'Demand', numeric: true },
+      { text: 'Allowed', numeric: true },
       { text: 'Use', numeric: true },
       { text: 'Result' },
     ]);
+    const amount = (v: number, unit: string): string => (Number.isFinite(v) ? `${n0(v)} ${unit}` : '∞');
     for (const b of c.bearing) {
-      const tr = el('tr', { 'data-node': b.node, class: b.ok ? '' : 'fails' });
-      [String(b.point ?? b.node), n0(b.reaction), n0(b.stress), n0(b.allowable), pctText(b.ratio), resultText(b.ok)].forEach((t, i) =>
-        tr.append(el('td', { class: i >= 1 && i <= 4 ? 'num' : '' }, t)),
-      );
-      body.append(tr);
+      b.limits.forEach((l, i) => {
+        const tr = el('tr', { 'data-node': b.node, class: l.ok ? '' : 'fails' });
+        const cells = [i === 0 ? String(b.point ?? b.node) : '', i === 0 ? n0(b.reaction) : '', `${l.name}: ${l.material}`, l.ref, amount(l.demand, l.unit), amount(l.allowable, l.unit), pctText(l.ratio), resultText(l.ok)];
+        cells.forEach((t, k) => tr.append(el('td', { class: k === 1 || (k >= 4 && k <= 6) ? 'num' : '' }, t)));
+        body.append(tr);
+      });
     }
-    const hint = c.bearing.some((b) => b.uplift > 0) ? 'A support that lifts needs a truss tie (uplift is not a bearing check; the tie is chosen in the Foundation tab).' : `Bearing length ${trimNumber(c.options.bearingWidth, 2)} in (the template's Bearing (wall plate) width), compression perpendicular to grain (NDS 3.10).`;
+    const steel = c.bearing.some((b) => b.truss === 'steel');
+    const support = c.bearingSupport;
+    const on = `The truss is checked on ${describeBearingSupport(support)}${support.kind === 'plate' && support.assumed ? ' (the wall is chosen in Walls & Beams)' : ''}.`;
+    const how = steel
+      ? `Bearing length ${trimNumber(c.options.bearingWidth, 2)} in (the template's Bearing (wall plate) width). The tube walls: web local yielding, crippling and buckling under the reaction (AISC 360-22 J10, HSS side walls, Omega); ${support.kind === 'steel-beam' ? 'steel on steel does not crush, and the beam web under the truss is checked in Walls & Beams (J10).' : 'the wood under the tube: compression perpendicular to grain (NDS 3.10).'}`
+      : `Bearing length ${trimNumber(c.options.bearingWidth, 2)} in (the template's Bearing (wall plate) width), compression perpendicular to grain (NDS 3.10). The wall plate or beam under the truss is checked in Walls & Beams.`;
+    const lift = c.bearing.some((b) => b.uplift > 0) ? 'A support that lifts needs a truss tie (uplift is not a bearing check; the tie is chosen in the Foundation tab). ' : '';
+    const hint = `${lift}${how} ${on}`;
     return [el('h4', { class: 'ui-heading' }, 'Supports (bearing)'), wrap, el('p', { class: 'ui-hint' }, hint)];
   }
 

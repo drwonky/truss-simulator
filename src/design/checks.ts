@@ -16,12 +16,14 @@ import { checkSteelJoints, hasWeldedJoints, DEFAULT_STEEL_JOINT_SPEC, type Steel
 import { checkMembers, type MemberCheck, type MemberChecks, type MemberMode } from './member';
 import { checkPlates, type PlateChecks, type PlateJointCheck, type PlateSize } from './plates';
 import {
+  ASSUMED_SUPPORT,
   checkBearing,
   checkDeflection,
   DEFAULT_BEARING_WIDTH,
   DEFAULT_LIVE_LIMIT,
   DEFAULT_TOTAL_LIMIT,
   type BearingCheck,
+  type BearingSupport,
   type DeflectionCheck,
 } from './service';
 import type { BoltSpec, JointChecks } from './types';
@@ -36,6 +38,11 @@ export interface ChecksOptions {
    * template's "Bearing (wall plate) width", the one value that also locates the reaction).
    */
   bearingWidth?: number;
+  /**
+   * What the truss rests on (`walls.bearingSupportOf`): the wall's top plate, a wood beam or a steel beam. Default: an
+   * assumed SPF No. 2 wall plate, and the messages say it is assumed.
+   */
+  support?: BearingSupport;
   /** Plate quality control factor Cq (default from the data). */
   Cq?: number;
   /** Plate sizes by joint node (default: sized automatically). */
@@ -103,6 +110,8 @@ export interface Checks {
   /** The bolted joints as table rows, in truss joint order. */
   boltedRows: BoltedJointRow[];
   bearing: BearingCheck[];
+  /** What the bearing was checked on (assumed when the wall was not given). */
+  bearingSupport: BearingSupport;
   deflection: DeflectionCheck;
   summary: ChecksSummary;
   options: Required<Pick<ChecksOptions, 'liveLimit' | 'totalLimit' | 'bearingWidth'>>;
@@ -140,8 +149,33 @@ function describePlate(p: PlateJointCheck): string {
   return `Joint ${p.point ?? p.node}: the truss plate is overloaded to ${pct(p.ratio)} of its capacity (${p.mode}) under ${p.combo}, ${tail}`;
 }
 
-function describeBearing(b: BearingCheck): string {
-  return `Bearing at joint ${b.point ?? b.node} crushes the wood: ${psi(b.stress)} against ${psi(b.allowable)} allowed (${num(b.length, 1)} in bearing). Use a longer bearing`;
+const lbText = (v: number): string => `${Math.round(v).toLocaleString('en-US')} lb`;
+
+/** Words for the support the bearing was checked on, for the headline of the report and the panel. */
+export function describeBearingSupport(s: BearingSupport): string {
+  if (s.kind === 'plate') return `${s.assumed ? 'an assumed ' : 'the '}${s.label} wall top plate`;
+  return `the ${s.label} beam`;
+}
+
+/**
+ * Plain-language description of the governing bearing failure at one or more supports (points joined by 'and'): names the
+ * limit state, the material and the code section, with the fix that applies.
+ */
+export function describeBearing(b: BearingCheck, points: (number | string)[] = [b.point ?? b.node]): string {
+  const l = b.limit;
+  const where = points.length > 1 ? `joints ${points.slice(0, -1).join(', ')} and ${points[points.length - 1]}` : `joint ${points[0]}`;
+  const bearing = `${num(b.length, 1)} in bearing`;
+  if (l.unit === 'lb') {
+    return `Bearing at ${where}: ${l.name} (${l.ref}): ${lbText(l.demand)} reaction against ${lbText(l.allowable)} allowed (${l.material}; ${bearing}). ${l.id === 'wall-buckling' ? 'A longer bearing does not raise this limit: put a stiffener or cap plate in the tube under the load, or use a heavier chord wall' : 'Use a longer bearing, a bearing plate or stiffener (cap plate) under the chord, or a heavier chord wall'}`;
+  }
+  const verb = l.id === 'chord-crushing' ? 'crushes the bottom chord' : l.id === 'plate-crushing' ? 'crushes the wall top plate' : 'crushes the wood beam';
+  const numbers = `${psi(l.demand)} against ${psi(l.allowable)} allowed (${l.detail}; ${bearing})`;
+  if (l.id === 'chord-crushing') return `Bearing at ${where} ${verb} (${l.material}): ${numbers}. Use a longer bearing or a stronger bottom chord grade`;
+  if (l.id === 'plate-crushing') {
+    const assumed = b.supportAssumed ? ' The wall plate is assumed (no wall is chosen): set the wall in Walls & Beams.' : '';
+    return `Bearing at ${where} ${verb} (${l.material}): ${numbers}.${assumed} Use a longer bearing, a bearing plate under the chord, or a stronger plate grade`;
+  }
+  return `Bearing at ${where} ${verb} (${l.material}): ${numbers}. Use a longer bearing, a bearing plate under the chord, or a wider beam`;
 }
 
 /** Runs every check of a pipeline result. */
@@ -152,7 +186,7 @@ export function runChecks(
 ): Checks {
   const liveLimit = opts.liveLimit ?? DEFAULT_LIVE_LIMIT;
   const totalLimit = opts.totalLimit ?? DEFAULT_TOTAL_LIMIT;
-  const bearing = checkBearing(run, truss, opts.bearingWidth);
+  const bearing = checkBearing(run, truss, opts.bearingWidth, opts.support);
   // One number for display: the override, else the widest support (they are all equal for a template).
   const bearingWidth = opts.bearingWidth ?? (Math.max(0, ...truss.supports.map((s) => s.bearingWidth)) || DEFAULT_BEARING_WIDTH);
   const members = checkMembers(run, truss);
@@ -215,7 +249,18 @@ export function runChecks(
   for (const m of members.envelope) {
     for (const a of m.steel?.advisories ?? []) notices.push(`${m.name}: ${a}`);
   }
-  for (const b of bearing) if (!b.ok) issues.push({ kind: 'bearing', ratio: b.ratio, text: describeBearing(b) });
+  // Supports that fail the same way (the two ends of a symmetric truss) are one problem.
+  const failing = new Map<string, { first: BearingCheck; points: (number | string)[]; ratio: number }>();
+  for (const b of bearing) {
+    if (b.ok) continue;
+    const key = describeBearing(b, ['@']);
+    const g = failing.get(key);
+    if (g) {
+      g.points.push(b.point ?? b.node);
+      g.ratio = Math.max(g.ratio, b.ratio);
+    } else failing.set(key, { first: b, points: [b.point ?? b.node], ratio: b.ratio });
+  }
+  for (const g of failing.values()) issues.push({ kind: 'bearing', ratio: g.ratio, text: describeBearing(g.first, g.points.sort((a, c) => Number(a) - Number(c))) });
   for (const d of [deflection.live, deflection.total]) {
     if (!d || d.ok) continue;
     const what = d.kind === 'live' ? 'Live load' : 'Total load';
@@ -248,6 +293,7 @@ export function runChecks(
     steelJoints,
     boltedRows,
     bearing,
+    bearingSupport: opts.support ?? ASSUMED_SUPPORT,
     deflection,
     options: { liveLimit, totalLimit, bearingWidth },
     summary: {

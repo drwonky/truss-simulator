@@ -14,7 +14,7 @@ If several things fail, the worst is named and the rest are listed under it. Und
 
 - **Members.** One row per board: name (C2-3, W1-7: the numbers are the panel points on the canvas), type, size, the load that governs it, the largest stresses, the **CSI** and the check that sets it. Click a column to sort. Click a row to select the member: it is highlighted on the canvas and in the Results table.
 - **Joints.** With truss plates, each joint shows the plate the program picked (the smallest standard MT20 size that holds), the load and check that govern it, and its **Use**. With bolted joints, the bolt results are shown.
-- **Supports (bearing).** The pressure of the truss on the wall under each support.
+- **Supports (bearing).** One row per limit state under each support, with the demand and the allowable in their own units and the code section. A wood truss: the bottom chord crushing (psi). A steel truss: the side walls of the tube under the reaction (yielding, crippling and buckling, in lb, AISC 360-22 J10) and, when the wall is a stud wall or a wood beam, the wood plate or beam crushing (psi, with the wall's own lumber). On a steel beam nothing crushes. The support is the one chosen in Walls & Beams (an SPF No. 2 plate is assumed until a wall is chosen, and the message says so).
 - **Deflection.** Live load alone and total load, as L/n ratios against the limits.
 
 ## Settings

@@ -68,7 +68,9 @@ fv = 1.5 V / A against Fv' (NDS 3.4.2), largest |V| along the member.
 
 Every solved combination is checked; each member shows the combination with the highest use (the envelope). CD differs by combination, so a lighter load with a larger CD can govern.
 
-## Bearing (NDS 3.10)
+## Bearing (NDS 3.10, AISC 360-22 J10)
+
+What is checked depends on the material of the truss and on what it rests on (`BearingSupport`, chosen by the Walls & Beams tab; an assumed SPF No. 2 wall plate when no wall is given). **Wood truss:** the bottom chord, as below, whatever the support. **Steel truss:** the HSS side walls under the reaction (AISC 360-22 J10.2, J10.3, J10.5) and, on a stud wall or a wood beam, the wood under the tube (Fc,perp of the plate's lumber or the beam, Cb for the tube width); on a steel beam only the tube walls (steel on steel does not crush). See [Steel checks](steel-checks.md#bearing-of-the-tube-on-its-support). Supports that fail in the same way (the two ends of a symmetric truss) are one problem in the headline. The rest of this section is the wood bottom chord.
 
 fc,perp = R / (b lb) with R the largest downward reaction of any combination, b the bottom chord thickness (1.5 in) and lb the bearing length, which is the template's Bearing (wall plate) width (default 3.5 in; `supports[].bearingWidth`, with an optional override in the checks options). Cb = (lb + 0.375)/lb for lb < 6 in applies only where the bottom chord runs on through the support (bearing at least 3 in from a member end, NDS 3.10.4). At a heel the board ends within the wall plate, so Cb = 1: the heel stub (heel joint to bearing node) is part of the end of the board and does not count as the chord running on.
 

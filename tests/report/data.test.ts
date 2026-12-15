@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { runPipeline } from '@/app';
 import { defaultLoadInputs } from '@/loads';
 import { builtInTemplates, defaultParams, getTemplate } from '@/templates';
-import { runChecks } from '@/design';
+import { runChecks, walls } from '@/design';
+import { defaultWallInput } from '@/design/walls';
 import { buildReport, reportFileName, type ReportInput } from '@/report/data';
 import { reportToJson, reportToObject } from '@/report/json';
 import { riseToAngle } from '@/units';
@@ -108,13 +109,26 @@ describe('buildReport', () => {
     expect(obj.analysis.snowUnbalanced[0]!.heavyLeft.pg).toBeCloseTo(32.4675, 3);
   });
 
+  it('steel truss report: bearing rows per limit state with the AISC J10 source, and the support the wall design gives', () => {
+    const params = { material: 'steel', span: 252, topChordSteelSize: '2x2', topChordSteelWall: '0.12', bottomChordSteelSize: '1x2', bottomChordSteelWall: '0.065', bearingWidth: 2, heelHeight: 2 };
+    const w = { ...defaultWallInput(), option: 'postBeam' as const };
+    w.postBeam = { ...w.postBeam, system: 'steel' };
+    const r = make({ templateId: 'dual-pitch', params, walls: w });
+    const t = table(r, 'bearing');
+    expect(t.rows).toHaveLength(6);
+    expect(t.rows.map((x) => x[4]).join('|')).toMatch(/side wall local yielding.*side wall local crippling.*compression buckling/);
+    expect(t.rows.every((x) => x[11] === 'OK')).toBe(true);
+    expect(t.rows.map((x) => x[5]).join('|')).toContain('AISC 360-22 J10.3');
+    expect(t.title).toMatch(/steel beam/);
+  });
+
   it('results match the app: the same pipeline, checks and walls', () => {
     const r = make();
     const template = getTemplate('fink')!;
     const params = template.normalize({ ...defaultParams(template.paramSchema) });
     const out = runPipeline({ templateId: 'fink', params, loads: defaultLoadInputs() });
     if (!out.ok) throw new Error(out.error);
-    const checks = runChecks(out.run, out.truss, {});
+    const checks = runChecks(out.run, out.truss, { support: walls.bearingSupportOf(out.run, out.truss, walls.defaultWallInput()) });
     // Governing member checks.
     const members = table(r, 'members');
     expect(members.rows.length).toBe(checks.members.envelope.length);

@@ -17,6 +17,7 @@ import {
   adjustedValues,
   DEFAULT_LIVE_LIMIT,
   DEFAULT_TOTAL_LIMIT,
+  describeBearingSupport,
   nominalWidth,
   runChecks,
   walls as wallsLib,
@@ -25,7 +26,7 @@ import {
 import type { BoltSpec, ConnectionChoice } from '@/design/types';
 import type { SteelJointChecks } from '@/design/steel/joints';
 import type { WallDesign, WallInput } from '@/design/walls';
-import { assemblyFactLines, beamName, defaultWallInput, designWall, itemOk, wallLoadNotes, inchesText as wallInches } from '@/design/walls';
+import { assemblyFactLines, beamName, bearingSupportOf, defaultWallInput, designWall, itemOk, wallLoadNotes, inchesText as wallInches } from '@/design/walls';
 import type { ProgressiveEvent } from '@/design/progressive';
 import type { LateralInput } from '@/loads';
 import { lateralBlocks } from './lateral';
@@ -1213,15 +1214,27 @@ function checksSection(run: AnalysisRun, truss: TrussModel, checks: Checks, calc
   if (checks.steelJoints) blocks.push(...steelJointBlocks(checks.steelJoints));
 
   // Bearing.
-  blocks.push(heading(isSteelTruss ? 'Bearing at the supports (steel chord on a wood plate, NDS 3.10)' : 'Bearing at the supports (NDS 3.10)'));
+  const bsup = checks.bearingSupport;
+  blocks.push(heading(isSteelTruss ? 'Bearing at the supports (steel chord walls, AISC 360-22 J10; wood under the tube, NDS 3.10)' : 'Bearing at the supports (NDS 3.10)'));
+  const bearingRows: string[][] = [];
+  const bearingStatus: ('fail' | undefined)[] = [];
+  for (const b of checks.bearing) {
+    b.limits.forEach((l, i) => {
+      const amount = (v: number): string => (Number.isFinite(v) ? `${n0(v)} ${l.unit}` : '-');
+      bearingRows.push([i === 0 ? String(b.point ?? b.node) : '', i === 0 ? b.members.join(', ') : '', i === 0 ? b.combo : '', i === 0 ? n0(b.reaction) : '', `${l.name}: ${l.material}`, l.ref, l.detail, amount(l.demand), amount(l.allowable), pct(l.ratio), i === 0 && b.uplift > 0 ? n0(b.uplift) : '-', okText(l.ok)]);
+      bearingStatus.push(l.ok ? undefined : 'fail');
+    });
+  }
   blocks.push(
     table(
       'bearing',
-      `Compression perpendicular to grain, bearing length ${nd(checks.options.bearingWidth, 2)} in`,
-      [L('Point'), L('Members'), L('Governing load'), R('Reaction (lb)'), R('b x lb (in2)'), R('fc-perp (psi)'), R('Cb'), R("Fc-perp' (psi)"), R('Use'), R('Uplift (lb)'), L('Result')],
-      checks.bearing.map((b) => [String(b.point ?? b.node), b.members.join(', '), b.combo, n0(b.reaction), nd(b.thickness * b.length, 2), n0(b.stress), nd(b.Cb, 3), n0(b.allowable), pct(b.ratio), b.uplift > 0 ? n0(b.uplift) : '-', okText(b.ok)]),
-      failStatus(checks.bearing.map((b) => b.ok)),
-      'fc-perp = R / (b lb) against Fc-perp\' = Fc-perp Cb (CD, CM and Ct do not apply). Cb = (lb + 0.375) / lb for lb under 6 in, only where the chord runs on through the support. A support that lifts needs a truss tie (see Connectors); uplift is not a bearing check.',
+      `Bearing length ${nd(checks.options.bearingWidth, 2)} in, on ${describeBearingSupport(bsup)}`,
+      [L('Point'), L('Members'), L('Governing load'), R('Reaction (lb)'), L('Limit state'), L('Source'), L('Basis'), R('Demand'), R('Allowed'), R('Use'), R('Uplift (lb)'), L('Result')],
+      bearingRows,
+      bearingStatus,
+      isSteelTruss
+        ? 'Steel chord: the reaction goes up the two side walls of the tube; web local yielding (J10.2, Omega 1.50), local crippling (J10.3, Omega 2.00) and compression buckling (J10.5, Omega 1.67) in the HSS form (design wall thickness, end equations where the chord ends on the support). Wood under the tube: R / (B lb) against Fc-perp\' = Fc-perp Cb (NDS 3.10; CD, CM and Ct do not apply). On a steel beam there is no crushing of steel on steel; the beam web under the truss is checked with the wall (J10). A support that lifts needs a truss tie (see Connectors); uplift is not a bearing check.'
+        : 'fc-perp = R / (b lb) against Fc-perp\' = Fc-perp Cb (CD, CM and Ct do not apply). Cb = (lb + 0.375) / lb for lb under 6 in, only where the chord runs on through the support. The wall plate or beam under the truss is checked with the wall (Walls and beams). A support that lifts needs a truss tie (see Connectors); uplift is not a bearing check.',
     ),
   );
 
@@ -1469,7 +1482,7 @@ export const CODE_REFERENCES: { code: string; used: string }[] = [
 ];
 
 const STEEL_REFERENCES: { code: string; used: string }[] = [
-  { code: 'ANSI/AISC 360-22: Specification for Structural Steel Buildings', used: 'ASD (Omega) member design of HSS: tension D2, compression E3 and E7 (slender walls), flexure F7, shear G4, combined forces H1-1; hollow section connections Chapter K (K3, Table K3.2A for gapped K and N, T and Y connections); design wall thickness B4.2.' },
+  { code: 'ANSI/AISC 360-22: Specification for Structural Steel Buildings', used: 'ASD (Omega) member design of HSS: tension D2, compression E3 and E7 (slender walls), flexure F7, shear G4, combined forces H1-1; hollow section connections Chapter K (K3, Table K3.2A for gapped K and N, T and Y connections); design wall thickness B4.2; concentrated force on the tube walls at a support J10.2, J10.3, J10.5 (HSS form, Wei and Packer, AISC Engineering Journal 2021 Table 1).' },
   { code: 'AISC Design Guide 24: Hollow Structural Section Connections, and CIDECT Design Guide 3 (rectangular hollow sections under predominantly static loading)', used: 'Chord face reinforcing plate (doubler): equivalent chord wall for the chord face limit states, plate length rules, plate weld. See Method and limits for how the plate is credited (conservatively).' },
   { code: 'ASTM A500, A1085, A513 and A36, A572 (material specifications)', used: 'Fy and Fu of the tube and plate grades. A513 mechanical tubing has no specified minimum: its values are typical supplier values.' },
 ];
@@ -1490,7 +1503,7 @@ function referencesSection(steel = false, steelWalls = false): ReportSection {
             : 'Analysis: linear-elastic plane frame, 2D direct stiffness. Chords are continuous and subdivided; webs are pinned (axial only). Self-weight is part of the dead load input, not computed.',
           'Member design: ASD, one combination at a time, at every station along each member. Out-of-plane buckling of chords is taken as braced by sheathing (top) and ceiling (bottom).',
           steel
-            ? 'Welded steel joints: per joint, the worst combination governs; every Chapter K limit state is computed with the doubler plate where there is one. Joints outside the limits of applicability of Table K3.2A are reported as not verified, never given a number. Steel strengths are checked for the member alone; the chord bearing at the supports assumes a wood plate (Fc-perp 425 psi) under the tube.'
+            ? 'Welded steel joints: per joint, the worst combination governs; every Chapter K limit state is computed with the doubler plate where there is one. Joints outside the limits of applicability of Table K3.2A are reported as not verified, never given a number. Steel strengths are checked for the member alone; the tube walls are checked for the reaction at the supports (AISC 360-22 J10), and the wall plate or wood beam under the tube is the one chosen in the wall design (an SPF No. 2 plate is assumed when none is).'
             : 'Plates and bolts: per joint, per piece, the worst combination governs. Plate sizes are chosen automatically.',
         ],
       },
@@ -1558,6 +1571,7 @@ function buildReportOrThrow(input: ReportInput): ReportResult {
     liveLimit: input.checks?.liveLimit ?? DEFAULT_LIVE_LIMIT,
     totalLimit: input.checks?.totalLimit ?? DEFAULT_TOTAL_LIMIT,
     ...(input.checks?.bearingWidth !== undefined ? { bearingWidth: input.checks.bearingWidth } : {}),
+    support: bearingSupportOf(run, truss, input.walls ?? defaultWallInput()),
     ...(joints ? { bolted: joints } : {}),
     ...(out.steelJoints ? { steelJoints: out.steelJoints } : {}),
   });

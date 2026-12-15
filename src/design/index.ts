@@ -66,7 +66,11 @@ export {
   DEFAULT_BEARING_WIDTH,
   DEFAULT_LIVE_LIMIT,
   DEFAULT_TOTAL_LIMIT,
+  ASSUMED_SUPPORT,
+  ASSUMED_PLATE_FC_PERP,
   type BearingCheck,
+  type BearingLimit,
+  type BearingSupport,
   type DeflectionCheck,
   type DeflectionItem,
 } from './service';
@@ -86,7 +90,7 @@ export {
   type PlatePieceCheck,
   type PlateSize,
 } from './plates';
-export { runChecks, describeMember, type BoltedJointRow, type Checks, type ChecksOptions, type ChecksSummary, type CheckIssue } from './checks';
+export { runChecks, describeMember, describeBearing, describeBearingSupport, type BoltedJointRow, type Checks, type ChecksOptions, type ChecksSummary, type CheckIssue } from './checks';
 export * as walls from './walls';
 export * as steel from './steel';
 export { checkSteelJoints, hasWeldedJoints, DEFAULT_STEEL_JOINT_SPEC, type SteelJointCheck, type SteelJointChecks, type SteelJointSpec, type DoublerSpec, type DoublerMode } from './steel/joints';

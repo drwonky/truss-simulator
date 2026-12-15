@@ -31,6 +31,8 @@ The **joint table** (Checks tab, and Material & Connections) shows each welded j
 - **outside the limits of applicability**: the joint does not meet the table's limits (overlapping webs, too small a gap, thin or wide chord). It gets *no number* and is listed as not verified.
 - **n/a**: heels, peaks and chord splices are mitred chord welds, not Chapter K connections; the member strengths govern and the weld is assumed to develop the members.
 
+**Bearing at the supports.** The tube sits on its bottom face, so the reaction goes up the two side walls: the Checks tab lists web local yielding, local crippling and compression buckling of the tube walls (AISC 360-22 J10, in lb) for each support, plus the wood under the tube when the wall is a stud wall or a wood beam (compression perpendicular to grain of that lumber, in psi). A thin, narrow tube on a short bearing can fail the wood (a 1 in wide tube on a 2 in plate bears on only 2 sq in); on a steel beam there is no crushing. If it fails, the message says what to do: a longer bearing, a bearing plate or stiffener (cap plate) under the chord, or a heavier chord wall. See [Steel checks](../reference/steel-checks.md#bearing-of-the-tube-on-its-support).
+
 The weld the webs need (throat and fillet leg) is reported; the welds themselves are assumed to be made all round.
 
 ## Reinforcing plate (doubler)

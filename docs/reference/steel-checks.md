@@ -19,9 +19,31 @@ Verified against the AISC Steel Construction Manual values: HSS4x4x1/4 A 3.37, I
 | Combined | H1-1a / H1-1b | Pr/Pc >= 0.2: Pr/Pc + 8/9 Mr/Mc; else Pr/(2Pc) + Mr/Mc |
 | Amplification | App. 8 (B1) | Cm = 1, alpha = 1.6; none at a panel point |
 
-Effective length factors: K = 1.0 for chords, 0.9 for webs (in plane), 2.1 for an overhang tip; out of plane the unbraced length is the brace spacing for chords (K = 1) and the member length for webs. KL/r over 200 (compression) and L/r over 300 (tension) are advisories (AISC E2 and D1 user notes). The load duration factor CD does not apply. The weight of the steel is added to the dead load. Bearing on the support assumes a wood plate (Fc-perp 425 psi) under the tube.
+Effective length factors: K = 1.0 for chords, 0.9 for webs (in plane), 2.1 for an overhang tip; out of plane the unbraced length is the brace spacing for chords (K = 1) and the member length for webs. KL/r over 200 (compression) and L/r over 300 (tension) are advisories (AISC E2 and D1 user notes). The load duration factor CD does not apply. The weight of the steel is added to the dead load. Bearing at the supports is described in [Bearing of the tube on its support](#bearing-of-the-tube-on-its-support).
 
 Hand calculation (tests/design/steel.test.ts): HSS2x2x1/8 A500C, 60 in pinned: KL/r 78.9, Fe 46.0 ksi, Fcr 31.7 ksi, Pn 26.7 kips, Pn/1.67 = 15.98 kips; H1-1a with Pr 10 kips and Mr 5 kip-in against Mc 17.5 kip-in gives 0.88.
+
+## Bearing of the tube on its support
+
+`src/design/steel/bearing.ts` and `src/design/service.ts` (`checkBearing`). What the truss sits on decides what is checked: the Walls & Beams choice is passed to the Checks tab (`walls.bearingSupportOf`; `ChecksOptions.support`). Without a wall design an SPF No. 2 plate is **assumed** and the message says so.
+
+**The tube walls (always, for a steel truss).** The reaction enters through the bottom wall of the tube and goes up the two side walls (height H, design wall t), the matched-width (beta = 1) T-connection. AISC 360-22 Section J10 gives the limit states for concentrated forces on webs; the Specification applies it to the walls of HSS (Section K1 and the Commentary give the HSS parameters: the outside corner radius for k, conservatively 1.5 t, and the design wall thickness). The HSS form used here is Table 1 of Wei and Packer, "Web Stability of HSS Cross-Connections Under Transverse Compression", AISC Engineering Journal 58 (1), 2021 (the I-shape equations with tw = tf = t, d = H, k = 1.5 t, two walls). lb is the bearing length along the chord, lend the distance from the end of the chord to the bearing; a chord that ends on the support (a heel) is an end, a chord that runs on through it is interior. Fy in ksi, t the design wall (0.93 t_nom for A500, A36 and A513, t_nom for A1085: the grade's `tdesFactor`), E = 29,000 ksi:
+
+| Limit state | Equation | Omega |
+|---|---|---|
+| Web local yielding, J10.2 | interior: Pn = 2 Fy t (7.5 t + lb) (J10-2); end (lend <= H): Pn = 2 Fy t (3.75 t + lb) (J10-3) | 1.50 |
+| Web local crippling, J10.3 | interior (lend >= H/2): Pn = 1.6 t^2 (1 + 3 lb/H) sqrt(E Fy) (J10-4); end, lb/H <= 0.2: 0.8 t^2 (1 + 3 lb/H) sqrt(E Fy) (J10-5a); end, lb/H > 0.2: 0.8 t^2 [1 + (4 lb/H - 0.2)] sqrt(E Fy) (J10-5b) | 2.00 |
+| Web compression buckling, J10.5 (lb <= H) | interior: Pn = 48 t^3 sqrt(E Fy) / (H - 3 t); end: 24 t^3 sqrt(E Fy) / (H - 3 t) (J10-8) | 1.67 |
+
+H is the overall depth in the plane of the truss (the Commentary allows the flat depth H - 3t, which gives a higher crippling strength; H is the more conservative). Qf = 1. J10.5 does not depend on lb, so a longer bearing does not raise it (the message then says to stiffen the tube or use a heavier wall). A bearing longer than H (each wall a column of Chapter E), a bearing off the tube walls, and a compressive chord stress that would lower Qf are not covered.
+
+Hand calculation (tests/design/steelBearing.test.ts), 2 in bearing at the end of the chord, Fy 50 ksi: HSS 1x2x16ga (t = 0.06045 in, H = 2 in): yielding Pn = 2 (50)(0.06045)(3.75 x 0.06045 + 2) = 13.46 kips, 8.97 kips allowed; crippling 0.8 (0.06045^2)(4.8)(1204.2) = 16.90 kips, 8.45 kips allowed; buckling 24 (0.06045^3)(1204.2) / 1.8187 = 3.51 kips, 2.10 kips allowed. HSS 2x2x11ga (t = 0.1116 in): 17.99, 28.79 and 14.44 kips allowed.
+
+**The wood under the tube (a stud wall or a wood beam).** Compression perpendicular to grain of the plate's or the beam's own lumber (the Walls & Beams lumber species and grade; the sawn, LVL or glulam Fc,perp of the beam the wall design recommends): fc,perp = R / (B lb) against Fc,perp' = Fc,perp Cb, with B the tube width and lb the bearing length (the narrower of lb and the beam width for a beam). The plate and the beam run on past the tube, so Cb = (B + 0.375) / B for B < 6 in (NDS 3.10.4) applies (a 1 in tube: 1.375).
+
+**A steel beam.** Steel on steel does not crush: only the tube walls are checked here. The web of the beam under the truss (J10.2 and J10.3 with N = the truss chord width) belongs to the wall design and is a check item there ("Web yielding and crippling under a truss").
+
+**Wood trusses.** Unchanged: the bottom chord's own Fc,perp (NDS 3.10) whatever the support is; the plate under a wood truss is checked in the Walls & Beams tab.
 
 ## Welded joints (AISC 360-22 Chapter K)
 
@@ -60,7 +82,7 @@ Hand calculation (tests/report/steelReport.test.ts): HSS 2x3x11ga, 3/16 in A36 p
 
 ## Values that could not be verified against the source
 
-The AISC and CIDECT documents are copyrighted and the AISC site could not be read; the following were entered from the published equations and cross-checked for magnitude against the CIDECT guide, but should be checked against the specification before relying on them: the Table K3.2A equations and the Qf form; the E7 effective width constants of the 2022 edition; the F7 lateral-torsional buckling limits; the A513 typical Fy and Fu; the interpolation used for the chord side wall at beta > 0.85; the weld throat factors; and the HSS section property values beyond the ones listed above.
+The AISC and CIDECT documents are copyrighted and the AISC site could not be read; the following were entered from the published equations and cross-checked for magnitude against the CIDECT guide, but should be checked against the specification before relying on them: the Table K3.2A equations and the Qf form; the E7 effective width constants of the 2022 edition; the F7 lateral-torsional buckling limits; the A513 typical Fy and Fu; the interpolation used for the chord side wall at beta > 0.85; the weld throat factors; and the HSS section property values beyond the ones listed above. The AISC 360-22 text of J10 and K1 could not be read either: the J10 equations for HSS walls are those of Wei and Packer (2021) Table 1, which gives them with the 2016 Specification's equation numbers (the J10 equations are the same in 2022); the 2022 Commentary's remark that the flat wall depth may be used for d, and the exact paragraph numbers of Section K1 (K1.3 for Qf), were taken from secondary descriptions.
 
 ## Steel post and beam (Walls & Beams)
 
