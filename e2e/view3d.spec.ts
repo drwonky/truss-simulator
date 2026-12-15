@@ -56,6 +56,8 @@ async function enter3D(page: Page): Promise<boolean> {
 for (const [name, url] of Object.entries(targets)) {
   test.describe(name, () => {
     test('2D to 3D and back: orbit, zoom, pan, presets, layers, then 2D is unchanged', async ({ page }) => {
+      // Many orbit/zoom/pan steps, each a frame of the roof covering on the CI's software WebGL: about 17 s locally, over 30 s on CI.
+      test.setTimeout(90_000);
       const errors = watchErrors(page);
       await page.goto(url);
       await expect(page.locator('#game canvas')).toBeVisible();
